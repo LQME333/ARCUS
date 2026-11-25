@@ -1,0 +1,28 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arcus uses your local network to discover nearby devices and transfer files and clipboard text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arcus usa la red local para detectar dispositivos cercanos y transferir archivos y texto del portapapeles."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arcus 使用本地网络发现附近设备并传输文件和剪贴板文本。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

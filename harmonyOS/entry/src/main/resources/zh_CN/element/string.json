@@ -1,0 +1,196 @@
+{
+  "string": [
+    {
+      "name": "clipboard_empty",
+      "value": "剪贴板里没有纯文本。"
+    },
+    {
+      "name": "clipboard_enable",
+      "value": "启用同步"
+    },
+    {
+      "name": "clipboard_explain_body",
+      "value": "同一 Wi-Fi 下已发现的设备会收到你复制的文本。"
+    },
+    {
+      "name": "clipboard_explain_title",
+      "value": "要启用剪贴板同步吗？"
+    },
+    {
+      "name": "clipboard_no_mac",
+      "value": "未连接用于同步剪贴板的 Mac。"
+    },
+    {
+      "name": "clipboard_send_button",
+      "value": "发送剪贴板到 Mac"
+    },
+    {
+      "name": "clipboard_send_target",
+      "value": "发送剪贴板"
+    },
+    {
+      "name": "clipboard_sync",
+      "value": "同步剪贴板"
+    },
+    {
+      "name": "clipboard_truncated",
+      "value": "文本超过 1 MB，已截断。"
+    },
+    {
+      "name": "clipboard_unavailable",
+      "value": "剪贴板连接不可用。"
+    },
+    {
+      "name": "device_list_empty",
+      "value": "正在寻找同一 Wi-Fi 下的设备…"
+    },
+    {
+      "name": "device_network_issue",
+      "value": "请检查 Wi-Fi，并在系统设置的“本地网络”中允许 Arcus。"
+    },
+    {
+      "name": "device_offline",
+      "value": "离线"
+    },
+    {
+      "name": "device_online",
+      "value": "在线"
+    },
+    {
+      "name": "settings_back",
+      "value": "返回"
+    },
+    {
+      "name": "settings_device_name",
+      "value": "设备名称"
+    },
+    {
+      "name": "settings_language",
+      "value": "语言"
+    },
+    {
+      "name": "settings_language_en",
+      "value": "English"
+    },
+    {
+      "name": "settings_language_error",
+      "value": "Arcus 无法切换语言。"
+    },
+    {
+      "name": "settings_language_es",
+      "value": "Español"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "settings_language_zh",
+      "value": "简体中文"
+    },
+    {
+      "name": "settings_save",
+      "value": "保存"
+    },
+    {
+      "name": "settings_title",
+      "value": "设置"
+    },
+    {
+      "name": "transfer_accept",
+      "value": "接受"
+    },
+    {
+      "name": "transfer_background_reason",
+      "value": "Arcus 在后台时继续传输文件。"
+    },
+    {
+      "name": "transfer_batch_name",
+      "value": "%1$s 个文件"
+    },
+    {
+      "name": "transfer_busy",
+      "value": "已有传输正在进行。"
+    },
+    {
+      "name": "transfer_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "transfer_cancelled",
+      "value": "传输已取消"
+    },
+    {
+      "name": "transfer_complete",
+      "value": "传输完成"
+    },
+    {
+      "name": "transfer_export",
+      "value": "保存到文件"
+    },
+    {
+      "name": "transfer_exported",
+      "value": "文件已保存"
+    },
+    {
+      "name": "transfer_failed",
+      "value": "传输失败"
+    },
+    {
+      "name": "transfer_file_limit",
+      "value": "每次最多发送 30 个文件。"
+    },
+    {
+      "name": "transfer_gallery",
+      "value": "存到图库"
+    },
+    {
+      "name": "transfer_keep_open",
+      "value": "请保持 Arcus 打开以接收文件和剪贴板。"
+    },
+    {
+      "name": "transfer_offer_body",
+      "value": "%1$s 想发送给你 %2$s（%3$s）"
+    },
+    {
+      "name": "transfer_offer_title",
+      "value": "收到文件请求"
+    },
+    {
+      "name": "transfer_received",
+      "value": "已收到 %1$s"
+    },
+    {
+      "name": "transfer_recent",
+      "value": "已接收的文件"
+    },
+    {
+      "name": "transfer_reject",
+      "value": "拒绝"
+    },
+    {
+      "name": "transfer_rejected",
+      "value": "对方已拒绝。"
+    },
+    {
+      "name": "transfer_send",
+      "value": "发送文件"
+    },
+    {
+      "name": "transfer_share_single",
+      "value": "请选择文件或一段文字进行分享。"
+    },
+    {
+      "name": "transfer_share_title",
+      "value": "选择设备"
+    },
+    {
+      "name": "transfer_speed",
+      "value": "%1$s/秒"
+    },
+    {
+      "name": "transfer_waiting",
+      "value": "等待对方确认"
+    }
+  ]
+}

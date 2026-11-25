@@ -1,0 +1,196 @@
+{
+  "string": [
+    {
+      "name": "clipboard_empty",
+      "value": "The clipboard contains no plain text."
+    },
+    {
+      "name": "clipboard_enable",
+      "value": "Enable sync"
+    },
+    {
+      "name": "clipboard_explain_body",
+      "value": "Discovered devices on the same Wi-Fi will receive the text you copy."
+    },
+    {
+      "name": "clipboard_explain_title",
+      "value": "Enable clipboard sync?"
+    },
+    {
+      "name": "clipboard_no_mac",
+      "value": "No Mac is connected for clipboard sync."
+    },
+    {
+      "name": "clipboard_send_button",
+      "value": "Send clipboard to Mac"
+    },
+    {
+      "name": "clipboard_send_target",
+      "value": "Send clipboard"
+    },
+    {
+      "name": "clipboard_sync",
+      "value": "Sync clipboard"
+    },
+    {
+      "name": "clipboard_truncated",
+      "value": "The text exceeded 1 MB and was shortened."
+    },
+    {
+      "name": "clipboard_unavailable",
+      "value": "The clipboard connection is unavailable."
+    },
+    {
+      "name": "device_list_empty",
+      "value": "Looking for devices on the same Wi-Fi…"
+    },
+    {
+      "name": "device_network_issue",
+      "value": "Check the Wi-Fi connection and allow Arcus under Local Network in Settings."
+    },
+    {
+      "name": "device_offline",
+      "value": "Offline"
+    },
+    {
+      "name": "device_online",
+      "value": "Online"
+    },
+    {
+      "name": "settings_back",
+      "value": "Back"
+    },
+    {
+      "name": "settings_device_name",
+      "value": "Device name"
+    },
+    {
+      "name": "settings_language",
+      "value": "Language"
+    },
+    {
+      "name": "settings_language_en",
+      "value": "English"
+    },
+    {
+      "name": "settings_language_error",
+      "value": "Arcus could not set the language."
+    },
+    {
+      "name": "settings_language_es",
+      "value": "Español"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "System default"
+    },
+    {
+      "name": "settings_language_zh",
+      "value": "简体中文"
+    },
+    {
+      "name": "settings_save",
+      "value": "Save"
+    },
+    {
+      "name": "settings_title",
+      "value": "Settings"
+    },
+    {
+      "name": "transfer_accept",
+      "value": "Accept"
+    },
+    {
+      "name": "transfer_background_reason",
+      "value": "Continue an active file transfer when Arcus is in the background."
+    },
+    {
+      "name": "transfer_batch_name",
+      "value": "%1$s files"
+    },
+    {
+      "name": "transfer_busy",
+      "value": "Another transfer is in progress."
+    },
+    {
+      "name": "transfer_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "transfer_cancelled",
+      "value": "Transfer cancelled"
+    },
+    {
+      "name": "transfer_complete",
+      "value": "Transfer complete"
+    },
+    {
+      "name": "transfer_export",
+      "value": "Save to Files"
+    },
+    {
+      "name": "transfer_exported",
+      "value": "File saved"
+    },
+    {
+      "name": "transfer_failed",
+      "value": "Transfer failed"
+    },
+    {
+      "name": "transfer_file_limit",
+      "value": "Select up to 30 files per transfer."
+    },
+    {
+      "name": "transfer_gallery",
+      "value": "Save to Gallery"
+    },
+    {
+      "name": "transfer_keep_open",
+      "value": "Keep Arcus open to receive files and clipboard text."
+    },
+    {
+      "name": "transfer_offer_body",
+      "value": "%1$s wants to send you %2$s (%3$s)"
+    },
+    {
+      "name": "transfer_offer_title",
+      "value": "Incoming file"
+    },
+    {
+      "name": "transfer_received",
+      "value": "Received %1$s"
+    },
+    {
+      "name": "transfer_recent",
+      "value": "Received files"
+    },
+    {
+      "name": "transfer_reject",
+      "value": "Decline"
+    },
+    {
+      "name": "transfer_rejected",
+      "value": "The recipient declined."
+    },
+    {
+      "name": "transfer_send",
+      "value": "Send Files"
+    },
+    {
+      "name": "transfer_share_single",
+      "value": "Share files or a single piece of text."
+    },
+    {
+      "name": "transfer_share_title",
+      "value": "Choose a device"
+    },
+    {
+      "name": "transfer_speed",
+      "value": "%1$s/s"
+    },
+    {
+      "name": "transfer_waiting",
+      "value": "Waiting for the recipient"
+    }
+  ]
+}

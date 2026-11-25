@@ -1,0 +1,9 @@
+{ "color": [
+  { "name": "window_background", "value": "#F1F6F8" },
+  { "name": "screen_top", "value": "#E4EEF8" },
+  { "name": "screen_bottom", "value": "#F3F8F5" },
+  { "name": "card_background", "value": "#CCFFFFFF" },
+  { "name": "ink", "value": "#152A39" },
+  { "name": "muted", "value": "#516575" },
+  { "name": "accent", "value": "#176C82" }
+]}

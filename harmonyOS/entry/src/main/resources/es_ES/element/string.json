@@ -1,0 +1,196 @@
+{
+  "string": [
+    {
+      "name": "clipboard_empty",
+      "value": "El portapapeles no contiene texto sin formato."
+    },
+    {
+      "name": "clipboard_enable",
+      "value": "Activar sincronización"
+    },
+    {
+      "name": "clipboard_explain_body",
+      "value": "Los dispositivos detectados en la misma red Wi-Fi recibirán el texto que copies."
+    },
+    {
+      "name": "clipboard_explain_title",
+      "value": "¿Activar el portapapeles compartido?"
+    },
+    {
+      "name": "clipboard_no_mac",
+      "value": "No hay ningún Mac conectado para sincronizar el portapapeles."
+    },
+    {
+      "name": "clipboard_send_button",
+      "value": "Enviar portapapeles al Mac"
+    },
+    {
+      "name": "clipboard_send_target",
+      "value": "Enviar portapapeles"
+    },
+    {
+      "name": "clipboard_sync",
+      "value": "Sincronizar portapapeles"
+    },
+    {
+      "name": "clipboard_truncated",
+      "value": "El texto superaba 1 MB y se ha recortado."
+    },
+    {
+      "name": "clipboard_unavailable",
+      "value": "No se puede conectar el portapapeles."
+    },
+    {
+      "name": "device_list_empty",
+      "value": "Buscando dispositivos en la misma red Wi-Fi…"
+    },
+    {
+      "name": "device_network_issue",
+      "value": "Comprueba la conexión Wi-Fi y permite el acceso de Arcus en Red local, dentro de Ajustes."
+    },
+    {
+      "name": "device_offline",
+      "value": "Sin conexión"
+    },
+    {
+      "name": "device_online",
+      "value": "En línea"
+    },
+    {
+      "name": "settings_back",
+      "value": "Volver"
+    },
+    {
+      "name": "settings_device_name",
+      "value": "Nombre del dispositivo"
+    },
+    {
+      "name": "settings_language",
+      "value": "Idioma"
+    },
+    {
+      "name": "settings_language_en",
+      "value": "English"
+    },
+    {
+      "name": "settings_language_error",
+      "value": "Arcus no pudo cambiar el idioma."
+    },
+    {
+      "name": "settings_language_es",
+      "value": "Español"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Idioma del sistema"
+    },
+    {
+      "name": "settings_language_zh",
+      "value": "简体中文"
+    },
+    {
+      "name": "settings_save",
+      "value": "Guardar"
+    },
+    {
+      "name": "settings_title",
+      "value": "Ajustes"
+    },
+    {
+      "name": "transfer_accept",
+      "value": "Aceptar"
+    },
+    {
+      "name": "transfer_background_reason",
+      "value": "Continuar una transferencia activa cuando Arcus esté en segundo plano."
+    },
+    {
+      "name": "transfer_batch_name",
+      "value": "%1$s archivos"
+    },
+    {
+      "name": "transfer_busy",
+      "value": "Ya hay otra transferencia en curso."
+    },
+    {
+      "name": "transfer_cancel",
+      "value": "Cancelar"
+    },
+    {
+      "name": "transfer_cancelled",
+      "value": "Transferencia cancelada"
+    },
+    {
+      "name": "transfer_complete",
+      "value": "Transferencia completada"
+    },
+    {
+      "name": "transfer_export",
+      "value": "Guardar en Archivos"
+    },
+    {
+      "name": "transfer_exported",
+      "value": "Archivo guardado"
+    },
+    {
+      "name": "transfer_failed",
+      "value": "Falló la transferencia"
+    },
+    {
+      "name": "transfer_file_limit",
+      "value": "Selecciona hasta 30 archivos por envío."
+    },
+    {
+      "name": "transfer_gallery",
+      "value": "Guardar en Galería"
+    },
+    {
+      "name": "transfer_keep_open",
+      "value": "Mantén Arcus abierto para recibir archivos y texto del portapapeles."
+    },
+    {
+      "name": "transfer_offer_body",
+      "value": "%1$s quiere enviarte %2$s (%3$s)"
+    },
+    {
+      "name": "transfer_offer_title",
+      "value": "Archivo entrante"
+    },
+    {
+      "name": "transfer_received",
+      "value": "Archivo recibido: %1$s"
+    },
+    {
+      "name": "transfer_recent",
+      "value": "Archivos recibidos"
+    },
+    {
+      "name": "transfer_reject",
+      "value": "Rechazar"
+    },
+    {
+      "name": "transfer_rejected",
+      "value": "El destinatario rechazó el archivo."
+    },
+    {
+      "name": "transfer_send",
+      "value": "Enviar archivos"
+    },
+    {
+      "name": "transfer_share_single",
+      "value": "Comparte archivos o un solo texto."
+    },
+    {
+      "name": "transfer_share_title",
+      "value": "Elige un dispositivo"
+    },
+    {
+      "name": "transfer_speed",
+      "value": "%1$s/s"
+    },
+    {
+      "name": "transfer_waiting",
+      "value": "Esperando al destinatario"
+    }
+  ]
+}
