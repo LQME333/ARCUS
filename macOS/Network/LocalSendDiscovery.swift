@@ -59,15 +59,20 @@ actor LocalSendDiscovery {
         case .waiting:
             await onNetworkIssue(true)
         case .failed:
-            group?.cancel()
-            group = nil
-            self.generation = UUID()
-            announceLoop?.cancel()
-            arrangeRestart()
-            await onNetworkIssue(true)
+            await recoverGroup(generation: generation)
         default:
             break
         }
+    }
+
+    private func recoverGroup(generation: UUID) async {
+        guard self.generation == generation else { return }
+        group?.cancel()
+        group = nil
+        self.generation = UUID()
+        announceLoop?.cancel()
+        arrangeRestart()
+        await onNetworkIssue(true)
     }
 
     private func arrangeRestart() {
@@ -86,10 +91,14 @@ actor LocalSendDiscovery {
     }
 
     func announce(isRequest: Bool = true) async {
+        let generation = self.generation
         var info = await device()
         info.announce = isRequest
-        guard let message = try? JSONEncoder().encode(info) else { return }
-        group?.send(content: message) { _ in }
+        guard self.generation == generation, let group, let message = try? JSONEncoder().encode(info) else { return }
+        group.send(content: message) { [weak self] error in
+            guard error != nil else { return }
+            Task { await self?.recoverGroup(generation: generation) }
+        }
     }
 
     private func receive(_ data: Data, from host: String, generation: UUID) async {

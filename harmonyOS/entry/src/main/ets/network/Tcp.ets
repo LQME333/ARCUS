@@ -3,7 +3,7 @@ import { HttpError } from '../model/Protocol';
 
 interface Waiter {
   resolve: () => void;
-  reject: (error: Error) => void;
+  reject: (error: HttpError) => void;
   timer: number;
 }
 
@@ -97,10 +97,10 @@ export class Tcp {
   async send(data: Uint8Array, timeout: number = 30000): Promise<void> {
     if (this.ended) { throw new HttpError(400); }
     const packet = data.slice().buffer as ArrayBuffer;
-    await new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
+    await new Promise<void>((resolve: () => void, reject: (error: HttpError) => void): void => {
       const timer = setTimeout((): void => this.close(), timeout);
       const write: Waiter = {
-        resolve: (): void => resolve(), reject: (error: Error): void => reject(error), timer
+        resolve: (): void => resolve(), reject: (error: HttpError): void => reject(error), timer
       };
       this.writes.add(write);
       Promise.resolve().then((): Promise<void> => {
@@ -111,7 +111,7 @@ export class Tcp {
     });
   }
 
-  private finishWrite(write: Waiter, error?: Error): void {
+  private finishWrite(write: Waiter, error?: HttpError): void {
     if (!this.writes.delete(write)) { return; }
     clearTimeout(write.timer);
     if (error) { write.reject(error); }
@@ -121,9 +121,9 @@ export class Tcp {
   async chunk(maximum: number, timeout: number = 30000): Promise<Uint8Array> {
     if (this.buffered === 0) {
       if (this.ended) { throw new HttpError(400); }
-      await new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
+      await new Promise<void>((resolve: () => void, reject: (error: HttpError) => void): void => {
         const timer = timeout > 0 ? setTimeout((): void => this.close(), timeout) : -1;
-        this.waiting = { resolve: (): void => resolve(), reject: (error: Error): void => reject(error), timer };
+        this.waiting = { resolve: (): void => resolve(), reject: (error: HttpError): void => reject(error), timer };
       });
     }
     const head = this.buffers[0];

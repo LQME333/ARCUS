@@ -903,6 +903,28 @@
         }
       }
     },
+    "transfer_picker_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select up to %1$@ files. Hold ⌘ while clicking to select multiple files."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecciona hasta %1$@ archivos. Mantén pulsada ⌘ mientras haces clic para elegir varios."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可选择 %1$@ 个文件。按住 ⌘ 并点按可选择多个文件。"
+          }
+        }
+      }
+    },
     "transfer_rejected": {
       "localizations": {
         "en": {

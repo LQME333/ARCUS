@@ -78,8 +78,8 @@ struct MenuBarPanel: View {
                     }
                     ForEach(state.devices) { device in
                         DeviceRow(device: device, isTransferring: activePeer(device),
-                                  pick: { state.pickFile(for: device) },
-                                  send: { state.send($0, to: device) })
+                                  pick: { state.pickFile(for: device.id) },
+                                  send: { state.send($0, to: device.id) })
                             .transition(.offset(y: 8).combined(with: .opacity))
                     }
                 }

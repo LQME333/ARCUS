@@ -22,7 +22,7 @@ export class Discovery {
     this.udp = udp;
     try {
       if (typeof udp.setReuseAddress === 'function') { udp.setReuseAddress(true); }
-      await udp.bind({ address: '0.0.0.0', port: PORT, family: 1 });
+      // HarmonyOS binds the multicast port when joining the group.
       await udp.addMembership(this.multicast);
       await udp.setMulticastTTL(1);
       if (this.udp !== udp) { return; }

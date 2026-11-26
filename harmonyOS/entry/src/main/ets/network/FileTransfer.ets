@@ -539,7 +539,7 @@ export class FileTransfer {
         } catch (error) {
           const expected: UploadReceipt = { offset: end, complete: end === size };
           if (!receipts || outgoing.cancelled || !await this.confirmUpload(peer, query, expected, outgoing)) {
-            throw error;
+            throw error instanceof HttpError ? error : new HttpError(500);
           }
           transfer.bytes += end - offset;
           offset = end;

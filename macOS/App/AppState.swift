@@ -18,6 +18,7 @@ final class AppState {
     private var clipboard: ClipboardChannel?
     private var expire: Task<Void, Never>?
     private var outgoing: (id: UUID, task: Task<Void, Never>)?
+    private var filePicker: NSOpenPanel?
     private var peersByID: [String: LocalSend.Peer] = [:]
     private var terminalClear: Task<Void, Never>?
     private var flashClear: Task<Void, Never>?
@@ -146,17 +147,28 @@ final class AppState {
         Task { await receiver?.decide(id, accept: accept) }
     }
 
-    func pickFile(for device: LocalSend.Peer) {
+    func pickFile(for peerID: String) {
+        NSApp.activate()
+        if let filePicker {
+            filePicker.makeKeyAndOrderFront(nil)
+            return
+        }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "transfer_send")
-        guard panel.runModal() == .OK else { return }
-        send(panel.urls, to: device)
+        panel.message = String(format: String(localized: "transfer_picker_hint"), LocalSend.maxFiles.formatted())
+        filePicker = panel
+        panel.begin { [weak self] response in
+            guard let self else { return }
+            self.filePicker = nil
+            if response == .OK { self.send(panel.urls, to: peerID) }
+        }
     }
 
-    func send(_ files: [URL], to peer: LocalSend.Peer) {
-        guard peer.online, outgoing == nil, !files.isEmpty else { return }
+    func send(_ files: [URL], to peerID: String) {
+        guard outgoing == nil, !files.isEmpty else { return }
+        guard let peer = peersByID[peerID], peer.online else { notice = "device_offline"; return }
         guard files.count <= LocalSend.maxFiles else { notice = "transfer_file_limit"; return }
         let id = UUID()
         let task = Task { [self] in
