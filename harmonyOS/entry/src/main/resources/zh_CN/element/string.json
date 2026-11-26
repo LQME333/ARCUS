@@ -41,6 +41,10 @@
       "value": "剪贴板连接不可用。"
     },
     {
+      "name": "device_discovery_title",
+      "value": "附近的设备"
+    },
+    {
       "name": "device_list_empty",
       "value": "正在寻找同一 Wi-Fi 下的设备…"
     },
@@ -55,6 +59,30 @@
     {
       "name": "device_online",
       "value": "在线"
+    },
+    {
+      "name": "settings_auto_save",
+      "value": "自动保存接收的文件"
+    },
+    {
+      "name": "settings_auto_save_help",
+      "value": "新收到的文件直接存到「下载」，跳过接收确认。"
+    },
+    {
+      "name": "settings_auto_save_preparing",
+      "value": "正在准备下载目录…"
+    },
+    {
+      "name": "settings_auto_save_error",
+      "value": "无法启用「下载」的自动保存。"
+    },
+    {
+      "name": "transfer_auto_save_failed",
+      "value": "无法存到「下载」。可点下载图标手动保存。"
+    },
+    {
+      "name": "transfer_saved_name",
+      "value": "已保存：%s"
     },
     {
       "name": "settings_back",
@@ -93,6 +121,18 @@
       "value": "保存"
     },
     {
+      "name": "settings_theme_light",
+      "value": "浅色模式"
+    },
+    {
+      "name": "settings_theme_dark",
+      "value": "深色模式"
+    },
+    {
+      "name": "settings_theme_error",
+      "value": "无法切换外观。"
+    },
+    {
       "name": "settings_title",
       "value": "设置"
     },
@@ -123,6 +163,10 @@
     {
       "name": "transfer_complete",
       "value": "传输完成"
+    },
+    {
+      "name": "transfer_delete_failed",
+      "value": "无法删除收到的文件。"
     },
     {
       "name": "transfer_export",

@@ -7,12 +7,13 @@ struct TransferUpdate: Sendable {
 
     let id: UUID
     let peerID: String
-    let fileName: String
+    let fileName: String?
     let total: Int64
     let received: Int64
     let started: Date
     let phase: Phase
     var fileCount = 1
+    var savedFiles: [URL] = []
 }
 
 struct IncomingOffer: Sendable, Identifiable {
@@ -21,10 +22,7 @@ struct IncomingOffer: Sendable, Identifiable {
     let files: [LocalSend.File]
     let total: Int64
 
-    var displayName: String {
-        files.count == 1 ? files[0].fileName :
-            String(format: String(localized: "transfer_batch_name"), files.count.formatted())
-    }
+    var singleFileName: String? { files.count == 1 ? files.first?.fileName : nil }
 }
 
 actor TransferSlot {
@@ -55,12 +53,13 @@ actor LocalSendReceiver {
         var partial: FileStore.Partial?
         var currentFile: LocalSend.File?
         var saved: [String: Int64] = [:]
+        var savedFiles: [URL] = []
         var totalReceived: Int64 = 0
         var started = Date.now
         var lastUpdate = Date.distantPast
 
         func update(_ phase: TransferUpdate.Phase) -> TransferUpdate {
-            TransferUpdate(id: offer.id, peerID: offer.device.fingerprint, fileName: currentFile?.fileName ?? offer.displayName,
+            TransferUpdate(id: offer.id, peerID: offer.device.fingerprint, fileName: currentFile?.fileName ?? offer.singleFileName,
                            total: offer.total, received: totalReceived, started: started, phase: phase,
                            fileCount: offer.files.count)
         }
@@ -270,6 +269,7 @@ actor LocalSendReceiver {
             guard session?.offer.id == transferID, let partial = session?.partial else { throw HTTPFailure(403) }
             let saved = try partial.finish()
             session?.saved[fileID] = file.size
+            session?.savedFiles.append(saved)
             session?.partial = nil
             session?.stream = nil
             session?.currentFile = nil
@@ -300,7 +300,9 @@ actor LocalSendReceiver {
         current.deadline?.cancel()
         current.decision?.finish()
         current.partial?.discard()
-        await updates(current.update(phase))
+        var update = current.update(phase)
+        if case .complete = phase { update.savedFiles = current.savedFiles }
+        await updates(update)
         await slot.release(id)
     }
 }

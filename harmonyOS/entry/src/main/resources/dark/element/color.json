@@ -1,9 +1,16 @@
 { "color": [
-  { "name": "window_background", "value": "#142230" },
-  { "name": "screen_top", "value": "#192B40" },
-  { "name": "screen_bottom", "value": "#12282C" },
-  { "name": "card_background", "value": "#B52B3A4C" },
-  { "name": "ink", "value": "#ECF5FF" },
-  { "name": "muted", "value": "#B5C9D5" },
-  { "name": "accent", "value": "#7ED5E8" }
+  {"name": "window_background", "value": "#19151E"},
+  {"name": "screen_top", "value": "#20182D"},
+  {"name": "screen_bottom", "value": "#19161B"},
+  {"name": "card_background", "value": "#BF2C2535"},
+  {"name": "ink", "value": "#F6EFF9"},
+  {"name": "muted", "value": "#D4C6DA"},
+  {"name": "accent", "value": "#DCBEF6"},
+  {"name": "ambient_violet", "value": "#626F52B4"},
+  {"name": "ambient_orange", "value": "#48C47C53"},
+  {"name": "ambient_rim", "value": "#1CE8B392"},
+  {"name": "surface_edge", "value": "#22FFFFFF"},
+  {"name": "symbol_well", "value": "#328F70AC"},
+  {"name": "warm_ink", "value": "#F5BB90"},
+  {"name": "dialog_surface", "value": "#312A37"}
 ]}

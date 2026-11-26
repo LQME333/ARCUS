@@ -9,7 +9,9 @@ import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1] / "macOS"
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT / "macOS"
+ICONS = PROJECT / "assets" / "Arco-AppIcon"
 
 
 def localize(resources):
@@ -45,6 +47,9 @@ def main():
         resources.mkdir()
         shutil.copyfile(ROOT / "Info.plist", contents / "Info.plist")
         localize(resources)
+        shutil.copyfile(ICONS / "macos" / "AppIcon.icns", resources / "AppIcon.icns")
+        for filename in ("MenuBarIcon.png", "MenuBarIcon@2x.png", "MenuBarIcon@3x.png"):
+            shutil.copyfile(ICONS / "menubar" / filename, resources / filename)
         sources = sorted(ROOT.glob("*/*.swift"))
         subprocess.run(["swiftc", "-O", "-swift-version", "6", "-strict-concurrency=complete",
                         "-target", f"{platform.machine()}-apple-macosx26.0",

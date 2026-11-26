@@ -41,6 +41,10 @@
       "value": "The clipboard connection is unavailable."
     },
     {
+      "name": "device_discovery_title",
+      "value": "Nearby devices"
+    },
+    {
       "name": "device_list_empty",
       "value": "Looking for devices on the same Wi-Fi…"
     },
@@ -55,6 +59,30 @@
     {
       "name": "device_online",
       "value": "Online"
+    },
+    {
+      "name": "settings_auto_save",
+      "value": "Auto-save incoming files"
+    },
+    {
+      "name": "settings_auto_save_help",
+      "value": "Save new files to Downloads without asking."
+    },
+    {
+      "name": "settings_auto_save_preparing",
+      "value": "Preparing Downloads…"
+    },
+    {
+      "name": "settings_auto_save_error",
+      "value": "Could not enable auto-save in Downloads."
+    },
+    {
+      "name": "transfer_auto_save_failed",
+      "value": "Could not save to Downloads. Use the download icon to save the file."
+    },
+    {
+      "name": "transfer_saved_name",
+      "value": "Saved: %s"
     },
     {
       "name": "settings_back",
@@ -93,6 +121,18 @@
       "value": "Save"
     },
     {
+      "name": "settings_theme_light",
+      "value": "Light mode"
+    },
+    {
+      "name": "settings_theme_dark",
+      "value": "Dark mode"
+    },
+    {
+      "name": "settings_theme_error",
+      "value": "Could not change the appearance."
+    },
+    {
       "name": "settings_title",
       "value": "Settings"
     },
@@ -123,6 +163,10 @@
     {
       "name": "transfer_complete",
       "value": "Transfer complete"
+    },
+    {
+      "name": "transfer_delete_failed",
+      "value": "Could not delete the received file."
     },
     {
       "name": "transfer_export",

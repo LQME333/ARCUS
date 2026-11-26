@@ -23,6 +23,7 @@ interface Incoming {
   tokens: Record<string, string>;
   saved: Map<string, number>;
   chunkSize?: number;
+  autoSaveDirectory: string;
   decision?: (accept: boolean) => void;
   deadline: number;
   stream?: HttpStream;
@@ -61,7 +62,8 @@ interface Events {
   discovered: (info: DeviceInfo, address: string) => void;
   approval: (offer?: Offer) => void;
   progress: (update: Transfer) => void;
-  received: (file: ReceivedFile) => void;
+  autoSaveDirectory: () => string;
+  received: (file: ReceivedFile, autoSaveDirectory: string) => void;
   running: (running: boolean) => Promise<void>;
   idle?: () => void;
   foreground: () => boolean;
@@ -179,19 +181,22 @@ export class FileTransfer {
     };
     const session: Incoming = {
       offer, host: request.host, files, tokens, saved: new Map<string, number>(), lastUpdate: 0,
+      autoSaveDirectory: this.events.autoSaveDirectory(),
       chunkSize: payload.arcusChunked === true ? UPLOAD_CHUNK : undefined, deadline: -1, cancelled: false, finishing: false
     };
     this.incoming = session;
-    const accepted = await new Promise<boolean>((resolve: (accept: boolean) => void): void => {
-      session.decision = resolve;
-      session.deadline = setTimeout((): void => this.decide(offer.id, false), 60000);
-      this.events.approval(offer);
-      stream.wire.onEnd((): void => this.cancel(offer.id));
-    });
-    stream.wire.onEnd();
-    if (!accepted || session.cancelled || !this.events.foreground()) {
-      await this.finishIncoming(session, Phase.Rejected);
-      throw new HttpError(403);
+    if (session.autoSaveDirectory === '') {
+      const accepted = await new Promise<boolean>((resolve: (accept: boolean) => void): void => {
+        session.decision = resolve;
+        session.deadline = setTimeout((): void => this.decide(offer.id, false), 60000);
+        this.events.approval(offer);
+        stream.wire.onEnd((): void => this.cancel(offer.id));
+      });
+      stream.wire.onEnd();
+      if (!accepted || session.cancelled || !this.events.foreground()) {
+        await this.finishIncoming(session, Phase.Rejected);
+        throw new HttpError(403);
+      }
     }
 
     this.armIdleDeadline(session);
@@ -364,7 +369,7 @@ export class FileTransfer {
         try { fs.closeSync(partial.file); } catch (_) {}
         session.saved.set(fileID, file.size);
         this.events.received({ id: saved, name: saved.slice(this.directory.length + 1),
-          path: saved, type: file.fileType });
+          path: saved, type: file.fileType }, session.autoSaveDirectory);
       } else {
         partial.confirmed = end;
       }

@@ -1,10 +1,14 @@
-# Arcus 0.4.0
+# Arcus 0.5.0
 
-Arcus conecta un Mac y un móvil Huawei en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote y sincroniza texto del portapapeles. El receptor confirma el lote una vez y los archivos se envían secuencialmente. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
+Arcus conecta un Mac y un móvil Huawei en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote y sincroniza texto del portapapeles. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
+
+## Descargas
+
+La [última versión en GitHub](https://github.com/LQME333/ARCUS/releases/latest) incluye el DMG y el ZIP para Mac con Apple Silicon, y un HAP de depuración para el Huawei registrado.
 
 ## macOS
 
-Abre `Arcus.app` desde el Finder. Busca el icono de dos flechas en la barra de menús. Si macOS pide permiso para la red local o para enviar notificaciones, puedes concederlo desde el aviso del sistema. Los archivos aceptados se guardan en Descargas, salvo que elijas otra carpeta en Ajustes.
+Abre `Arcus.app` desde el Finder. Busca el icono de dos flechas en la barra de menús. Si macOS pide permiso para la red local o para enviar notificaciones, puedes concederlo desde el aviso del sistema. Los archivos aceptados se guardan en Descargas, salvo que elijas otra carpeta en Ajustes. El tema y el idioma se pueden cambiar desde Arcus. El cambio de idioma se aplica en el momento.
 
 El proyecto de Xcode está en `macOS/Arcus.xcodeproj` y apunta a macOS 26 o posterior. El esquema compartido se llama `Arcus`. También se puede construir desde la raíz del proyecto con las herramientas de línea de comandos de Apple y Python 3.
 
@@ -21,7 +25,7 @@ Abre la carpeta `harmonyOS` como proyecto en DevEco Studio 26 para Apple Silicon
 
 Para probar en el teléfono, activa la depuración USB, conéctalo al Mac y selecciona el dispositivo en DevEco Studio. Configura **File → Project Structure → Signing Configs → Automatically generate signature**, inicia sesión con tu HUAWEI ID cuando Huawei lo pida y ejecuta el módulo `entry`. La firma registra el dispositivo para la instalación de depuración. [Guía oficial de instalación](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-software-install/).
 
-En el móvil, mantén Arcus abierto para descubrir equipos, aceptar archivos y recibir texto. El botón de seguridad de HarmonyOS autoriza la lectura del portapapeles al tocarlo. La opción de compartir del sistema permite elegir un destinatario dentro de Arcus. Los archivos recibidos aparecen en **Archivos recibidos** aunque cierres Arcus o recibas más de 30. Puedes exportarlos a Archivos o, para imágenes y vídeos compatibles, a Galería.
+En el móvil, mantén Arcus abierto para descubrir equipos, aceptar archivos y recibir texto. El botón de seguridad de HarmonyOS autoriza la lectura del portapapeles al tocarlo. La opción de compartir del sistema permite elegir un destinatario dentro de Arcus. Los archivos recibidos aparecen en **Archivos recibidos** aunque cierres Arcus o recibas más de 30. Toca el icono de descarga para mover un archivo a Archivos, o usa la acción de Galería para imágenes y vídeos compatibles. Tras guardarlo, desaparece de la lista. También puedes deslizar un archivo pendiente hacia la derecha más de la mitad de la fila y soltar para descartarlo. Con guardado automático, los nuevos archivos se guardan directamente en Descargas, dentro de la carpeta `app.arcus.transfer`.
 
 ## Pruebas
 
@@ -54,8 +58,8 @@ Las pruebas usan puertos efímeros en loopback y guardan archivos en un director
 | Recuperación del descubrimiento tras un fallo de red, cancelación de una escritura pendiente y fallo de disco en segundo plano | Pasó en la simulación de Huawei |
 | Lote de 30 con un archivo de 1 GiB entre Swift y la lógica móvil, en ambas direcciones | Pasó en una simulación TCP con adaptadores de archivos y sockets y escritura más lenta en el receptor de Huawei |
 | ArkTS, ArkUI y recursos con el SDK público de OpenHarmony 26 | Pasó en una copia de validación con un sustituto de Share Kit |
-| Compilación de la variante Huawei con Share Kit y firma del `.hap` | Pendiente del SDK de Huawei y del dispositivo |
-| Pruebas en ambos dispositivos y revisión visual de los tres idiomas | Pendientes de ejecución en hardware |
+| Compilación con Share Kit de Huawei y firma de depuración del HAP | Pasó con DevEco Studio |
+| Aspecto claro y oscuro, cambio de idioma y guardado automático | Verificados durante el desarrollo en el Mac y en el Huawei |
 
 Arcus emplea UDP y HTTP en el puerto 53317 y TCP en el 53318 para el portapapeles. Cuando el cliente de Huawei recibe un archivo, confirma cada tramo de 4 MiB después de escribirlo. Así el remitente espera a que el móvil esté listo para el siguiente tramo.
 

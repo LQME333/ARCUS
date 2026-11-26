@@ -12,6 +12,7 @@ enum LocalSend {
     struct Device: Codable, Sendable {
         var alias: String
         var version = "2.0"
+        var arcusFormFactor: String?
         var deviceModel: String?
         var deviceType: String
         var fingerprint: String
@@ -21,7 +22,7 @@ enum LocalSend {
         var announce: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case alias, version, deviceModel, deviceType, fingerprint, port, download, announce
+            case alias, version, arcusFormFactor, deviceModel, deviceType, fingerprint, port, download, announce
             case protocolName = "protocol"
         }
 

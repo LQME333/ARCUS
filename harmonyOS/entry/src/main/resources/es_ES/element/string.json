@@ -41,6 +41,10 @@
       "value": "No se puede conectar el portapapeles."
     },
     {
+      "name": "device_discovery_title",
+      "value": "Dispositivos cercanos"
+    },
+    {
       "name": "device_list_empty",
       "value": "Buscando dispositivos en la misma red Wi-Fi…"
     },
@@ -55,6 +59,30 @@
     {
       "name": "device_online",
       "value": "En línea"
+    },
+    {
+      "name": "settings_auto_save",
+      "value": "Guardar archivos automáticamente"
+    },
+    {
+      "name": "settings_auto_save_help",
+      "value": "Guarda los archivos nuevos en Descargas sin pedir confirmación."
+    },
+    {
+      "name": "settings_auto_save_preparing",
+      "value": "Preparando Descargas…"
+    },
+    {
+      "name": "settings_auto_save_error",
+      "value": "No se pudo activar el guardado automático en Descargas."
+    },
+    {
+      "name": "transfer_auto_save_failed",
+      "value": "No se pudo guardar en Descargas. Usa el icono de descarga para guardar el archivo."
+    },
+    {
+      "name": "transfer_saved_name",
+      "value": "Guardado: %s"
     },
     {
       "name": "settings_back",
@@ -93,6 +121,18 @@
       "value": "Guardar"
     },
     {
+      "name": "settings_theme_light",
+      "value": "Modo claro"
+    },
+    {
+      "name": "settings_theme_dark",
+      "value": "Modo oscuro"
+    },
+    {
+      "name": "settings_theme_error",
+      "value": "No se pudo cambiar la apariencia."
+    },
+    {
       "name": "settings_title",
       "value": "Ajustes"
     },
@@ -123,6 +163,10 @@
     {
       "name": "transfer_complete",
       "value": "Transferencia completada"
+    },
+    {
+      "name": "transfer_delete_failed",
+      "value": "No se pudo eliminar el archivo recibido."
     },
     {
       "name": "transfer_export",

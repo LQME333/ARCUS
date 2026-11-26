@@ -173,8 +173,7 @@ enum LocalSendClient {
                      update: @escaping @Sendable (TransferUpdate) async -> Void) async {
         let client = session()
         defer { client.finishTasksAndInvalidate() }
-        let name = (files.count == 1 ? files.first?.lastPathComponent : nil) ??
-            String(format: String(localized: "transfer_batch_name"), files.count.formatted())
+        let name = files.count == 1 ? files.first?.lastPathComponent : nil
         var total: Int64 = 0
         var countSent: Int64 = 0
         var started = Date.now

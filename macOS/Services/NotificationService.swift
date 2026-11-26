@@ -10,17 +10,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     var decision: ((UUID, Bool) -> Void)?
 
-    func configure() {
+    func configure(using localization: ArcusLocalization) {
         center.delegate = self
-        let category = UNNotificationCategory(
-            identifier: Self.offerCategory,
-            actions: [
-                UNNotificationAction(identifier: Self.acceptAction, title: String(localized: "transfer_accept")),
-                UNNotificationAction(identifier: Self.rejectAction, title: String(localized: "transfer_reject"))
-            ],
-            intentIdentifiers: []
-        )
-        center.setNotificationCategories([category])
+        setLanguage(localization)
         Task {
             let settings = await center.notificationSettings()
             if settings.authorizationStatus == .notDetermined {
@@ -28,12 +20,24 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             }
         }
     }
+    func setLanguage(_ localization: ArcusLocalization) {
+        let category = UNNotificationCategory(
+            identifier: Self.offerCategory,
+            actions: [
+                UNNotificationAction(identifier: Self.acceptAction, title: localization.string("transfer_accept")),
+                UNNotificationAction(identifier: Self.rejectAction, title: localization.string("transfer_reject"))
+            ],
+            intentIdentifiers: []
+        )
+        center.setNotificationCategories([category])
+    }
 
-    func offer(_ offer: IncomingOffer) async {
+    func offer(_ offer: IncomingOffer, using localization: ArcusLocalization) async {
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "transfer_offer_title")
-        let size = ByteCountFormatter.string(fromByteCount: offer.total, countStyle: .file)
-        content.body = String(format: String(localized: "transfer_offer_body"), offer.device.alias, offer.displayName, size)
+        content.title = localization.string("transfer_offer_title")
+        let size = localization.bytes(offer.total)
+        let name = localization.fileName(offer.singleFileName, count: offer.files.count)
+        content.body = localization.string("transfer_offer_body", offer.device.alias, name, size)
         content.categoryIdentifier = Self.offerCategory
         content.sound = .default
         try? await center.add(UNNotificationRequest(identifier: offer.id.uuidString, content: content, trigger: nil))
@@ -44,11 +48,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
 
-    func completed(_ url: URL, count: Int) async {
+    func completed(_ url: URL, count: Int, using localization: ArcusLocalization) async {
         let content = UNMutableNotificationContent()
         content.title = count == 1 ?
-            String(format: String(localized: "transfer_received"), url.lastPathComponent) :
-            String(format: String(localized: "transfer_batch_received"), count.formatted())
+            localization.string("transfer_received", url.lastPathComponent) :
+            localization.string("transfer_batch_received", localization.count(count))
         content.userInfo = ["file": url.path]
         try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }

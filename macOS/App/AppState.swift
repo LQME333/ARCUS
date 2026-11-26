@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.ps
 import Foundation
 import Network
 import Observation
@@ -6,6 +7,7 @@ import ServiceManagement
 
 @MainActor @Observable
 final class AppState {
+    private static let autoSaveKey = "arcus.autoSaveIncoming"
     private static let saveDirectoryKey = "arcus.saveDirectory"
     private static let receptionDirectoryKey = "arcus.lastReceptionDirectory"
     private let defaults = UserDefaults.standard
@@ -30,13 +32,16 @@ final class AppState {
     private(set) var alias: String
     private(set) var saveDirectory: URL
     private(set) var language: String
+    private(set) var localization: ArcusLocalization
     private(set) var loginEnabled = SMAppService.mainApp.status == .enabled
+    private(set) var autoSaveIncoming: Bool
     private(set) var clipboardEnabled: Bool
     private(set) var clipboardFlash = false
     private(set) var devices: [LocalSend.Peer] = []
     private(set) var transfer: TransferUpdate?
     private(set) var offer: IncomingOffer?
-    var notice: LocalizedStringResource?
+    var lastReceipt: TransferUpdate?
+    var notice: String?
 
     var networkIssue: Bool { networkListenerFailed || discoveryFailed }
     var menuSymbol: String { offer != nil ? "arrow.down.circle.fill" : clipboardFlash ? "clipboard.fill" : "arrow.left.arrow.right" }
@@ -48,13 +53,28 @@ final class AppState {
         fingerprint = installation.uuidString.lowercased()
         defaults.set(fingerprint, forKey: "arcus.fingerprint")
         alias = defaults.string(forKey: "arcus.alias") ?? Host.current().localizedName ?? "Mac"
-        language = defaults.string(forKey: "arcus.language") ?? "system"
+        let preferredLanguage = defaults.string(forKey: "arcus.language") ?? "system"
+        language = preferredLanguage
+        // Older builds set a process-wide language preference that required restarting.
+        defaults.removeObject(forKey: "AppleLanguages")
+        localization = ArcusLocalization(language: preferredLanguage)
         clipboardEnabled = defaults.bool(forKey: "arcus.clipboard")
+        autoSaveIncoming = defaults.bool(forKey: Self.autoSaveKey)
         saveDirectory = Self.resolveDirectory(defaults)
     }
 
+    private static let modelFamily: String = {
+        let power = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        let sources = IOPSCopyPowerSourcesList(power).takeRetainedValue() as NSArray
+        for source in sources {
+            let details = IOPSGetPowerSourceDescription(power, source as CFTypeRef).takeUnretainedValue() as NSDictionary
+            if details[kIOPSTypeKey] as? String == kIOPSInternalBatteryType { return "MacBook" }
+        }
+        return "Mac desktop"
+    }()
+
     private var info: LocalSend.Device {
-        LocalSend.Device(alias: alias, deviceModel: "Mac", deviceType: "desktop", fingerprint: fingerprint)
+        LocalSend.Device(alias: alias, deviceModel: Self.modelFamily, deviceType: "desktop", fingerprint: fingerprint)
     }
 
     func start() {
@@ -80,7 +100,7 @@ final class AppState {
         )
         self.receiver = receiver
         notifications.decision = { [weak self] id, accept in self?.decide(id, accept: accept) }
-        notifications.configure()
+        notifications.configure(using: localization)
         do {
             let server = try MiniHTTPServer { request, stream in try await receiver.handle(request, stream: stream) }
             server.start { [weak self] state in
@@ -136,8 +156,12 @@ final class AppState {
     }
 
     private func showOffer(_ incoming: IncomingOffer) async {
+        if autoSaveIncoming {
+            await receiver?.decide(incoming.id, accept: true)
+            return
+        }
         offer = incoming
-        await notifications.offer(incoming)
+        await notifications.offer(incoming, using: localization)
         if offer?.id != incoming.id { notifications.remove(incoming.id) }
     }
 
@@ -156,8 +180,8 @@ final class AppState {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.prompt = String(localized: "transfer_send")
-        panel.message = String(format: String(localized: "transfer_picker_hint"), LocalSend.maxFiles.formatted())
+        panel.prompt = localization.string("transfer_send")
+        panel.message = localization.string("transfer_picker_hint", localization.count(LocalSend.maxFiles))
         filePicker = panel
         panel.begin { [weak self] response in
             guard let self else { return }
@@ -226,7 +250,15 @@ final class AppState {
             catch { return }
             if self?.transfer?.id == update.id { self?.transfer = nil }
         }
-        if case .complete(let saved?) = update.phase { await notifications.completed(saved, count: update.fileCount) }
+        if case .complete(let saved?) = update.phase {
+            lastReceipt = update
+            await notifications.completed(saved, count: update.fileCount, using: localization)
+        }
+    }
+
+    func setAutoSave(_ enabled: Bool) {
+        autoSaveIncoming = enabled
+        defaults.set(enabled, forKey: Self.autoSaveKey)
     }
 
     func setClipboard(_ enabled: Bool) {
@@ -277,7 +309,7 @@ final class AppState {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.directoryURL = saveDirectory
-        panel.prompt = String(localized: "settings_select")
+        panel.prompt = localization.string("settings_select")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil,
@@ -324,9 +356,41 @@ final class AppState {
     func setLanguage(_ value: String) {
         guard value != language else { return }
         language = value
+        localization = ArcusLocalization(language: value)
         defaults.set(value, forKey: "arcus.language")
-        if value == "system" { defaults.removeObject(forKey: "AppleLanguages") }
-        else { defaults.set([value], forKey: "AppleLanguages") }
-        notice = "settings_language_restart"
+        notifications.setLanguage(localization)
+    }
+}
+
+struct ArcusLocalization {
+    let locale: Locale
+    private let bundle: Bundle
+
+    init(language: String) {
+        let system = CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
+                                            kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String]
+        let preferences = language == "system" ? (system ?? Locale.preferredLanguages) : [language]
+        let selected = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: preferences)
+            .first ?? "en"
+        let localizationURL = Bundle.main.url(forResource: selected, withExtension: "lproj")
+        bundle = localizationURL.flatMap(Bundle.init(url:)) ?? .main
+        locale = Locale(identifier: selected)
+    }
+
+    func string(_ key: String, _ arguments: CVarArg...) -> String {
+        let value = bundle.localizedString(forKey: key, value: nil, table: nil)
+        return arguments.isEmpty ? value : String(format: value, locale: locale, arguments: arguments)
+    }
+
+    func count(_ value: Int) -> String {
+        value.formatted(.number.locale(locale))
+    }
+
+    func bytes(_ value: Int64) -> String {
+        value.formatted(.byteCount(style: .file).locale(locale))
+    }
+
+    func fileName(_ name: String?, count number: Int) -> String {
+        name ?? string("transfer_batch_name", count(number))
     }
 }

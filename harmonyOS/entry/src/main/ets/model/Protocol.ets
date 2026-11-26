@@ -14,6 +14,7 @@ export interface DeviceInfo {
   alias: string;
   version: string;
   deviceModel?: string;
+  arcusFormFactor?: string;
   deviceType: string;
   fingerprint: string;
   port: number;

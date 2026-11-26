@@ -1,4 +1,4 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { systemShare } from '@kit.ShareKit';
 import { registerRuntime, Runtime } from '../common/Runtime';
@@ -17,11 +17,27 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(stage: window.WindowStage): void {
-    stage.loadContent('pages/Index');
+    const mainWindow = stage.getMainWindowSync();
+    stage.loadContent('pages/Index', (error): void => {
+      if (error?.code) { return; }
+      this.services?.restoreColorMode();
+      this.services?.observeSystemBars((dark: boolean): void => {
+        const contentColor = dark ? '#FFFFFFFF' : '#FF242128';
+        mainWindow.setWindowSystemBarProperties({
+          statusBarColor: '#00000000',
+          navigationBarColor: '#00000000',
+          statusBarContentColor: contentColor,
+          navigationBarContentColor: contentColor
+        }).catch((): void => {});
+      });
+    });
   }
+
+  onConfigurationUpdate(config: Configuration): void { this.services?.systemColorModeChanged(config.colorMode); }
 
   onForeground(): void { this.services?.setForeground(true); }
   onBackground(): void { this.services?.setForeground(false); }
+  onWindowStageDestroy(): void { this.services?.observeSystemBars(); }
   onDestroy(): void { this.services?.setForeground(false); }
 
   private handleShare(want: Want): void {

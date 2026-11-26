@@ -1,9 +1,10 @@
-import { common, wantAgent } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, wantAgent } from '@kit.AbilityKit';
+import { display } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
+import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
 import { i18n, intl } from '@kit.LocalizationKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { DeviceInfo, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, Transfer, utf8 } from '../model/Protocol';
@@ -29,12 +30,16 @@ export interface Snapshot {
   recent: ReceivedFile[];
   shared?: SharedItem;
   language: string;
+  darkMode: boolean;
   notice: string;
+  autoSave: boolean;
+  choosingAutoSave: boolean;
+  lastSaved: string;
 }
 
 const EMPTY: Snapshot = {
   alias: 'Arcus', clipboard: false, explained: false, preview: '', flash: false,
-  peers: [], recent: [], language: 'default', notice: ''
+  peers: [], recent: [], language: 'default', darkMode: false, notice: '', autoSave: false, choosingAutoSave: false, lastSaved: ''
 };
 
 export class Runtime {
@@ -46,7 +51,12 @@ export class Runtime {
   private readonly http: HttpServer;
   private readonly clipboard: ClipboardChannel;
   private state: Snapshot;
+  private autoSaveUri: string;
+  private readonly saving: Set<string> = new Set();
+  private clearSaved: number = -1;
+  private preferredColorMode: string;
   private listener?: (value: Snapshot) => void;
+  private systemBars?: (dark: boolean) => void;
   private foreground: boolean = false;
   private desiredForeground: boolean = false;
   private lifecycle: Promise<void> = Promise.resolve();
@@ -59,6 +69,9 @@ export class Runtime {
   constructor(context: common.UIAbilityContext) {
     this.context = context;
     this.preferences = preferences.getPreferencesSync(context, { name: 'arcus' });
+    this.autoSaveUri = this.preferences.getSync('autoSaveUri', '') as string;
+    const colorMode = this.preferences.getSync('colorMode', '');
+    this.preferredColorMode = colorMode === 'dark' || colorMode === 'light' ? colorMode : '';
     const storedFingerprint = this.preferences.getSync('fingerprint', '') as string;
     this.fingerprint = storedFingerprint !== '' ? storedFingerprint : util.generateRandomUUID();
     if (storedFingerprint === '') { this.set('fingerprint', this.fingerprint); }
@@ -67,7 +80,10 @@ export class Runtime {
       clipboard: this.preferences.getSync('clipboard', false) as boolean,
       explained: this.preferences.getSync('explained', false) as boolean,
       preview: '', flash: false, peers: [], recent: [], notice: '',
-      language: this.preferences.getSync('language', 'default') as string
+      autoSave: this.autoSaveUri !== '' && this.preferences.getSync('autoSaveEnabled', true) === true,
+      choosingAutoSave: false, lastSaved: '',
+      language: this.preferences.getSync('language', 'default') as string,
+      darkMode: context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
     };
     this.clipboard = new ClipboardChannel((): DeviceInfo => this.identity(), async (value: string): Promise<void> => {
       if (!this.foreground || !this.state.clipboard) { return; }
@@ -95,9 +111,10 @@ export class Runtime {
       discovered: (info: DeviceInfo, host: string): void => this.discovery.remember(info, host),
       approval: (offer?: Offer): void => { this.state.offer = offer; this.publish(); },
       progress: (progress: Transfer): void => this.progress(progress),
-      received: (file: ReceivedFile): void => {
-        this.state.recent = [file, ...this.state.recent];
-        this.publish();
+      autoSaveDirectory: (): string => this.state.autoSave ? this.autoSaveUri : '',
+      received: (file: ReceivedFile, autoSaveDirectory: string): void => {
+        if (autoSaveDirectory !== '') { void this.saveAutomatically(file, autoSaveDirectory); }
+        else { this.addRecent(file); }
       },
       running: (running: boolean): Promise<void> => this.continuousTask(running),
       idle: (): void => this.stopInBackground(),
@@ -120,7 +137,8 @@ export class Runtime {
     this.listener?.({
       alias: s.alias, clipboard: s.clipboard, explained: s.explained, preview: s.preview, flash: s.flash,
       peers: s.peers, offer: s.offer, transfer: s.transfer, recent: s.recent, shared: s.shared,
-      language: s.language, notice: s.notice
+      language: s.language, darkMode: s.darkMode, notice: s.notice,
+      autoSave: s.autoSave, choosingAutoSave: s.choosingAutoSave, lastSaved: s.lastSaved
     });
   }
 
@@ -129,9 +147,26 @@ export class Runtime {
     this.preferences.flush().catch((): void => {});
   }
 
+  private readonly formFactor: string = this.screenFormFactor();
+
+  private screenFormFactor(): string {
+    if (deviceInfo.deviceType === 'tablet') { return 'tablet'; }
+    if (deviceInfo.deviceType === '2in1') { return 'laptop'; }
+    try {
+      if (deviceInfo.deviceType === 'phone' && !display.isFoldable()) {
+        const screen = display.getDefaultDisplaySync();
+        const shorter = Math.min(screen.width, screen.height);
+        const longer = Math.max(screen.width, screen.height);
+        if (longer > 0 && shorter / longer >= 0.55) { return 'widephone'; }
+      }
+    } catch (_) {}
+    return 'phone';
+  }
+
   private identity(): DeviceInfo {
     return {
       alias: this.state.alias, version: '2.0', deviceModel: deviceInfo.marketName, deviceType: 'mobile',
+      arcusFormFactor: this.formFactor,
       fingerprint: this.fingerprint, port: PORT, protocol: 'http', download: false
     };
   }
@@ -208,12 +243,57 @@ export class Runtime {
   }
 
   setLanguage(value: string): void {
+    if (value === this.state.language) { return; }
     try {
       i18n.System.setAppPreferredLanguage(value);
+      if (value === 'default') {
+        // Refresh this window as well as clearing the persistent language override.
+        this.context.getApplicationContext().setLanguage(i18n.System.getSystemLanguage());
+      }
       this.state.language = value;
       this.set('language', value);
       this.publish();
     } catch (_) { this.notice('settings_language_error'); }
+  }
+
+  restoreColorMode(): void {
+    if (this.preferredColorMode !== '') {
+      this.applyColorMode(this.preferredColorMode === 'dark');
+    }
+  }
+
+  observeSystemBars(listener?: (dark: boolean) => void): void {
+    this.systemBars = listener;
+    listener?.(this.state.darkMode);
+  }
+
+  systemColorModeChanged(mode: ConfigurationConstant.ColorMode | undefined): void {
+    if (this.preferredColorMode !== '' || mode === undefined) { return; }
+    const dark = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    if (dark === this.state.darkMode) { return; }
+    this.state.darkMode = dark;
+    this.systemBars?.(dark);
+    this.publish();
+  }
+
+  setDarkMode(dark: boolean): void {
+    if (!this.applyColorMode(dark)) { return; }
+    this.preferredColorMode = dark ? 'dark' : 'light';
+    this.set('colorMode', this.preferredColorMode);
+  }
+
+  private applyColorMode(dark: boolean): boolean {
+    try {
+      this.context.getApplicationContext().setColorMode(dark ?
+        ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      this.state.darkMode = dark;
+      this.systemBars?.(dark);
+      this.publish();
+      return true;
+    } catch (_) {
+      this.notice('settings_theme_error');
+      return false;
+    }
   }
 
   notice(key: string): void { this.state.notice = key; this.publish(); }
@@ -318,18 +398,110 @@ export class Runtime {
     this.publish();
   }
 
+  async setAutoSave(enabled: boolean): Promise<void> {
+    if (this.state.choosingAutoSave || enabled === this.state.autoSave) { return; }
+    if (!enabled || this.autoSaveUri !== '') {
+      this.updateAutoSave(enabled);
+      return;
+    }
+
+    this.state.choosingAutoSave = true;
+    this.publish();
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+      const result = await new picker.DocumentViewPicker(this.context).save(options);
+      const uri = result[0] ?? '';
+      if (uri === '' || !await fs.access(new fileUri.FileUri(uri).path)) {
+        throw new Error('Downloads unavailable');
+      }
+      this.autoSaveUri = uri;
+      this.set('autoSaveUri', uri);
+      this.state.choosingAutoSave = false;
+      this.updateAutoSave(true);
+      return;
+    } catch (_) {
+      this.state.notice = 'settings_auto_save_error';
+    }
+    this.state.choosingAutoSave = false;
+    this.publish();
+  }
+
+  private updateAutoSave(enabled: boolean): void {
+    this.state.autoSave = enabled;
+    this.set('autoSaveEnabled', enabled);
+    if (this.state.notice === 'settings_auto_save_error' || this.state.notice === 'transfer_auto_save_failed') {
+      this.state.notice = '';
+    }
+    this.publish();
+  }
+
+  private addRecent(file: ReceivedFile): void {
+    this.state.recent = [file, ...this.state.recent];
+    this.publish();
+  }
+
+  private async saveAutomatically(file: ReceivedFile, uri: string): Promise<void> {
+    const dot = file.name.lastIndexOf('.');
+    const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+    const ext = dot > 0 ? file.name.slice(dot) : '';
+    let staging = '';
+    let directory = '';
+    let moveError = 0;
+    try {
+      directory = new fileUri.FileUri(uri).path;
+      if (directory === '') { throw new Error('Invalid downloads directory'); }
+      staging = directory + '/.arcus-' + util.generateRandomUUID() + '.part';
+      await fs.copyFile(file.path, staging);
+      for (let number = 0; number < 10000; number++) {
+        const name = number === 0 ? file.name : base + ' (' + number + ')' + ext;
+        try {
+          await fs.moveFile(staging, directory + '/' + name, 1);
+        } catch (error) {
+          const code = (error as BusinessError).code;
+          if (code === 13900015) { continue; }
+          moveError = code;
+          throw new Error('Could not publish the downloaded file');
+        }
+        staging = '';
+        await this.saved(file, name);
+        return;
+      }
+      throw new Error('No available download name');
+    } catch (error) {
+      const code = moveError || (error as BusinessError).code;
+      if (this.autoSaveUri === uri && (code === 13900012 || code === 13900013 || directory === '' ||
+        !await fs.access(directory).catch((): boolean => false))) {
+        this.autoSaveUri = '';
+        this.set('autoSaveUri', '');
+        this.updateAutoSave(false);
+      }
+      this.addRecent(file);
+      this.notice('transfer_auto_save_failed');
+    } finally {
+      if (staging !== '') {
+        try { await fs.unlink(staging); } catch (_) {}
+      }
+    }
+  }
+
   async exportFile(file: ReceivedFile): Promise<void> {
+    if (this.saving.size !== 0 || !this.isPending(file)) { return; }
+    this.saving.add(file.id);
     try {
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [file.name];
       const result = await new picker.DocumentViewPicker(this.context).save(options);
       if (result.length === 0) { return; }
       await this.copy(file.path, result[0]);
-      this.notice('transfer_exported');
+      await this.saved(file, new fileUri.FileUri(result[0]).name || file.name);
     } catch (_) { this.notice('transfer_failed'); }
+    finally { this.saving.delete(file.id); }
   }
 
   async exportGallery(file: ReceivedFile): Promise<void> {
+    if (this.saving.size !== 0 || !this.isPending(file)) { return; }
+    this.saving.add(file.id);
     try {
       const helper = photoAccessHelper.getPhotoAccessHelper(this.context);
       const type = file.type.startsWith('image/') ? photoAccessHelper.PhotoType.IMAGE : photoAccessHelper.PhotoType.VIDEO;
@@ -337,8 +509,42 @@ export class Runtime {
       const extension = dot > 0 ? file.name.slice(dot + 1) : (type === photoAccessHelper.PhotoType.IMAGE ? 'jpg' : 'mp4');
       const target = await helper.createAsset(type, extension);
       await this.copy(file.path, target);
-      this.notice('transfer_exported');
+      await this.saved(file, file.name);
     } catch (_) { this.notice('transfer_failed'); }
+    finally { this.saving.delete(file.id); }
+  }
+
+  private isPending(file: ReceivedFile): boolean {
+    return this.state.recent.some((entry: ReceivedFile): boolean => entry.id === file.id);
+  }
+
+  async deleteReceived(file: ReceivedFile): Promise<void> {
+    if (this.saving.has(file.id) || !this.isPending(file)) { return; }
+    this.saving.add(file.id);
+    try {
+      await this.removeReceived(file);
+      this.publish();
+    } catch (_) {
+      this.notice('transfer_delete_failed');
+    } finally {
+      this.saving.delete(file.id);
+    }
+  }
+
+  private async removeReceived(file: ReceivedFile): Promise<void> {
+    await fs.unlink(file.path);
+    this.state.recent = this.state.recent.filter((entry: ReceivedFile): boolean => entry.id !== file.id);
+  }
+
+  private async saved(file: ReceivedFile, name: string): Promise<void> {
+    await this.removeReceived(file);
+    this.state.lastSaved = name;
+    clearTimeout(this.clearSaved);
+    this.clearSaved = setTimeout((): void => {
+      this.state.lastSaved = '';
+      this.publish();
+    }, 5000);
+    this.publish();
   }
 
   private async copy(source: string, destination: string): Promise<void> {
