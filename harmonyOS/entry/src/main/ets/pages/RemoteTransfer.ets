@@ -45,15 +45,16 @@ struct RemoteTransfer {
   }
   build(){
     Column({space:14}){
-      Row(){Button('‹ 返回').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.getUIContext().getRouter().back(); })
-        Text('配对网页版').fontSize(22).fontWeight(FontWeight.Bold)}
+      Row(){Button($r('app.string.settings_back')).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent')).onClick((): void => { this.getUIContext().getRouter().back(); })
+        Text($r('app.string.web_pair_title')).fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))}
       if(!this.enrolled){
-        TextInput({text:this.address,placeholder:'独立站 HTTPS 地址'}).onChange((s:string):void=>{this.address=s;})
-        TextInput({text:this.keyText,placeholder:'一次性设备注册凭据'}).type(InputType.Password).onChange((s:string):void=>{this.keyText=s;})
+        TextInput({text:this.address,placeholder:$r('app.string.web_pair_address')}).onChange((s:string):void=>{this.address=s;})
+        TextInput({text:this.keyText,placeholder:$r('app.string.web_pair_ticket')}).type(InputType.Password).onChange((s:string):void=>{this.keyText=s;})
       }else{Text(this.address)}
-      Button(this.busy ? '正在生成…' : (this.code ? '换一个码' : '显示配对码')).enabled(!this.busy).onClick(():void=>{void this.generate();})
-      if(this.code){Text(this.now<this.expires?this.code:'配对码已过期').fontSize(32)
-        Text('在网页输入，5 分钟内有效，仅可使用一次。').fontSize(14)}
+      Button(this.busy ? $r('app.string.web_pair_busy') : (this.code ? $r('app.string.web_pair_new') : $r('app.string.web_pair_show')), { type: ButtonType.Capsule })
+        .fontColor(Color.White).backgroundColor(Color.Transparent).linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] }).opacity(this.busy ? 0.6 : 1).enabled(!this.busy).onClick(():void=>{void this.generate();})
+      if(this.code){Text(this.now<this.expires?this.code:(this.service?.string('web_pair_expired') ?? '')).fontSize(32).fontColor($r('app.color.ink'))
+        Text($r('app.string.web_pair_hint')).fontSize(14).fontColor($r('app.color.muted'))}
       ForEach(this.peers,(p:Peer)=>{
         Column({space:6}){
           Row({space:8}){

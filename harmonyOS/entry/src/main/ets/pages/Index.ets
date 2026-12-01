@@ -126,7 +126,8 @@ struct Index {
     Column({ space: this.shortWindow ? 8 : 14 }) {
       if (this.workspaceHeaderVisible()) {
         Row({ space: 10 }) {
-          Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bold)
+          // Same title as the single-column layout and the other platforms: this device's name.
+          Text(this.view.alias !== '' ? this.view.alias : $r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.ink')).layoutWeight(1)
           if (this.view.windowPinAvailable) {
             this.pinButton()
@@ -560,7 +561,10 @@ struct Index {
         .buttonStyle(ButtonStyleMode.TEXTUAL)
         .fontColor($r('app.color.accent'))
         .onClick((): void => { this.languageExpanded = false; this.options = false; })
-      Button('添加设备 · 配对网页版').onClick((): void => {
+      Button($r('app.string.web_pair_button'), { type: ButtonType.Capsule })
+        .fontColor(Color.White).backgroundColor(Color.Transparent)
+        .linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] })
+        .onClick((): void => {
         this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' });
       })
       if (this.service?.emulator) {

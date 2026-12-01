@@ -495,6 +495,16 @@
     {"name": "notification_attachment", "value": "附件：%s"},
     {"name": "notification_file_received", "value": "已收到文件"},
     {"name": "notification_files_received", "value": "已收到 %s 个文件"},
-    {"name": "chat_send_short", "value": "发送"}
+    {"name": "chat_send_short", "value": "发送"},
+    {"name": "chat_no_messages", "value": "还没有消息"},
+    {"name": "web_pair_button", "value": "添加设备 · 配对网页版"},
+    {"name": "web_pair_title", "value": "配对网页版"},
+    {"name": "web_pair_address", "value": "独立站 HTTPS 地址"},
+    {"name": "web_pair_ticket", "value": "一次性设备注册凭据"},
+    {"name": "web_pair_busy", "value": "正在生成…"},
+    {"name": "web_pair_new", "value": "换一个码"},
+    {"name": "web_pair_show", "value": "显示配对码"},
+    {"name": "web_pair_expired", "value": "配对码已过期"},
+    {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"}
   ]
 }

@@ -142,7 +142,9 @@ export struct ConversationPanel {
       List({ space: 8, scroller: this.list }) {
         if (this.visibleRecords().length === 0) {
           ListItem() {
-            Text($r('app.string.chat_empty')).fontSize(14).fontColor($r('app.color.muted'))
+            // "No matching records" only makes sense while a search or filter is active.
+            Text(this.records.length === 0 && this.search === '' && this.kind === '' && this.days === 0 ?
+              $r('app.string.chat_no_messages') : $r('app.string.chat_empty')).fontSize(14).fontColor($r('app.color.muted'))
               .width('100%').textAlign(TextAlign.Center).padding(21)
           }
         }

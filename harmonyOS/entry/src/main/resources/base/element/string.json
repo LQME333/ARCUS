@@ -495,6 +495,16 @@
     {"name": "notification_attachment", "value": "Attachment: %s"},
     {"name": "notification_file_received", "value": "File received"},
     {"name": "notification_files_received", "value": "%s files received"},
-    {"name": "chat_send_short", "value": "Send"}
+    {"name": "chat_send_short", "value": "Send"},
+    {"name": "chat_no_messages", "value": "No messages yet"},
+    {"name": "web_pair_button", "value": "Add device · Pair web browser"},
+    {"name": "web_pair_title", "value": "Pair web browser"},
+    {"name": "web_pair_address", "value": "Service HTTPS address"},
+    {"name": "web_pair_ticket", "value": "One-time device registration credential"},
+    {"name": "web_pair_busy", "value": "Generating…"},
+    {"name": "web_pair_new", "value": "New code"},
+    {"name": "web_pair_show", "value": "Show pairing code"},
+    {"name": "web_pair_expired", "value": "The code has expired"},
+    {"name": "web_pair_hint", "value": "Enter it on the web page within 5 minutes. It works once."}
   ]
 }
