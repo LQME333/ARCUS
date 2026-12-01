@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Arcus</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="arcus.svg" width="28" height="28" alt=""><span id="alias">Arcus</span></div>
+  <div class="actions">
+    <button class="ghost" id="remote" data-t="remote">远程（Beta）</button>
+    <button class="icon" id="settingsBtn" aria-label="Settings">⚙</button>
+  </div>
+</header>
+<main>
+  <section class="panel">
+    <h2 data-t="nearby">附近的设备</h2>
+    <div id="peers"></div>
+    <p class="muted" id="searching" data-t="searching">正在同一 Wi-Fi 中寻找设备…</p>
+  </section>
+  <section class="panel" id="activity" hidden>
+    <h2 data-t="activity">传输</h2>
+    <div class="progress"><div></div><span id="progressLabel"></span></div>
+  </section>
+  <section class="panel">
+    <div class="head"><h2 data-t="received">收到的文件</h2><button class="ghost small" id="openFolder" data-t="open_folder">打开文件夹</button></div>
+    <ul id="files"></ul>
+    <p class="muted" id="noFiles" data-t="no_files">收到的文件会保存在这里。</p>
+  </section>
+  <p id="issue" class="muted small" hidden></p>
+</main>
+
+<dialog id="offer">
+  <h2 id="offerTitle"></h2>
+  <ul id="offerFiles"></ul>
+  <div class="row"><button class="ghost" id="decline" data-t="decline">拒绝</button><button class="primary" id="accept" data-t="accept">接收</button></div>
+</dialog>
+
+<dialog id="settings">
+  <h2 data-t="settings">设置</h2>
+  <label for="nameInput" data-t="device_name">设备名称</label>
+  <div class="row"><input id="nameInput" maxlength="64"><button class="primary" id="saveName" data-t="save">保存</button></div>
+  <label class="toggle"><input type="checkbox" id="autoSave"><span data-t="auto_save">自动接收文件（不再询问）</span></label>
+  <div class="row between"><span class="muted small" id="folder"></span><button class="ghost small" id="chooseFolder" data-t="change">更改</button></div>
+  <button class="ghost wide" id="closeSettings" data-t="done">完成</button>
+</dialog>
+<p id="toast" role="status"></p>
+</body>
+</html>

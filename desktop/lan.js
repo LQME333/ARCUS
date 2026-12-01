@@ -1,0 +1,245 @@
+'use strict';
+// Arcus local network transfer for the desktop (Windows/Linux/macOS) client.
+// Speaks the same LocalSend v2 compatible protocol as the Mac, Android and HarmonyOS apps:
+// UDP multicast discovery on 224.0.0.167:53317 and HTTP under /api/localsend/v2/.
+const dgram = require('node:dgram');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+
+const PORT = 53317;
+const GROUP = '224.0.0.167';
+const ROOT = '/api/localsend/v2/';
+const MAX_FILES = 30;
+const ONLINE_MS = 15000;
+
+const validName = name => typeof name === 'string' && name.length > 0 && Buffer.byteLength(name) <= 255 &&
+  name !== '.' && name !== '..' && !/[\\/\u0000-\u001f]/.test(name);
+const validDevice = d => d && d.version === '2.0' && (d.protocol ?? 'http') === 'http' && typeof d.alias === 'string' &&
+  d.alias.length > 0 && Buffer.byteLength(d.alias) <= 256 && typeof d.fingerprint === 'string' &&
+  d.fingerprint.length > 0 && d.fingerprint.length <= 128 && Number.isInteger(d.port ?? PORT) && (d.port ?? PORT) > 0 && (d.port ?? PORT) < 65536;
+
+function reply(res, status, body) {
+  const data = body === undefined ? '' : JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Connection: 'close' });
+  res.end(data);
+}
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+function available(dir, name) {
+  const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+  let candidate = path.join(dir, name);
+  for (let n = 1; fs.existsSync(candidate); n++) candidate = path.join(dir, `${stem} (${n})${ext}`);
+  return candidate;
+}
+
+class Lan extends EventEmitter {
+  constructor(options) {
+    super();
+    this.alias = options.alias;
+    this.fingerprint = options.fingerprint;
+    this.port = options.port || PORT;
+    this.saveDir = options.saveDir;
+    this.approve = options.approve || (async () => true);
+    this.peers = new Map();
+    this.offer = null;
+    this.sending = false;
+  }
+
+  identity(announce) {
+    return { alias: this.alias, version: '2.0', deviceModel: process.platform === 'win32' ? 'Windows' : process.platform,
+      deviceType: 'desktop', fingerprint: this.fingerprint, port: this.port, protocol: 'http', download: false,
+      ...(announce === undefined ? {} : { announce }) };
+  }
+
+  async start() {
+    this.server = http.createServer((req, res) => this.handle(req, res).catch(() => { if (!res.headersSent) reply(res, 400); else res.destroy(); }));
+    await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.port, '0.0.0.0', resolve); });
+    this.udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    this.udp.on('message', (msg, rinfo) => this.discovered(msg, rinfo));
+    this.udp.on('error', e => this.emit('issue', e));
+    try {
+      await new Promise((resolve, reject) => { this.udp.once('error', reject); this.udp.bind(PORT, () => { this.udp.off('error', reject); resolve(); }); });
+      this.udp.addMembership(GROUP); this.udp.setMulticastTTL(1); this.udp.setMulticastLoopback(true);
+    } catch (e) { this.emit('issue', e); } // transfers still work with peers that find us
+    this.announce();
+    this.timer = setInterval(() => { this.announce(); this.prune(); }, 5000);
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    try { this.udp?.close(); } catch {}
+    this.server?.close();
+  }
+
+  announce() {
+    const data = Buffer.from(JSON.stringify(this.identity(true)));
+    this.udp?.send(data, PORT, GROUP, () => {});
+  }
+
+  prune() {
+    let changed = false;
+    for (const [id, peer] of this.peers) if (Date.now() - peer.lastSeen > ONLINE_MS) { this.peers.delete(id); changed = true; }
+    if (changed) this.emit('peers', this.list());
+  }
+
+  list() { return [...this.peers.values()].map(p => ({ id: p.info.fingerprint, alias: p.info.alias, type: p.info.deviceType, host: p.host })); }
+
+  remember(info, host) {
+    if (!validDevice(info) || info.fingerprint === this.fingerprint) return;
+    const known = this.peers.has(info.fingerprint);
+    this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now() });
+    if (!known) this.emit('peers', this.list());
+  }
+
+  discovered(msg, rinfo) {
+    let info; try { info = JSON.parse(msg.toString('utf8')); } catch { return; }
+    if (!validDevice(info) || info.fingerprint === this.fingerprint) return;
+    this.remember(info, rinfo.address);
+    if (info.announce) {
+      // Answer over HTTP like LocalSend; fall back to a multicast reply.
+      this.post({ info, host: rinfo.address }, 'register', this.identity(), 3000)
+        .then(body => { try { this.remember(JSON.parse(body), rinfo.address); } catch {} })
+        .catch(() => this.udp?.send(Buffer.from(JSON.stringify(this.identity(false))), PORT, GROUP, () => {}));
+    }
+  }
+
+  async handle(req, res) {
+    const url = new URL(req.url, 'http://local');
+    if (req.method !== 'POST' || !url.pathname.startsWith(ROOT)) return reply(res, 404);
+    const route = url.pathname.slice(ROOT.length);
+    const host = req.socket.remoteAddress.replace(/^::ffff:/, '');
+    if (route === 'upload') return this.upload(req, res, url, host);
+    const body = await readBody(req, 1 << 20);
+    if (route === 'register') {
+      const info = JSON.parse(body.toString('utf8'));
+      this.remember(info, host);
+      return reply(res, 200, this.identity());
+    }
+    if (route === 'prepare-upload') return this.prepare(res, JSON.parse(body.toString('utf8')), host);
+    if (route === 'cancel') {
+      if (this.offer && this.offer.host === host && this.offer.session === url.searchParams.get('sessionId')) this.finish(false);
+      return reply(res, 200);
+    }
+    return reply(res, 404);
+  }
+
+  async prepare(res, data, host) {
+    const files = data && data.files && typeof data.files === 'object' ? Object.values(data.files) : [];
+    if (!validDevice(data?.info) || files.length === 0 || files.length > MAX_FILES ||
+      !files.every(f => f && typeof f.id === 'string' && validName(f.fileName) && Number.isSafeInteger(f.size) && f.size >= 0)) return reply(res, 400);
+    if (this.offer || this.sending) return reply(res, 409);
+    this.remember(data.info, host);
+    const offer = { session: crypto.randomUUID(), host, from: data.info.alias, files: new Map(), done: 0, total: files.length };
+    for (const f of files) offer.files.set(f.id, { ...f, token: crypto.randomBytes(16).toString('hex'), complete: false });
+    this.offer = offer;
+    let accepted = false;
+    try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }),
+      new Promise(resolve => setTimeout(() => resolve(false), 60000))]); } catch {}
+    if (this.offer !== offer || !accepted) { if (this.offer === offer) this.offer = null; return reply(res, 403); }
+    offer.last = Date.now();
+    reply(res, 200, { sessionId: offer.session, files: Object.fromEntries([...offer.files].map(([id, f]) => [id, f.token])) });
+    this.emit('progress', { direction: 'in', from: offer.from, done: 0, total: offer.total });
+  }
+
+  async upload(req, res, url, host) {
+    const offer = this.offer;
+    const file = offer?.files.get(url.searchParams.get('fileId') || '');
+    if (!offer || offer.host !== host || offer.session !== url.searchParams.get('sessionId') || !file ||
+      file.token !== url.searchParams.get('token') || file.complete || file.busy) { req.resume(); return reply(res, 403); }
+    if (url.searchParams.has('arcusOffset')) { req.resume(); return reply(res, 400); } // we never offer chunked uploads
+    file.busy = true;
+    fs.mkdirSync(this.saveDir, { recursive: true });
+    const partial = path.join(this.saveDir, `.arcus-${offer.session}-${crypto.randomBytes(4).toString('hex')}.part`);
+    let written = 0;
+    try {
+      await new Promise((resolve, reject) => {
+        const out = fs.createWriteStream(partial, { flags: 'wx' });
+        req.on('data', chunk => { written += chunk.length; if (written > file.size) { req.destroy(); reject(new Error('size')); } });
+        req.on('error', reject); out.on('error', reject);
+        out.on('finish', resolve);
+        req.pipe(out);
+      });
+      if (written !== file.size || this.offer !== offer) throw new Error('incomplete');
+      const target = available(this.saveDir, file.fileName);
+      fs.renameSync(partial, target);
+      file.complete = true; offer.done++;
+      this.emit('received', { from: offer.from, path: target, name: path.basename(target), size: file.size });
+      this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total });
+      reply(res, 200);
+      if (offer.done === offer.total) this.finish(true);
+    } catch (e) {
+      try { fs.unlinkSync(partial); } catch {}
+      if (!res.headersSent) reply(res, 400);
+    } finally { file.busy = false; }
+  }
+
+  finish(completed) {
+    const offer = this.offer;
+    this.offer = null;
+    if (offer) this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total, finished: true, completed });
+  }
+
+  request(peer, route, { body, query, timeout = 10000, stream, length } = {}) {
+    const qs = query ? '?' + new URLSearchParams(query) : '';
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host: peer.host, port: peer.info.port || PORT, method: 'POST', path: ROOT + route + qs, timeout,
+        headers: stream ? { 'Content-Type': 'application/octet-stream', 'Content-Length': length } :
+          { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body || '') } }, res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (res.statusCode === 200) resolve(text); else reject(Object.assign(new Error('HTTP ' + res.statusCode), { status: res.statusCode }));
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', reject);
+      if (stream) stream.pipe(req); else req.end(body || '');
+    });
+  }
+  post(peer, route, data, timeout) { return this.request(peer, route, { body: JSON.stringify(data), timeout }); }
+
+  async send(peerId, paths, onProgress = () => {}) {
+    const peer = this.peers.get(peerId);
+    if (!peer) throw new Error('offline');
+    if (paths.length === 0 || paths.length > MAX_FILES) throw new Error('files');
+    if (this.sending || this.offer) throw new Error('busy');
+    this.sending = true;
+    let session;
+    try {
+      const entries = paths.map((p, i) => {
+        const stat = fs.statSync(p);
+        if (!stat.isFile()) throw new Error('file');
+        return { id: 'f' + (i + 1), fileName: path.basename(p), size: stat.size, fileType: 'application/octet-stream', path: p };
+      });
+      const files = Object.fromEntries(entries.map(({ path: _p, ...f }) => [f.id, f]));
+      // The receiver may wait up to 60 s for the user to accept.
+      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files }, 75000));
+      session = prepared.sessionId;
+      const total = entries.reduce((n, e) => n + e.size, 0);
+      let sent = 0;
+      for (const entry of entries) {
+        const token = prepared.files?.[entry.id];
+        if (!token) continue;
+        const stream = fs.createReadStream(entry.path);
+        stream.on('data', c => { sent += c.length; onProgress({ sent, total, name: entry.fileName }); });
+        await this.request(peer, 'upload', { query: { sessionId: session, fileId: entry.id, token }, stream, length: entry.size, timeout: 120000 });
+      }
+      onProgress({ sent: total, total, done: true });
+    } catch (e) {
+      if (session) this.request(peer, 'cancel', { query: { sessionId: session }, timeout: 3000 }).catch(() => {});
+      throw e;
+    } finally { this.sending = false; }
+  }
+}
+
+module.exports = { Lan, PORT };
