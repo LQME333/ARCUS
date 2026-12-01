@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Arcus Beta</title>
+<link rel="icon" href="/arcus.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/vendor/qrcode.js"></script>
+<script defer src="/core.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="/arcus.svg" width="30" height="30" alt=""><span>Arcus</span><em>Beta</em></div>
+  <div class="me" id="me" hidden>
+    <span class="status" id="status"></span>
+    <button class="chip" id="myName" type="button"></button>
+    <button class="primary small" id="add" type="button" data-t="add">添加设备</button>
+  </div>
+</header>
+
+<main>
+  <section id="welcome" class="panel narrow" hidden>
+    <img class="hero-icon" src="/arcus.svg" width="72" height="72" alt="">
+    <h1 data-t="welcome">开始使用 Arcus</h1>
+    <p class="muted" data-t="welcome_text">设备之间直接连接，内容端到端加密，服务器只帮忙牵线。</p>
+    <label for="deviceName" data-t="this_name">这台设备的名字</label>
+    <input id="deviceName" maxlength="64">
+    <div id="joinBox" hidden>
+      <p class="invite-note" data-t="invite_found">已收到邀请链接，可以直接加入。</p>
+      <button class="primary wide" id="joinNow" type="button" data-t="join">加入</button>
+    </div>
+    <div id="startBox">
+      <button class="primary wide" id="create" type="button" data-t="create">创建我的设备组</button>
+      <details>
+        <summary data-t="have_link">我有邀请链接</summary>
+        <textarea id="linkInput" rows="3" placeholder="https://…/#join=…"></textarea>
+        <button class="ghost wide" id="joinLink" type="button" data-t="join">加入</button>
+      </details>
+    </div>
+  </section>
+
+  <section id="workspace" hidden>
+    <aside class="panel" id="devices">
+      <h2 data-t="devices">我的设备</h2>
+      <nav id="list"></nav>
+      <p class="muted empty" id="empty" data-t="empty">还没有其他设备。点「添加设备」，用另一台设备扫码或打开链接。</p>
+    </aside>
+    <section class="panel" id="chat">
+      <div class="chat-head">
+        <button class="icon" id="back" type="button" aria-label="Back">‹</button>
+        <div><h2 id="peerName" data-t="pick">选择一台设备</h2><span class="muted small" id="peerState"></span></div>
+        <div class="spacer"></div>
+        <button class="icon" id="peerMenu" type="button" aria-label="Menu" hidden>⋯</button>
+      </div>
+      <ol id="messages"></ol>
+      <div class="progress" id="progress" hidden><div></div><span></span></div>
+      <form id="composer" hidden>
+        <label class="icon attach" data-t-title="attach" title="发送文件">＋<input type="file" id="file" multiple></label>
+        <input id="draft" autocomplete="off" data-t-placeholder="type" placeholder="输入消息">
+        <button class="primary" data-t="send">发送</button>
+      </form>
+    </section>
+  </section>
+  <p id="toast" role="status"></p>
+</main>
+
+<dialog id="inviteDialog">
+  <h2 data-t="add_title">添加设备</h2>
+  <p class="muted" data-t="add_text">用另一台设备上的 Arcus 扫描二维码，或在它的浏览器里打开下面的链接。</p>
+  <div id="qr" class="qr"></div>
+  <div class="row"><input id="inviteLink" readonly><button class="ghost" id="copy" type="button" data-t="copy">复制</button></div>
+  <p class="muted small" id="inviteExpiry"></p>
+  <button class="ghost wide" type="button" data-close data-t="done">完成</button>
+</dialog>
+
+<dialog id="settingsDialog">
+  <h2 id="settingsTitle" data-t="this_device">本设备</h2>
+  <label for="renameInput" data-t="name">名字</label>
+  <div class="row"><input id="renameInput" maxlength="64"><button class="primary" id="renameSave" type="button" data-t="save">保存</button></div>
+  <div class="danger">
+    <p class="muted small" id="deleteHelp"></p>
+    <button class="danger-btn" id="deleteBtn" type="button" data-t="delete_device">删除设备</button>
+  </div>
+  <button class="ghost wide" type="button" data-close data-t="done">完成</button>
+</dialog>
+</body>
+</html>
