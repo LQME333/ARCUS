@@ -201,10 +201,19 @@ struct ConversationPanel<WindowPin: View>: View {
                 Button { preview = url } label: { attachment(message, url: url) }
                     .buttonStyle(.plain)
             } else {
+                // Shared design: outgoing bubbles use the orange-to-violet brand gradient with white text.
                 Text(message.body).font(.body).textSelection(.enabled)
-                    .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(message.outgoing ? Color.purple.opacity(0.22) : Color.primary.opacity(0.08),
-                                in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .foregroundStyle(message.outgoing ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+                    .background(message.outgoing
+                                ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1, green: 0.54, blue: 0.24),
+                                                                        Color(red: 0.55, green: 0.36, blue: 0.96)],
+                                                               startPoint: .topLeading, endPoint: .bottomTrailing))
+                                : AnyShapeStyle(Color.primary.opacity(0.08)),
+                                in: UnevenRoundedRectangle(topLeadingRadius: 16,
+                                                           bottomLeadingRadius: message.outgoing ? 16 : 6,
+                                                           bottomTrailingRadius: message.outgoing ? 6 : 16,
+                                                           topTrailingRadius: 16))
             }
             HStack(spacing: 5) {
                 if let status { Text(status) }

@@ -263,9 +263,14 @@ export struct ConversationPanel {
     Row() {
       Column({ space: 5 }) {
         if (record.kind === 'text') {
-          Text(record.body).fontSize(16).fontColor($r('app.color.ink')).textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
-            .padding({ left: 11, right: 11, top: 7, bottom: 7 }).borderRadius(13)
-            .backgroundColor(record.outgoing ? $r('app.color.symbol_well') : $r('app.color.card_background'))
+          // Shared design: outgoing bubbles use the orange-to-violet brand gradient with white text.
+          Text(record.body).fontSize(16).fontColor(record.outgoing ? Color.White : $r('app.color.ink'))
+            .textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
+            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+            .borderRadius({ topLeft: 16, topRight: 16, bottomLeft: record.outgoing ? 16 : 6, bottomRight: record.outgoing ? 6 : 16 })
+            .backgroundColor(record.outgoing ? Color.Transparent : $r('app.color.card_background'))
+            .linearGradient(record.outgoing ? { angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] } :
+              { angle: 135, colors: [['#00000000', 0], ['#00000000', 1]] })
         } else {
           Button({ type: ButtonType.Normal }) {
             if (record.kind === 'image' || record.kind === 'video') {
