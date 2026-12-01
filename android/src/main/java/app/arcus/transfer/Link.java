@@ -44,6 +44,15 @@ final class Link {
     final Clipboard clipboard;
     final Chats chats;
     final WebDevices web;
+    /** Conversations with messages the user has not opened yet. */
+    private final Set<String> unread = ConcurrentHashMap.newKeySet();
+    boolean unread(String peer){return unread.contains(peer);}
+    void markRead(String peer){if(unread.remove(peer))prefs.edit().putStringSet("unread",new HashSet<>(unread)).apply();}
+    /** Marks a conversation unread unless it is open on screen right now. */
+    void markUnread(String peer){
+        Home h=ui;if(h!=null&&peer.equals(h.chatPeer))return;
+        if(unread.add(peer))prefs.edit().putStringSet("unread",new HashSet<>(unread)).apply();
+    }
     static String id(){ return UUID.randomUUID().toString(); }
     static class Peer {
         final String host,name,id; final int port,icon; final boolean chat; final long seen=SystemClock.elapsedRealtime();
@@ -88,6 +97,7 @@ final class Link {
         fingerprint=prefs.getString("fingerprint",id());prefs.edit().putString("fingerprint",fingerprint).apply();
         clipboard = new Clipboard(this);
         chats = new Chats(c);
+        unread.addAll(prefs.getStringSet("unread",Collections.emptySet()));
         web = new WebDevices(this);
         inbox=new File(c.getFilesDir(),"received");inbox.mkdirs();
         File[] stale=c.getCacheDir().listFiles((d,n)->n.startsWith("arcus-part-"));if(stale!=null)for(File f:stale)f.delete();
@@ -306,6 +316,7 @@ final class Link {
                     if (current.conversation) {
                         chats.add(current.peerId, current.alias, saved.getParentFile().getName(), false, Chats.kind(saved.getName()),
                             saved.getName(), size, saved);
+                        markUnread(current.peerId);
                         Notify.message(context, this, current.alias, saved.getName());
                         changed();
                     } else {
@@ -375,7 +386,7 @@ final class Link {
         Peer p=peers.get(sender);
         if(p==null||!p.chat||!p.host.equals(host))return 403;
         if(chats.add(sender,p.name,msg.toLowerCase(Locale.ROOT),false,"text",text,text.length(),null)){
-            Notify.message(context,this,p.name,text);changed();
+            markUnread(sender);Notify.message(context,this,p.name,text);changed();
         }
         return 200;
     }

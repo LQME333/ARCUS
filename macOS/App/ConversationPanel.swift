@@ -123,7 +123,16 @@ struct ConversationPanel<WindowPin: View>: View {
                     .textFieldStyle(.roundedBorder)
                     .disabled(!canQueue || sending)
                     .onSubmit(send)
-                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                // Shared design: the send button uses the orange-to-violet brand gradient on every platform.
+                Button(action: send) {
+                    Text("chat_send_short").font(.callout.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(LinearGradient(colors: [Color(red: 1, green: 0.54, blue: 0.24),
+                                                            Color(red: 0.55, green: 0.36, blue: 0.96)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: .rect(cornerRadius: 12))
+                        .opacity(sending || !canQueue || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+                }
                     .disabled(sending || !canQueue || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel(Text("chat_send"))
             }

@@ -120,12 +120,15 @@ public final class Home extends Activity {
             ImageView glyph=new ImageView(this);glyph.setImageResource(peer.icon);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
             LinearLayout name=column();pad(name,10,0);name.addView(label(peer.name,17,ink));name.addView(status(true,t("Online","En línea","在线")));grow(r,name);
             iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(e.getKey())));
+            gap(r);iconAt(r,chatButton(e.getKey()));
             selectable(c,e.getKey());add(c,8);
         }
         for(String[] w:web.list()){
             LinearLayout c=card(),r=row();c.addView(r);
             ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_desktop);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
             LinearLayout name=column();pad(name,10,0);name.addView(label(w[1],17,ink));name.addView(status(true,t("Web","Web","网页")));grow(r,name);
+            iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(w[0])));
+            gap(r);iconAt(r,chatButton(w[0]));
             selectable(c,w[0]);add(c,8);
         }
         for(Map.Entry<String,String> e:link.chats.contacts().entrySet()){
@@ -133,6 +136,8 @@ public final class Home extends Activity {
             LinearLayout c=card(),r=row();c.addView(r);c.setAlpha(0.75f);
             ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_phone);glyph.setColorFilter(muted);r.addView(glyph,dp(32),dp(32));
             LinearLayout name=column();pad(name,10,0);name.addView(label(e.getValue(),17,ink));name.addView(status(false,t("Offline","Sin conexión","离线")));grow(r,name);
+            ImageButton send=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->{});send.setEnabled(false);send.setAlpha(.4f);iconAt(r,send);
+            gap(r);iconAt(r,chatButton(e.getKey()));
             selectable(c,e.getKey());add(c,8);
         }
         LinearLayout clipboardCard = card();
@@ -235,8 +240,19 @@ public final class Home extends Activity {
         if(id.startsWith("web-")){String n=web.name(id);return n==null?"Web":n;}
         Link.Peer p=link.peers.get(id);if(p!=null)return p.name;String n=link.chats.contacts().get(id);return n==null?id:n;
     }
+    void gap(LinearLayout row){row.addView(new View(this),dp(8),1);}
+    /** Round chat button like the send button, with a green dot while the conversation has unread messages. */
+    View chatButton(String id){
+        FrameLayout f=new FrameLayout(this);
+        f.addView(icon(R.drawable.arcus_action_chat,t("Chat","Chat","聊天"),()->{chatPeer=id;draw();}),new FrameLayout.LayoutParams(dp(44),dp(44)));
+        if(link.unread(id)){
+            View dot=new View(this);GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(0xff4ade80);d.setStroke(dp(2),dark?0xff2c2535:0xffffffff);dot.setBackground(d);
+            f.addView(dot,new FrameLayout.LayoutParams(dp(12),dp(12),Gravity.TOP|Gravity.END));
+        }
+        return f;
+    }
     View conversation(boolean split){
-        String id=chatPeer;boolean isWeb=id.startsWith("web-");Link.Peer peer=link.peers.get(id);
+        String id=chatPeer;link.markRead(id);boolean isWeb=id.startsWith("web-");Link.Peer peer=link.peers.get(id);
         boolean online=isWeb?web.name(id)!=null:peer!=null;String name=peerName(id);
         LinearLayout col=column();pad(col,16,12);if(split)col.setBackground(shape(glass,22));
         LinearLayout head=row();

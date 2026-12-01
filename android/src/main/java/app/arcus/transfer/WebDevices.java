@@ -122,6 +122,7 @@ final class WebDevices {
                 values.put("outgoing",sent?1:0);values.put("body",m.getString("body"));
                 if(!m.isNull("file"))values.put("file",m.getString("file"));
                 boolean inserted=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+                if(inserted&&!sent)link.markUnread(m.getString("sender"));
                 if(inserted&&!sent&&link.ui==null){
                     String from=m.getString("sender"),who=from;
                     for(int k=0;k<next.length();k++){JSONObject p=next.optJSONObject(k);if(from.equals(p.optString("id")))who=p.optString("name",from);}

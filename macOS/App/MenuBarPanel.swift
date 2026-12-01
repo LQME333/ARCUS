@@ -543,6 +543,9 @@ private struct DeviceRow: View {
                 .accessibilityHidden(true)
             Text(device.info.alias).font(.body.weight(.medium)).lineLimit(2)
             Spacer()
+            // Same order on every platform: send files first, then chat.
+            PanelIconButton("transfer_send", symbol: "arrow.up.right", action: pick)
+                .disabled(!device.online && device.info.arcusChat != true)
             PanelIconButton(hasUnreadChat ? "chat_open_unread" : "chat_open", symbol: "bubble.left", action: openChat)
                 .overlay(alignment: .topTrailing) {
                     if hasUnreadChat {
@@ -554,11 +557,11 @@ private struct DeviceRow: View {
                             .accessibilityHidden(true)
                     }
                 }
-            PanelIconButton("transfer_send", symbol: "arrow.up.right", action: pick)
-                .disabled(!device.online && device.info.arcusChat != true)
         }
         .padding(10)
         .modifier(PanelSurface())
+        .contentShape(.rect(cornerRadius: 16))
+        .onTapGesture(perform: openChat) // the rest of the row opens the conversation too
         .overlay {
             if targeted {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(PanelPalette.orange(in: scheme), lineWidth: 2)
