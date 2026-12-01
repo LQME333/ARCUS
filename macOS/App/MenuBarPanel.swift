@@ -5,14 +5,70 @@ import SwiftUI
 // The SwiftUI property wrapper also builds with the standalone command line tools.
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
+struct OutboxQueueButton: View {
+    let state: AppState
+    let peer: String
+    @ViewState private var expanded = false
+
+    private var items: [PendingSend] { state.pendingSends.filter { $0.peer == peer } }
+
+    var body: some View {
+        if !items.isEmpty {
+            Button { expanded.toggle() } label: {
+                Label(state.localization.string("outbox_count", state.localization.count(items.count)),
+                      systemImage: "clock")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .popover(isPresented: $expanded) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(items) { item in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: item.title).lineLimit(2)
+                                    Text(status(item)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if item.paused {
+                                    Button { Task { await state.revisePending(item, discard: false) } } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                    }.accessibilityLabel(Text("outbox_retry"))
+                                }
+                                Button { Task { await state.revisePending(item, discard: true) } } label: {
+                                    Image(systemName: "xmark.circle")
+                                }
+                                .accessibilityLabel(Text("outbox_discard"))
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(state.sendingPending == item.id)
+                        }
+                    }
+                    .padding(12)
+                }
+                .frame(width: 274, height: min(235, CGFloat(items.count) * 66 + 16))
+            }
+        }
+    }
+
+    private func status(_ item: PendingSend) -> LocalizedStringKey {
+        if state.sendingPending == item.id { return "outbox_sending" }
+        return item.paused ? "outbox_paused" : "outbox_waiting"
+    }
+}
+
 struct MenuBarPanel: View {
     let state: AppState
+    let presentation: ArcusPanelPresentation
+    let togglePin: () -> Void
+    let resize: (CGSize) -> Void
     @ViewState private var settings = false
+    @ViewState private var pairingWeb = false
+    @ViewState private var conversation: LocalSend.Peer?
     @ViewState private var explainClipboard = false
     @ViewState private var alias = ""
-    @ViewState private var themeButtonCenter: CGPoint?
-    @ViewState private var themeDestination: PanelAppearance?
-    @ViewState private var themeRevealProgress: CGFloat = 0
+    @ViewState private var themeOpacity = 1.0
+    @ViewState private var switchingTheme = false
 
     @AppStorage("arcus.appearance") private var appearance: PanelAppearance = .system
     @Environment(\.colorScheme) private var systemScheme
@@ -23,66 +79,74 @@ struct MenuBarPanel: View {
     private var scheme: ColorScheme { appearance.colorScheme ?? systemScheme }
 
     private var panelHeight: CGFloat {
-        if settings || state.offer != nil || state.transfer != nil { return 448 }
+        if conversation != nil { return 535 }
+        if settings || state.offer != nil || state.directTransfer != nil { return 448 }
         let receiptSpace: CGFloat = state.lastReceipt == nil ? 0 : 80
-        return min(448, 274 + receiptSpace + CGFloat(max(0, state.devices.count - 1)) * 64
+        return min(448, 274 + receiptSpace + CGFloat(max(0, state.panelDevices.count - 1)) * 64
             + (state.notice != nil || state.networkIssue ? 48 : 0))
     }
 
+    private var panelSize: CGSize {
+        CGSize(width: conversation == nil ? 352 : 416, height: panelHeight)
+    }
+
     var body: some View {
-        panel(in: scheme, measuresThemeButton: true)
-            .mask {
-                ThemeRevealMask(origin: themeButtonCenter ?? .zero, progress: themeRevealProgress, outside: true)
-                    .fill(style: FillStyle(eoFill: true))
-            }
-            .overlay {
-                if let destination = themeDestination?.colorScheme, let origin = themeButtonCenter {
-                    panel(in: destination, measuresThemeButton: false)
-                        .mask { ThemeRevealMask(origin: origin, progress: themeRevealProgress, outside: false) }
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .transition(.identity)
-                }
-            }
-            .coordinateSpace(name: "arcus-menu-panel")
+        panel(in: scheme)
+            .clipShape(.rect(cornerRadius: presentation.pinned ? 16 : 0))
             .preferredColorScheme(appearance.colorScheme)
+            .onChange(of: panelSize, initial: true) { _, size in resize(size) }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.devices.map(\.id))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.transfer?.id)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.directTransfer?.id)
             .alert("clipboard_explain_title", isPresented: $explainClipboard) {
                 Button("clipboard_enable") { state.setClipboard(true) }
                 Button("transfer_cancel", role: .cancel) {}
             } message: { Text("clipboard_explain_body") }
     }
 
-    private func panel(in scheme: ColorScheme, measuresThemeButton: Bool) -> some View {
+    private func panel(in scheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            header(in: scheme, measuresThemeButton: measuresThemeButton)
-            if settings { settingsPanel }
-            else { mainPanel(in: scheme) }
+            if let conversation {
+                ConversationPanel(state: state, peer: conversation, windowPin: pinButton,
+                                  back: { self.conversation = nil })
+                if let offer = state.offer { offerView(offer) }
+            } else {
+                header(in: scheme)
+                if settings { settingsPanel }
+                else { mainPanel(in: scheme) }
+            }
         }
         .padding(18)
-        .frame(width: 352, height: panelHeight, alignment: .topLeading)
+        .frame(width: panelSize.width, height: panelSize.height, alignment: .topLeading)
+        .opacity(themeOpacity)
         .background { backdrop(in: scheme) }
         .environment(\.locale, localization.locale)
         .environment(\.colorScheme, scheme)
     }
 
+    private var pinButton: some View {
+        PanelIconButton(presentation.pinned ? "window_unpin" : "window_pin",
+                        symbol: presentation.pinned ? "pin.fill" : "pin", compact: true, action: togglePin)
+    }
+
     private func toggleAppearance() {
-        guard themeDestination == nil else { return }
+        guard !switchingTheme else { return }
         let destination: PanelAppearance = scheme == .dark ? .light : .dark
-        guard !reduceMotion, themeButtonCenter != nil else {
+        guard !reduceMotion else {
             appearance = destination
             return
         }
 
-        themeDestination = destination
-        withAnimation(.easeInOut(duration: 0.34), completionCriteria: .logicallyComplete) {
-            themeRevealProgress = 1
+        switchingTheme = true
+        withAnimation(.easeOut(duration: 0.11), completionCriteria: .logicallyComplete) {
+            themeOpacity = 0.8
         } completion: {
-            withTransaction(Transaction(animation: nil)) {
+            withAnimation(nil) {
                 appearance = destination
-                themeDestination = nil
-                themeRevealProgress = 0
+            }
+            withAnimation(.easeInOut(duration: 0.22), completionCriteria: .logicallyComplete) {
+                themeOpacity = 1
+            } completion: {
+                switchingTheme = false
             }
         }
     }
@@ -92,23 +156,30 @@ struct MenuBarPanel: View {
             if reduceTransparency {
                 Color(nsColor: .windowBackgroundColor)
             } else {
-                Rectangle().fill(.regularMaterial)
                 PanelPalette.background(in: scheme)
-                    // Keep dark mode legible over a bright desktop.
-                    .opacity(scheme == .dark ? 0.92 : 0.66)
-                RadialGradient(colors: [(scheme == .dark ? PanelPalette.darkViolet : PanelPalette.violet)
-                    .opacity(scheme == .dark ? 0.44 : 0.40), .clear],
-                               center: .topLeading, startRadius: 8, endRadius: 285)
-                RadialGradient(colors: [(scheme == .dark ? PanelPalette.darkOrange : PanelPalette.apricot)
-                    .opacity(scheme == .dark ? 0.30 : 0.43), .clear],
-                               center: UnitPoint(x: 1, y: 0.43), startRadius: 8, endRadius: 265)
+                GeometryReader { geometry in
+                    let radius = max(geometry.size.width, geometry.size.height)
+                    let dark = scheme == .dark
+                    RadialGradient(colors: [PanelPalette.srgb(dark ? 0x6F52B4 : 0x8D69E1,
+                                                             opacity: (dark ? 98 : 101) / 255.0 * 0.87), .clear],
+                                   center: UnitPoint(x: 0, y: 0.09), startRadius: 0, endRadius: radius * 0.88)
+                    RadialGradient(colors: [PanelPalette.srgb(dark ? 0xC47C53 : 0xF3AD71,
+                                                             opacity: (dark ? 72 : 109) / 255.0 * 0.87), .clear],
+                                   center: UnitPoint(x: 1, y: 0.43), startRadius: 0, endRadius: radius * 0.88)
+                    RadialGradient(stops: [.init(color: .clear, location: 0.43),
+                                           .init(color: PanelPalette.srgb(dark ? 0xE8B392 : 0xFFF9F0,
+                                                                         opacity: (dark ? 28 : 50) / 255.0),
+                                                 location: 0.58),
+                                           .init(color: .clear, location: 0.74)],
+                                   center: UnitPoint(x: -0.2, y: 0.03), startRadius: 0, endRadius: radius)
+                }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func header(in scheme: ColorScheme, measuresThemeButton: Bool) -> some View {
+    private func header(in scheme: ColorScheme) -> some View {
         let themeAction: LocalizedStringKey = scheme == .dark ? "settings_theme_light" : "settings_theme_dark"
         return HStack(spacing: 10) {
             if settings {
@@ -127,13 +198,8 @@ struct MenuBarPanel: View {
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
+            pinButton
             PanelIconButton(themeAction, symbol: scheme == .dark ? "sun.max" : "moon", action: toggleAppearance)
-                .onGeometryChange(for: CGPoint.self) { geometry in
-                    let frame = geometry.frame(in: .named("arcus-menu-panel"))
-                    return CGPoint(x: frame.midX, y: frame.midY)
-                } action: { center in
-                    if measuresThemeButton { themeButtonCenter = center }
-                }
         }
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
     }
@@ -158,7 +224,7 @@ struct MenuBarPanel: View {
                         Label("device_network_issue", systemImage: "wifi.exclamationmark")
                             .font(.callout)
                     }
-                    if state.devices.isEmpty {
+                    if state.panelDevices.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "wifi")
                                 .font(.system(size: 28, weight: .light))
@@ -172,11 +238,18 @@ struct MenuBarPanel: View {
                         .padding(22)
                         .modifier(PanelSurface())
                     }
-                    ForEach(state.devices) { device in
+                    ForEach(state.panelDevices) { device in
                         VStack(alignment: .leading, spacing: 8) {
                             DeviceRow(device: device, isTransferring: activePeer(device),
+                                      hasUnreadChat: state.unreadChats.contains(device.id),
+                                      openChat: {
+                                          state.chatVisibility(device.id, visible: true)
+                                          conversation = device
+                                      },
                                       pick: { state.pickFile(for: device.id) },
                                       send: { state.send($0, to: device.id) })
+                            OutboxQueueButton(state: state, peer: device.id)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                             transferMessages(for: device.id)
                         }
                         .transition(.offset(y: 8).combined(with: .opacity))
@@ -216,51 +289,69 @@ struct MenuBarPanel: View {
     }
 
     private func activePeer(_ peer: LocalSend.Peer) -> Bool {
-        guard let transfer = state.transfer, transfer.peerID == peer.id else { return false }
+        guard let transfer = state.directTransfer, transfer.peerID == peer.id else { return false }
         if case .running = transfer.phase { return true }
         return false
     }
 
+    private func settingRow<Control: View>(_ title: LocalizedStringKey, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer(minLength: 4)
+            control()
+        }.frame(minHeight: 25)
+    }
+
     private var settingsPanel: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 9) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Label("settings_device_name", systemImage: "laptopcomputer").font(.callout.weight(.semibold))
+                    Text("settings_device_name").font(.callout)
                     HStack {
                         TextField("settings_device_name", text: $alias)
                             .labelsHidden()
                             .onSubmit { state.setAlias(alias); alias = state.alias }
                         Button("settings_save") { state.setAlias(alias); alias = state.alias }
-                            .buttonStyle(.glass)
+                            .buttonStyle(.bordered)
                     }
                 }
                 Divider()
-                VStack(alignment: .leading, spacing: 5) {
-                    Label("settings_directory", systemImage: "folder").font(.callout.weight(.semibold))
-                    Text(state.saveDirectory.path(percentEncoded: false))
-                        .font(.callout)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    Button("settings_select") { state.changeSaveDirectory() }
-                        .buttonStyle(.glass)
-                    Toggle("settings_auto_save", isOn: Binding(get: { state.autoSaveIncoming }, set: state.setAutoSave))
-                        .toggleStyle(.switch)
-                        .tint(PanelPalette.apricot)
-                        .help("settings_auto_save_help")
+                VStack(alignment: .leading, spacing: 4) {
+                    settingRow("settings_auto_save") {
+                        Toggle("settings_auto_save", isOn: Binding(get: { state.autoSaveIncoming }, set: state.setAutoSave))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.mini).font(.callout)
+                    }
+                    Button { state.changeSaveDirectory() } label: {
+                        HStack {
+                            Text("settings_directory")
+                            Spacer()
+                            Text(verbatim: state.saveDirectory.lastPathComponent).foregroundStyle(PanelPalette.deviceInk(in: scheme)).lineLimit(1)
+                            Image(systemName: "chevron.right")
+                        }
+                    }.buttonStyle(.plain).help(state.saveDirectory.path)
                 }
                 Divider()
-                Toggle("settings_login", isOn: Binding(get: { state.loginEnabled }, set: state.setLogin))
-                    .toggleStyle(.switch)
-                Picker("settings_language", selection: Binding(get: { state.language }, set: state.setLanguage)) {
-                    Text("settings_language_system").tag("system")
-                    Text("settings_language_en").tag("en")
-                    Text("settings_language_es").tag("es")
-                    Text("settings_language_zh").tag("zh-Hans")
+                Button("添加设备 · 配对网页版") { pairingWeb.toggle() }
+                    .popover(isPresented: $pairingWeb) { RemoteTransferView(state: state) }
+                settingRow("settings_login") {
+                    Toggle("settings_login", isOn: Binding(get: { state.loginEnabled }, set: state.setLogin))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                }
+                settingRow("settings_language") {
+                    Picker("settings_language", selection: Binding(get: { state.language }, set: state.setLanguage)) {
+                        Text("settings_language_system").tag("system")
+                        Text("settings_language_en").tag("en")
+                        Text("settings_language_es").tag("es")
+                        Text("settings_language_zh").tag("zh-Hans")
+                    }.labelsHidden().fixedSize()
                 }
                 if let notice = state.notice { Text(localization.string(notice)).font(.caption).foregroundStyle(.secondary) }
             }
-            .padding(12)
-            .modifier(PanelSurface())
+            .font(.callout)
+            .controlSize(.small)
+            .padding(14)
+            .background(PanelPalette.surfaceForSettings(in: scheme), in: .rect(cornerRadius: 16))
+            .tint(PanelPalette.deviceInk(in: scheme))
         }
     }
 
@@ -273,7 +364,7 @@ struct MenuBarPanel: View {
         if let offer = state.offer, messageBelongs(to: peerID, sender: offer.device.fingerprint) {
             offerView(offer)
         }
-        if let transfer = state.transfer, transfer.savedFiles.isEmpty,
+        if let transfer = state.directTransfer, transfer.savedFiles.isEmpty,
            messageBelongs(to: peerID, sender: transfer.peerID) {
             progress(transfer)
         }
@@ -312,7 +403,7 @@ struct MenuBarPanel: View {
                     }
                 }
                 Spacer(minLength: 2)
-                Button { state.lastReceipt = nil } label: {
+                Button(action: state.dismissReceipt) {
                     Image(systemName: "xmark").padding(4)
                 }
                 .buttonStyle(.plain)
@@ -394,32 +485,11 @@ struct MenuBarPanel: View {
     }
 }
 
-private struct ThemeRevealMask: Shape {
-    let origin: CGPoint
-    var progress: CGFloat
-    let outside: Bool
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        if outside { path.addRect(rect) }
-        guard progress > 0 else { return path }
-        let furthestX = max(abs(rect.minX - origin.x), abs(rect.maxX - origin.x))
-        let furthestY = max(abs(rect.minY - origin.y), abs(rect.maxY - origin.y))
-        let radius = (hypot(furthestX, furthestY) + 2) * progress
-        path.addEllipse(in: CGRect(x: origin.x - radius, y: origin.y - radius,
-                                   width: radius * 2, height: radius * 2))
-        return path
-    }
-}
-
 private struct DeviceRow: View {
     let device: LocalSend.Peer
     let isTransferring: Bool
+    let hasUnreadChat: Bool
+    let openChat: () -> Void
     let pick: () -> Void
     let send: ([URL]) -> Void
     @ViewState private var targeted = false
@@ -457,14 +527,6 @@ private struct DeviceRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            deviceGlyph
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(PanelPalette.deviceInk(in: scheme))
-                .frame(width: 38, height: 38)
-                .background(PanelPalette.deviceBackground(in: scheme), in: .rect(cornerRadius: 11))
-                .accessibilityHidden(true)
-            Text(device.info.alias).font(.body.weight(.medium)).lineLimit(2)
-            Spacer()
             if isTransferring {
                 ProgressView().controlSize(.mini)
             } else {
@@ -473,8 +535,27 @@ private struct DeviceRow: View {
                     .frame(width: 6, height: 6)
                     .accessibilityLabel(device.online ? Text("device_online") : Text("device_offline"))
             }
+            deviceGlyph
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(PanelPalette.deviceInk(in: scheme))
+                .frame(width: 38, height: 38)
+                .background(PanelPalette.deviceBackground(in: scheme), in: .rect(cornerRadius: 11))
+                .accessibilityHidden(true)
+            Text(device.info.alias).font(.body.weight(.medium)).lineLimit(2)
+            Spacer()
+            PanelIconButton(hasUnreadChat ? "chat_open_unread" : "chat_open", symbol: "bubble.left", action: openChat)
+                .overlay(alignment: .topTrailing) {
+                    if hasUnreadChat {
+                        Circle().fill(Color(red: 0.10, green: 0.74, blue: 0.42))
+                            .frame(width: 8, height: 8)
+                            .overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1) }
+                            .padding(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             PanelIconButton("transfer_send", symbol: "arrow.up.right", action: pick)
-                .disabled(!device.online)
+                .disabled(!device.online && device.info.arcusChat != true)
         }
         .padding(10)
         .modifier(PanelSurface())
@@ -485,10 +566,11 @@ private struct DeviceRow: View {
             }
         }
         .dropDestination(for: URL.self) { files, _ in
-            guard device.online, !files.isEmpty, files.allSatisfy(\.isFileURL) else { return false }
+            guard device.online || device.info.arcusChat == true else { return false }
+            guard !files.isEmpty, files.allSatisfy(\.isFileURL) else { return false }
             send(files)
             return true
-        } isTargeted: { targeted = device.online && $0 }
+        } isTargeted: { targeted = $0 && (device.online || device.info.arcusChat == true) }
     }
 }
 
@@ -505,16 +587,22 @@ private enum PanelAppearance: String {
 }
 
 private enum PanelPalette {
+    static func surfaceForSettings(in scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.17, green: 0.14, blue: 0.21).opacity(0.88) : Color.white.opacity(0.70)
+    }
+
     static let apricot = Color(red: 1, green: 0.61, blue: 0.32)
     static let violet = Color(red: 0.55, green: 0.41, blue: 0.88)
     static let darkBase = Color(red: 0.10, green: 0.086, blue: 0.106)
-    static let darkViolet = Color(red: 0.43, green: 0.32, blue: 0.71)
-    static let darkOrange = Color(red: 0.68, green: 0.36, blue: 0.21)
+    static func srgb(_ rgb: UInt32, opacity: Double = 1) -> Color {
+        Color(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+              blue: Double(rgb & 0xFF) / 255, opacity: opacity)
+    }
 
     static func background(in scheme: ColorScheme) -> LinearGradient {
         let colors: [Color] = scheme == .dark
-            ? [Color(red: 0.125, green: 0.094, blue: 0.176), darkBase]
-            : [Color(red: 0.98, green: 0.965, blue: 0.996), Color(red: 0.984, green: 0.961, blue: 0.937)]
+            ? [srgb(0x20182D), srgb(0x19161B)]
+            : [srgb(0xFAF6FE), srgb(0xFBF5EF)]
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -529,8 +617,8 @@ private enum PanelPalette {
     }
 
     static func orange(in scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 1, green: 0.73, blue: 0.47)
-                        : Color(red: 0.52, green: 0.22, blue: 0.07)
+        scheme == .dark ? Color(red: 0.961, green: 0.733, blue: 0.565)
+                        : Color(red: 0.565, green: 0.286, blue: 0.137)
     }
 
     static func actionGradient(in scheme: ColorScheme) -> LinearGradient {
@@ -546,7 +634,7 @@ private enum PanelPalette {
     }
 }
 
-private struct PanelIconButton: View {
+struct PanelIconButton: View {
     let title: LocalizedStringKey
     let symbol: String
     let compact: Bool

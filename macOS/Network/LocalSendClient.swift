@@ -169,8 +169,11 @@ enum LocalSendClient {
         }
     }
 
+    @discardableResult
     static func send(id: UUID, files: [URL], to peer: LocalSend.Peer, as device: LocalSend.Device,
-                     update: @escaping @Sendable (TransferUpdate) async -> Void) async {
+                     conversation: Bool = false,
+                     sent: (@Sendable (URL, LocalSend.File) async throws -> Void)? = nil,
+                     update: @escaping @Sendable (TransferUpdate) async -> Void) async -> TransferUpdate.Phase {
         let client = session()
         defer { client.finishTasksAndInvalidate() }
         let name = files.count == 1 ? files.first?.lastPathComponent : nil
@@ -192,7 +195,8 @@ enum LocalSendClient {
                                         fileCount: files.count))
 
             let entries = Dictionary(uniqueKeysWithValues: selection.map { ($0.metadata.id, $0.metadata) })
-            let payload = LocalSend.Prepare(info: device, files: entries, arcusChunked: true)
+            let payload = LocalSend.Prepare(info: device, files: entries, arcusChunked: true,
+                                            arcusChat: conversation ? true : nil)
             let request = try json("prepare-upload", to: peer, payload)
             let (data, response) = try await client.data(for: request)
             try validate(response)
@@ -219,10 +223,12 @@ enum LocalSendClient {
                                       chunkSize: prepared.arcusChunkSize, receipts: prepared.arcusReceipts == true,
                                       using: client, progress: progress)
                 countSent += item.metadata.size
+                if let sent { try await sent(item.url, item.metadata) }
             }
             await update(TransferUpdate(id: id, peerID: peer.id, fileName: name, total: total,
                                         received: countSent, started: started, phase: .complete(nil),
                                         fileCount: files.count))
+            return .complete(nil)
         } catch {
             let wasCancelled = Task.isCancelled || (error as? URLError)?.code == .cancelled
             if let remoteID {
@@ -231,11 +237,12 @@ enum LocalSendClient {
             let phase: TransferUpdate.Phase
             if wasCancelled { phase = .cancelled }
             else if (error as? HTTPFailure)?.status == 403 { phase = .rejected }
-            else if (error as? HTTPFailure)?.status == 409 { phase = .busy }
+            else if remoteID == nil, (error as? HTTPFailure)?.status == 409 { phase = .busy }
             else { phase = .failed }
             await update(TransferUpdate(id: id, peerID: peer.id, fileName: name, total: total,
                                         received: countSent, started: started, phase: phase,
                                         fileCount: files.count))
+            return phase
         }
     }
 

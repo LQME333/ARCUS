@@ -65,20 +65,16 @@
       "value": "Guardar archivos automáticamente"
     },
     {
-      "name": "settings_auto_save_help",
-      "value": "Guarda los archivos nuevos en Descargas sin pedir confirmación."
-    },
-    {
       "name": "settings_auto_save_preparing",
-      "value": "Preparando Descargas…"
+      "value": "Preparando carpeta…"
     },
     {
       "name": "settings_auto_save_error",
-      "value": "No se pudo activar el guardado automático en Descargas."
+      "value": "No se pudo activar el guardado automático."
     },
     {
       "name": "transfer_auto_save_failed",
-      "value": "No se pudo guardar en Descargas. Usa el icono de descarga para guardar el archivo."
+      "value": "No se pudo guardar aquí. Usa el icono de descarga."
     },
     {
       "name": "transfer_saved_name",
@@ -235,6 +231,266 @@
     {
       "name": "transfer_waiting",
       "value": "Esperando al destinatario"
-    }
+    },
+    {
+      "name": "settings_folder",
+      "value": "Carpeta de destino"
+    },
+    {
+      "name": "settings_folder_default",
+      "value": "Descargas / Arcus"
+    },
+    {
+      "name": "settings_folder_managed",
+      "value": "Elige o crea una carpeta en Descargas / Arcus."
+    },
+    {
+      "name": "settings_folder_name",
+      "value": "Nombre de la carpeta"
+    },
+    {
+      "name": "settings_folder_create",
+      "value": "Crear"
+    },
+    {
+      "name": "settings_folder_invalid",
+      "value": "Introduce un nombre de carpeta válido."
+    },
+    {
+      "name": "settings_folder_create_error",
+      "value": "No se pudo crear la carpeta. Prueba con otro nombre."
+    },
+    {
+      "name": "settings_folder_error",
+      "value": "No se obtuvo acceso de escritura. Elige otra carpeta."
+    },
+    {
+      "name": "start_timed_receive",
+      "value": "Iniciar 10 min"
+    },
+    {
+      "name": "stop_timed_receive",
+      "value": "Finalizar"
+    },
+    {
+      "name": "timed_receive_help",
+      "value": "Requiere guardado automático. HarmonyOS puede pausar la recepción de nuevos archivos y mensajes al salir de Arcus o bloquear la pantalla. Vuelve a abrir Arcus para reanudarla."
+    },
+    {
+      "name": "chat_received_notification",
+      "value": "Tienes contenido nuevo en tu conversación de Arcus."
+    },
+    {"name": "lan_ip", "value": "Dirección IP del dispositivo"},
+    {"name": "lan_connect", "value": "Conectar"},
+    {"name": "lan_connected", "value": "Conectado"},
+    {"name": "lan_failed", "value": "Comprueba la IP y abre Arcus en el otro dispositivo."},
+    {
+      "name": "push_pairing",
+      "value": "Copiar código para avisos de transferencias pendientes"
+    },
+    {
+      "name": "push_pairing_copied",
+      "value": "Código de vinculación copiado"
+    },
+    {
+      "name": "push_pairing_error",
+      "value": "No se pudo obtener el código. Comprueba el permiso de notificaciones y la configuración de Push Kit."
+    },
+    {
+      "name": "timed_receive_label",
+      "value": "Periodo de recepción"
+    },
+    {
+      "name": "receive_15",
+      "value": "15 min"
+    },
+    {
+      "name": "receive_30",
+      "value": "30 min"
+    },
+    {
+      "name": "receive_60",
+      "value": "1 h"
+    },
+    {
+      "name": "receive_180",
+      "value": "3 h"
+    },
+    {
+      "name": "receive_480",
+      "value": "8 h"
+    },
+    {
+      "name": "receive_always",
+      "value": "Sin límite"
+    },
+    {
+      "name": "receive_choose",
+      "value": "Elegir duración"
+    },
+    {
+      "name": "receive_active",
+      "value": "En recepción"
+    },
+    {
+      "name": "desktop_open",
+      "value": "Abrir Arcus"
+    },
+    {
+      "name": "desktop_keep_receiving",
+      "value": "Seguir recibiendo al cerrar la ventana"
+    },
+    {
+      "name": "desktop_connecting",
+      "value": "Conectando…"
+    },
+    {
+      "name": "desktop_receiving",
+      "value": "Recepción en segundo plano"
+    },
+    {
+      "name": "desktop_ready",
+      "value": "Listo para recibir"
+    },
+    {
+      "name": "desktop_paused",
+      "value": "Recepción en pausa"
+    },
+    {"name": "desktop_unread_count", "value": "Chats sin leer %1$s"},
+    {"name": "desktop_received_count", "value": "Archivos recibidos %1$s"},
+    {
+      "name": "chat_open_unread",
+      "value": "Abrir conversación sin leer"
+    },
+    {
+      "name": "chat_open",
+      "value": "Abrir conversación"
+    },
+    {
+      "name": "chat_filters",
+      "value": "Buscar y filtrar"
+    },
+    {
+      "name": "chat_empty",
+      "value": "No hay mensajes que coincidan"
+    },
+    {
+      "name": "chat_attach",
+      "value": "Enviar un archivo"
+    },
+    {
+      "name": "chat_media",
+      "value": "Enviar fotos o vídeos"
+    },
+    {
+      "name": "chat_placeholder",
+      "value": "Escribe un mensaje"
+    },
+    {
+      "name": "chat_text_unavailable",
+      "value": "Mensajes de texto no disponibles"
+    },
+    {
+      "name": "chat_send",
+      "value": "Enviar mensaje"
+    },
+    {
+      "name": "chat_clear",
+      "value": "Borrar conversación"
+    },
+    {
+      "name": "chat_clear_help",
+      "value": "Se borrarán los mensajes y las copias de archivos de este dispositivo. Los archivos guardados por separado se conservarán."
+    },
+    {
+      "name": "chat_search",
+      "value": "Buscar mensajes y nombres de archivo"
+    },
+    {
+      "name": "chat_time",
+      "value": "Fecha"
+    },
+    {
+      "name": "chat_week",
+      "value": "Últimos 7 días"
+    },
+    {
+      "name": "chat_month",
+      "value": "Últimos 30 días"
+    },
+    {
+      "name": "chat_type",
+      "value": "Tipo de archivo"
+    },
+    {
+      "name": "chat_all",
+      "value": "Todo"
+    },
+    {
+      "name": "chat_storage",
+      "value": "Espacio local: %1$s"
+    },
+    {
+      "name": "chat_too_long",
+      "value": "El mensaje es demasiado largo."
+    },
+    {
+      "name": "chat_send_error",
+      "value": "No se pudo enviar el mensaje. Inténtalo de nuevo."
+    },
+    {
+      "name": "chat_storage_error",
+      "value": "No se pudo actualizar la conversación local."
+    },
+    {
+      "name": "chat_kind_text",
+      "value": "Mensajes"
+    },
+    {
+      "name": "chat_kind_image",
+      "value": "Fotos"
+    },
+    {
+      "name": "chat_kind_video",
+      "value": "Vídeos"
+    },
+    {
+      "name": "chat_kind_pdf",
+      "value": "PDF"
+    },
+    {
+      "name": "chat_kind_spreadsheet",
+      "value": "Hojas de cálculo"
+    },
+    {
+      "name": "chat_kind_document",
+      "value": "Documentos"
+    },
+    {
+      "name": "chat_kind_audio",
+      "value": "Audio"
+    },
+    {
+      "name": "chat_kind_archive",
+      "value": "Archivos comprimidos"
+    },
+    {
+      "name": "chat_kind_other",
+      "value": "Otros"
+    },
+    {"name": "transfer_received_empty", "value": "No hay archivos recibidos"},
+    {"name": "window_pin", "value": "Fijar ventana"},
+    {"name": "window_unpin", "value": "Dejar de fijar ventana"},
+    {"name": "window_pin_error", "value": "No se puede fijar la ventana en este modo."},
+    {"name": "device_delete", "value": "Eliminar dispositivo"},
+    {"name": "device_delete_title", "value": "¿Eliminar este dispositivo?"},
+    {"name": "device_delete_help_web", "value": "Este dispositivo web se quitará de Arcus en todos los Mac y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrarán la conversación y las copias de archivos de este teléfono. El navegador tendrá que vincularse de nuevo para volver."},
+    {"name": "device_delete_help_local", "value": "Se borrarán de este teléfono la conversación y las copias de archivos de este dispositivo. Los archivos guardados en otras carpetas se conservan. Si el dispositivo está cerca con Arcus abierto, volverá a aparecer cuando se detecte."},
+    {"name": "device_delete_confirm", "value": "¿Eliminar definitivamente?"},
+    {"name": "device_delete_confirm_help", "value": "Esta acción no se puede deshacer."},
+    {"name": "device_delete_failed", "value": "No se pudo eliminar el dispositivo. Comprueba la conexión e inténtalo de nuevo."},
+    {"name": "device_rename", "value": "Cambiar nombre"},
+    {"name": "device_name", "value": "Nombre del dispositivo"},
+    {"name": "device_rename_failed", "value": "No se pudo cambiar el nombre. Usa entre 1 y 64 caracteres y comprueba la conexión."}
   ]
 }

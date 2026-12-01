@@ -1,0 +1,367 @@
+package app.arcus.transfer;
+
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.OpenableColumns;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+final class Link {
+    static final int PORT = 53317;
+    static final int CHUNK = 4 * 1024 * 1024;
+    static final String ROOT = "/api/localsend/v2/";
+    @android.annotation.SuppressLint("StaticFieldLeak") // Link owns the application context.
+    private static Link instance;
+    static synchronized Link get(Context c) {
+        if (instance == null) instance = new Link(c.getApplicationContext());
+        return instance;
+    }
+    final Context context;
+    final SharedPreferences prefs;
+    final File inbox;
+    final Map<String,Peer> peers = new ConcurrentHashMap<>();
+    final ExecutorService jobs = Executors.newFixedThreadPool(4);
+    final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    final ThreadPoolExecutor workers = new ThreadPoolExecutor(0,8,30,TimeUnit.SECONDS,new SynchronousQueue<>());
+    volatile Home ui;
+    volatile boolean background, sending;
+    volatile String status="";
+    volatile ServerSocket server;
+    volatile MulticastSocket udp;
+    private WifiManager.MulticastLock lock;
+    private Offer offer;
+    final Set<File> autoSaving = ConcurrentHashMap.newKeySet();
+    private final LinkedHashMap<String, Offer> receipts = new LinkedHashMap<>();
+    final String fingerprint;
+    final Clipboard clipboard;
+    static String id(){ return UUID.randomUUID().toString(); }
+    static class Peer {
+        final String host,name; final int port,icon; final long seen=SystemClock.elapsedRealtime();
+        Peer(String h,JSONObject j){host=h; name=j.optString("alias");port=j.optInt("port",PORT);
+            switch(j.optString("arcusFormFactor",j.optString("deviceType"))){
+                case "desktop":icon=R.drawable.arcus_desktop;break;
+                case "laptop":icon=R.drawable.arcus_laptop;break;
+                case "tablet":icon=R.drawable.arcus_tablet;break;
+                case "widephone":icon=R.drawable.arcus_widephone;break;
+                default:icon=R.drawable.arcus_phone;
+            }}
+    }
+    static class Offer {
+        final String session=id(),host,alias;
+        final JSONObject files,tokens=new JSONObject();
+        final CountDownLatch decision=new CountDownLatch(1);
+        final boolean auto, chunked;
+        final Map<String,Long> completed = new HashMap<>();
+        String partialKey;
+        File partial;
+        long confirmed;
+        boolean approved,busy;
+        long last=SystemClock.elapsedRealtime();
+        Offer(String h,JSONObject p,boolean a)throws Exception{
+            host=h;alias=p.getJSONObject("info").getString("alias");files=p.getJSONObject("files");auto=a;chunked=p.optBoolean("arcusChunked");
+            if(files.length()<1||files.length()>30)throw new IOException("1–30 files");
+            for(Iterator<String> i=files.keys();i.hasNext();){
+                String key=i.next();JSONObject f=files.getJSONObject(key);
+                if(!key.matches("[a-zA-Z0-9-]{1,128}")||!key.equals(f.optString("id"))||!validName(f.optString("fileName"))||f.getLong("size")<0)throw new IOException("Invalid file");
+                tokens.put(key,id());
+            }
+        }
+    }
+    static boolean validName(String s){return !s.isEmpty()&&!s.equals(".")&&!s.equals("..")&&s.getBytes(StandardCharsets.UTF_8).length<=220&&s.chars().noneMatch(c->c<32||(c>=127&&c<=159)||c=='/'||c==92);}
+    Link(Context c){
+        context=c;prefs=c.getSharedPreferences("arcus",0);
+        fingerprint=prefs.getString("fingerprint",id());prefs.edit().putString("fingerprint",fingerprint).apply();
+        clipboard = new Clipboard(this);
+        inbox=new File(c.getFilesDir(),"received");inbox.mkdirs();
+        File[] stale=c.getCacheDir().listFiles((d,n)->n.startsWith("arcus-part-"));if(stale!=null)for(File f:stale)f.delete();
+        timer.scheduleWithFixedDelay(()->{try{tick();}catch(Exception ignored){}},0,5,TimeUnit.SECONDS);
+    }
+    String tr(String en,String es,String zh){
+        String l=prefs.getString("lang","");if(l.isEmpty())l=Locale.getDefault().getLanguage();
+        return l.equals("zh")?zh:l.equals("es")?es:en;
+    }
+    JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",PORT).put("download",false);}
+    void changed(){Home h=ui;if(h!=null)h.refresh();}
+    void report(String s){status=s;changed();}
+    synchronized void start(){
+        clipboard.update();
+        if(server!=null)return;
+        try{
+            ServerSocket ss=new ServerSocket();ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));server=ss;
+            new Thread(()->accept(ss),"Arcus HTTP").start();
+            WifiManager wifi=(WifiManager)context.getSystemService(Context.WIFI_SERVICE);
+            lock=wifi.createMulticastLock("Arcus discovery");lock.acquire();
+            MulticastSocket ms=new MulticastSocket(PORT);udp=ms;ms.setTimeToLive(1);ms.joinGroup(InetAddress.getByName("224.0.0.167"));
+            new Thread(()->discover(ms),"Arcus discovery").start();
+            timer.execute(()->{try{announce(true);}catch(Exception ignored){}});
+        }catch(Exception e){stop();report(e.toString());}
+    }
+    synchronized void idle(){if(ui==null)clipboard.stop();if(ui==null&&!background&&!sending&&offer==null)stop();}
+    private synchronized void stop(){
+        if(server!=null){try{server.close();}catch(Exception ignored){}server=null;}
+        if(udp!=null){udp.close();udp=null;}if(lock!=null&&lock.isHeld())lock.release();peers.clear();
+    }
+    private void accept(ServerSocket ss){
+        while(!ss.isClosed())try{
+            Socket s=ss.accept();
+            if(!local(s.getInetAddress())){s.close();continue;}
+            try{workers.execute(()->handle(s));}catch(RejectedExecutionException e){s.close();}
+        }catch(IOException ignored){}
+    }
+    static boolean local(InetAddress a){
+        if(a.isSiteLocalAddress()||a.isLinkLocalAddress()||a.isLoopbackAddress())return true;
+        try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())) for(InterfaceAddress i:n.getInterfaceAddresses()){
+            byte[] x=a.getAddress(),y=i.getAddress().getAddress();int bits=i.getNetworkPrefixLength();
+            if(x.length!=4||y.length!=4||bits<=0)continue;
+            boolean same=true;for(int b=0;b<bits;b++)if(((x[b/8]^y[b/8])&(128>>(b%8)))!=0){same=false;break;}
+            if(same)return true;
+        }}catch(Exception ignored){}return false;
+    }
+    void remember(InetAddress address,JSONObject j){
+        String f=j.optString("fingerprint");int port=j.optInt("port");
+        if(!local(address)||f.isEmpty()||f.equals(fingerprint)||!j.optString("protocol").equals("http")||!j.optString("version").equals("2.0")||port<1||port>65535)return;
+        Peer old=peers.put(f,new Peer(address.getHostAddress(),j));if(old==null||!old.name.equals(j.optString("alias")))changed();
+    }
+    void announce(boolean request)throws Exception{
+        MulticastSocket ms=udp;if(ms==null)return;
+        byte[] data=identity().put("announce",request).toString().getBytes(StandardCharsets.UTF_8);
+        ms.send(new DatagramPacket(data,data.length,InetAddress.getByName("224.0.0.167"),PORT));
+    }
+    void discover(MulticastSocket ms){
+        while(!ms.isClosed())try{
+            DatagramPacket pkt=new DatagramPacket(new byte[4096],4096);ms.receive(pkt);
+            JSONObject j=new JSONObject(new String(pkt.getData(),0,pkt.getLength(),StandardCharsets.UTF_8));
+            remember(pkt.getAddress(),j);
+            if(!fingerprint.equals(j.optString("fingerprint"))&&j.optBoolean("announce")&&local(pkt.getAddress()))announce(false);
+        }catch(Exception ignored){}
+    }
+    synchronized void tick()throws Exception{
+        long now=SystemClock.elapsedRealtime();
+        if(offer!=null&&!offer.busy&&now-offer.last>65000){discardOffer();idle();}
+        receipts.values().removeIf(o -> now-o.last>90000);
+        if(peers.values().removeIf(p->now-p.seen>25000))changed();
+        announce(true);
+        clipboard.update();
+    }
+    static byte[] read(InputStream in,int n)throws IOException{
+        byte[] b=new byte[n];new DataInputStream(in).readFully(b);return b;
+    }
+    static void copy(InputStream in,OutputStream out,long length)throws IOException{
+        byte[] b=new byte[65536];while(length>0){int n=in.read(b,0,(int)Math.min(b.length,length));if(n<0)throw new EOFException();out.write(b,0,n);length-=n;}
+    }
+    static String headers(InputStream in)throws IOException{
+        ByteArrayOutputStream b=new ByteArrayOutputStream();int tail=0;
+        while(b.size()<16384){int c=in.read();if(c<0)throw new EOFException();b.write(c);tail=tail<<8|c;if(tail==0x0d0a0d0a)return b.toString("US-ASCII");}
+        throw new IOException("Headers too large");
+    }
+    static void reply(OutputStream out,int code,String body)throws IOException{
+        byte[] data=body.getBytes(StandardCharsets.UTF_8);out.write(("HTTP/1.1 "+code+" "+(code==200?"OK":"Error")+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+data.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
+    }
+    synchronized void answer(Offer o,boolean yes){if(offer==o){o.approved=yes;o.decision.countDown();}}
+    void handle(Socket socket){
+        try(Socket s=socket){
+            s.setSoTimeout(30000);InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=s.getOutputStream();
+            try{
+                String[] lines=headers(in).split("\r\n");String[] first=lines[0].split(" ");
+                Uri url=Uri.parse(first[1]);String path=url.getPath();if(!first[0].equals("POST")||path==null||!path.startsWith(ROOT)){reply(out,404,"");return;}
+                long length=0;boolean expect=false;
+                for(String line:lines){int k=line.indexOf(':');if(k<1)continue;String key=line.substring(0,k),v=line.substring(k+1).trim();
+                    if(key.equalsIgnoreCase("Content-Length"))length=Long.parseLong(v);
+                    if(key.equalsIgnoreCase("Expect"))expect=v.equalsIgnoreCase("100-continue");
+                    if(key.equalsIgnoreCase("Transfer-Encoding"))throw new IOException();
+                }
+                if(length<0)throw new IOException();
+                String route=path.substring(ROOT.length()),host=s.getInetAddress().getHostAddress();
+                if(route.equals("upload")){upload(host,url,length,expect,in,out);return;}
+                if(length>65536)throw new IOException();
+                if(expect)out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes());
+                byte[] body=read(in,(int)length);
+                if(route.equals("register")){remember(s.getInetAddress(),new JSONObject(new String(body,StandardCharsets.UTF_8)));reply(out,200,identity().toString());}
+                else if(route.equals("prepare-upload"))prepare(host,new JSONObject(new String(body,StandardCharsets.UTF_8)),out);
+                else if(route.equals("upload-status"))reply(out,200,receipt(host,url).toString());
+                else if(route.equals("cancel")){
+                    synchronized(this){if(offer==null||!host.equals(offer.host)||!offer.session.equals(url.getQueryParameter("sessionId"))){reply(out,403,"");return;}discardOffer();}
+                    reply(out,200,"");idle();
+                }else reply(out,404,"");
+            }catch(Exception e){reply(out,400,"");}
+        }catch(Exception ignored){}
+    }
+    void prepare(String host,JSONObject data,OutputStream out)throws Exception{
+        Offer o=new Offer(host,data,prefs.getBoolean("auto",false));Home h;
+        synchronized(this){if(offer!=null||sending){reply(out,409,"");return;}h=ui;if(h==null&&(!background||!o.auto||
+            (Reception.deadline>0 && SystemClock.elapsedRealtime()>=Reception.deadline))){reply(out,403,"");return;}offer=o;}
+        boolean accepted=false;
+        try{
+            if(!o.auto){h.confirm(o);o.decision.await(60,TimeUnit.SECONDS);}
+            synchronized(this){if(offer!=o||(!o.auto&&!o.approved)){reply(out,403,"");return;}
+                o.last=SystemClock.elapsedRealtime();
+                JSONObject prepared=new JSONObject().put("sessionId",o.session).put("files",o.tokens).put("arcusReceipts",true);
+                if(o.chunked)prepared.put("arcusChunkSize",CHUNK);
+                reply(out,200,prepared.toString());accepted=true;}
+        }finally{if(!accepted)synchronized(this){if(offer==o)offer=null;idle();}}
+    }
+    private void discardOffer() {
+        Offer old = offer;
+        offer = null;
+        old.decision.countDown();
+        if (old.partial != null) old.partial.delete();
+    }
+
+    private synchronized JSONObject receipt(String host, Uri uri) throws Exception {
+        String session = uri.getQueryParameter("sessionId"), key = uri.getQueryParameter("fileId");
+        Offer current = offer != null && offer.session.equals(session) ? offer : receipts.get(session);
+        if (current == null || !current.host.equals(host) || !current.tokens.has(key) ||
+            !current.tokens.getString(key).equals(uri.getQueryParameter("token"))) throw new IOException("Unknown transfer");
+        Long size = current.completed.get(key);
+        long offset = size != null ? size : Objects.equals(key, current.partialKey) ? current.confirmed : 0;
+        return new JSONObject().put("offset", offset).put("complete", size != null);
+    }
+
+    private File availableName(String name) {
+        File file = new File(inbox, name);
+        int dot = name.lastIndexOf('.');
+        for (int n = 1; file.exists(); n++) {
+            String suffix = " (" + n + ")";
+            file = new File(inbox, dot > 0 ? name.substring(0,dot)+suffix+name.substring(dot) : name+suffix);
+        }
+        return file;
+    }
+
+    void upload(String host, Uri uri, long length, boolean expect, InputStream in, OutputStream out) throws Exception {
+        String key = uri.getQueryParameter("fileId");
+        Offer current;
+        JSONObject file;
+        File partial;
+        long offset, size;
+        synchronized (this) {
+            current = offer;
+            if (current == null || !current.host.equals(host) ||
+                !current.session.equals(uri.getQueryParameter("sessionId")) || !current.tokens.has(key) ||
+                !current.tokens.getString(key).equals(uri.getQueryParameter("token")) ||
+                (!current.auto && !current.approved)) { reply(out,403,""); return; }
+            if (current.busy || current.completed.containsKey(key) ||
+                (current.partialKey != null && !current.partialKey.equals(key))) { reply(out,409,""); return; }
+            file = current.files.getJSONObject(key);
+            size = file.getLong("size");
+            offset = current.confirmed;
+            String expectedOffset = current.chunked ? Long.toString(offset) : null;
+            if (!Objects.equals(expectedOffset, uri.getQueryParameter("arcusOffset")) ||
+                length != (current.chunked ? Math.min(CHUNK, size-offset) : size)) throw new IOException("Invalid upload size");
+            if (current.partial == null) current.partial = File.createTempFile("arcus-part-", null, context.getCacheDir());
+            partial = current.partial;
+            current.partialKey = key;
+            current.busy = true;
+        }
+        boolean committed = false;
+        try {
+            if (expect) {
+                out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+            }
+            try (OutputStream staging = new FileOutputStream(partial, true)) { copy(in, staging, length); }
+            File saved = null;
+            synchronized (this) {
+                if (offer != current) throw new IOException("Cancelled");
+                current.last = SystemClock.elapsedRealtime();
+                current.confirmed = offset + length;
+                if (current.confirmed == size) {
+                    saved = availableName(file.getString("fileName"));
+                    if (!partial.renameTo(saved)) throw new IOException("Cannot commit file");
+                    current.completed.put(key, size);
+                    current.partialKey = null;
+                    current.partial = null;
+                    current.confirmed = 0;
+                }
+                if (saved != null && current.auto) autoSaving.add(saved);
+                if (current.completed.size() == current.files.length()) {
+                    receipts.put(current.session, current);
+                    if (receipts.size() > 24) receipts.remove(receipts.keySet().iterator().next());
+                    offer = null;
+                }
+                current.busy = false;
+                committed = true;
+            }
+            try { reply(out, 200, ""); }
+            finally {
+                if (saved != null) {
+                    report(tr("Received: ", "Recibido: ", "已收到：") + saved.getName());
+                    if (current.auto) {
+                        File received = saved;
+                        jobs.execute(() -> {
+                            try { Storage.save(context,prefs,received); }
+                            catch (Exception e) { report(tr("Save manually: ", "Guardar manualmente: ", "请手动保存：") + received.getName()); }
+                            finally { autoSaving.remove(received); changed(); }
+                        });
+                    }
+                }
+            }
+        } finally {
+            synchronized (this) {
+                if (!committed && offer == current) discardOffer();
+                idle();
+            }
+        }
+    }
+    JSONObject metadata(Uri uri,String key)throws Exception{
+        try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
+            if(c==null||!c.moveToFirst()||c.isNull(1))throw new IOException("Unknown file size");
+            String name=c.getString(0);long size=c.getLong(1);if(!validName(name)||size<0)throw new IOException("Invalid file");
+            return new JSONObject().put("id",key).put("fileName",name).put("size",size).put("fileType","application/octet-stream");
+        }
+    }
+    JSONObject post(Peer peer,String route,long size,InputStream input)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)new URL("http",peer.host,peer.port,ROOT+route).openConnection(Proxy.NO_PROXY);
+        try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(70000);c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(size);
+            try(OutputStream out=c.getOutputStream()){copy(input,out,size);}
+            if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
+            try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] bytes=new byte[2048];int n;
+                while((n=in.read(bytes))!=-1){if(b.size()+n>65536)throw new IOException();b.write(bytes,0,n);}
+                return b.size()==0?new JSONObject():new JSONObject(b.toString("UTF-8"));}
+        }finally{c.disconnect();}
+    }
+    private boolean confirmed(Peer peer, String query, long offset, long size) {
+        for (int delay : new int[]{0,250,750}) {
+            try {
+                if (delay > 0) Thread.sleep(delay);
+                JSONObject reply = post(peer, "upload-status"+query, 0, new ByteArrayInputStream(new byte[0]));
+                if (reply.optLong("offset", -1) == offset && reply.optBoolean("complete") == (offset == size)) return true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    synchronized void send(Peer peer,List<Uri> uris){
+        if(sending||offer!=null||uris.isEmpty()||uris.size()>30)return;sending=true;
+        jobs.execute(()->{String session=null;try{
+            JSONObject files=new JSONObject();List<String> keys=new ArrayList<>();for(Uri u:uris){String k=id();keys.add(k);files.put(k,metadata(u,k));}
+            byte[] req=new JSONObject().put("info",identity()).put("files",files).put("arcusChunked",true).toString().getBytes(StandardCharsets.UTF_8);
+            report(tr("Waiting for receiver…","Esperando al receptor…","等待对方接收…"));JSONObject resp=post(peer,"prepare-upload",req.length,new ByteArrayInputStream(req));
+            session=resp.getString("sessionId");JSONObject tokens=resp.getJSONObject("files");int chunk=resp.optInt("arcusChunkSize",0);
+            if(chunk<0||chunk>4194304)throw new IOException("Invalid chunk size");
+            for(int i=0;i<uris.size();i++){String k=keys.get(i);JSONObject f=files.getJSONObject(k);long size=f.getLong("size"),offset=0;
+                String query="?sessionId="+Uri.encode(session)+"&fileId="+k+"&token="+Uri.encode(tokens.getString(k));report(tr("Sending: ","Enviando: ","正在发送：")+f.getString("fileName"));
+                try(InputStream in=context.getContentResolver().openInputStream(uris.get(i))){do{long len=chunk==0?size:Math.min(chunk,size-offset);
+                    InputStream body = chunk == 0 ? in : new ByteArrayInputStream(read(in,(int)len));
+                    try { post(peer,"upload"+query+(chunk==0?"":"&arcusOffset="+offset),len,body); }
+                    catch (Exception original) {
+                        if (!resp.optBoolean("arcusReceipts") || !confirmed(peer, query, offset+len, size)) throw original;
+                    }
+                    offset+=len;}while(offset<size);}
+            }
+            report(tr("Sent to ","Enviado a ","已发送给 ")+peer.name);
+        }catch(Exception e){if(session!=null)try{post(peer,"cancel?sessionId="+Uri.encode(session),0,new ByteArrayInputStream(new byte[0]));}catch(Exception ignored){}
+            report(tr("Send failed: ","Error al enviar: ","发送失败：")+e.getMessage());
+        }finally{sending=false;idle();}});
+    }
+}

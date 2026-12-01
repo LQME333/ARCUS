@@ -1,21 +1,45 @@
+import { WebConnection, WebMessage } from './WebConnection';
+import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
 import { common, ConfigurationConstant, wantAgent } from '@kit.AbilityKit';
-import { display } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { pushService } from '@kit.PushKit';
+import { fileIo as fs, fileShare, fileUri, picker } from '@kit.CoreFileKit';
+import lazy { filePreview } from '@kit.PreviewKit';
 import { i18n, intl } from '@kit.LocalizationKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { DeviceInfo, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, Transfer, utf8 } from '../model/Protocol';
+import { DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, ROOT, Transfer, text, utf8,
+  ipv4, validDevice, validName } from '../model/Protocol';
 import { ClipboardChannel, ClipboardResult } from '../network/ClipboardChannel';
 import { Discovery } from '../network/Discovery';
-import { FileTransfer } from '../network/FileTransfer';
-import { HttpServer } from '../network/Http';
+import { LocalizedStrings } from './LocalizedStrings';
+import { FileTransfer, mimeType } from '../network/FileTransfer';
+import { HttpClient, HttpServer, HttpStream, Request } from '../network/Http';
+import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, validChat } from './ConversationStore';
+
+interface ChatContact {
+  id: string;
+  alias: string;
+}
+
+interface PushPairing {
+  peer: string;
+  token: string;
+}
 
 export interface SharedItem {
   uris?: string[];
   text?: string;
+}
+
+interface SaveDestination {
+  uri: string;
+  subfolder: string;
+  needsPermission: boolean;
 }
 
 export interface Snapshot {
@@ -33,33 +57,64 @@ export interface Snapshot {
   darkMode: boolean;
   notice: string;
   autoSave: boolean;
+  receiveMinutes: number;
+  receiveUntil: number;
+  folderLabel: string;
+  nativeFolderPicker: boolean;
   choosingAutoSave: boolean;
   lastSaved: string;
+  desktopTray: boolean;
+  keepReceivingOnClose: boolean;
+  desktopReceiving: boolean;
+  desktopPaused: boolean;
+  windowPinAvailable: boolean;
+  windowPinned: boolean;
+  chatPeer?: Peer;
+  chatRecords: ChatRecord[];
+  chatContacts: Peer[];
+  unreadChats: string[];
 }
 
 const EMPTY: Snapshot = {
   alias: 'Arcus', clipboard: false, explained: false, preview: '', flash: false,
-  peers: [], recent: [], language: 'default', darkMode: false, notice: '', autoSave: false, choosingAutoSave: false, lastSaved: ''
+  peers: [], recent: [], language: 'default', darkMode: false, notice: '', autoSave: false, receiveMinutes: 0, receiveUntil: 0, folderLabel: '', nativeFolderPicker: false, choosingAutoSave: false, lastSaved: '',
+  desktopTray: false, keepReceivingOnClose: false, desktopReceiving: false, desktopPaused: false,
+  windowPinAvailable: false, windowPinned: false, chatRecords: [], chatContacts: [], unreadChats: []
 };
 
 export class Runtime {
   private readonly context: common.UIAbilityContext;
+  readonly emulator = deviceInfo.productModel === 'emulator';
+  private lanTarget: string = '';
+  private nextDirectCheck: number = 0;
+  private mainWindow?: window.Window;
+  private pinInProgress: boolean = false;
+  readonly web: WebConnection;
+  private webBusy: boolean = false;
+  private nextWebSync: number = 0;
   private readonly preferences: preferences.Preferences;
+  private readonly localizedStrings = new LocalizedStrings();
   private readonly fingerprint: string;
   private readonly discovery: Discovery;
   private readonly files: FileTransfer;
   private readonly http: HttpServer;
   private readonly clipboard: ClipboardChannel;
+  private readonly conversations: ConversationStore;
+  private chatContacts: ChatContact[] = [];
+  private unreadChats: Set<string> = new Set<string>();
   private state: Snapshot;
   private autoSaveUri: string;
+  private autoSaveSubfolder: string;
   private readonly saving: Set<string> = new Set();
   private clearSaved: number = -1;
   private preferredColorMode: string;
   private listener?: (value: Snapshot) => void;
+  private desktopListener?: (value: Snapshot) => void;
   private systemBars?: (dark: boolean) => void;
   private foreground: boolean = false;
   private desiredForeground: boolean = false;
   private lifecycle: Promise<void> = Promise.resolve();
+  private receiveTimer: number = -1;
   private tick: number = -1;
   private clearProgress: number = -1;
   private flash: number = -1;
@@ -69,19 +124,38 @@ export class Runtime {
   constructor(context: common.UIAbilityContext) {
     this.context = context;
     this.preferences = preferences.getPreferencesSync(context, { name: 'arcus' });
+    this.web = new WebConnection(this.preferences);
+    this.conversations = new ConversationStore(context.filesDir + '/Conversations');
+    try { this.chatContacts = JSON.parse(this.preferences.getSync('chatContacts', '[]') as string) as ChatContact[]; }
+    catch (_) {}
+    try {
+      const unread = JSON.parse(this.preferences.getSync('unreadChats', '[]') as string) as string[];
+      this.unreadChats = new Set<string>(unread);
+    } catch (_) {}
     this.autoSaveUri = this.preferences.getSync('autoSaveUri', '') as string;
+    this.autoSaveSubfolder = this.preferences.getSync('autoSaveSubfolder', '') as string;
     const colorMode = this.preferences.getSync('colorMode', '');
     this.preferredColorMode = colorMode === 'dark' || colorMode === 'light' ? colorMode : '';
     const storedFingerprint = this.preferences.getSync('fingerprint', '') as string;
     this.fingerprint = storedFingerprint !== '' ? storedFingerprint : util.generateRandomUUID();
     if (storedFingerprint === '') { this.set('fingerprint', this.fingerprint); }
+    // The 7.0 phone emulator advertises FolderSelection but opens a file browser without directory confirmation.
+    const emulatorFolderPickerUnavailable = deviceInfo.deviceType === 'phone' &&
+      deviceInfo.productModel === 'emulator' && deviceInfo.osFullName.startsWith('OpenHarmony-7.0.0.');
     this.state = {
       alias: this.preferences.getSync('alias', deviceInfo.marketName || 'Huawei') as string,
       clipboard: this.preferences.getSync('clipboard', false) as boolean,
       explained: this.preferences.getSync('explained', false) as boolean,
       preview: '', flash: false, peers: [], recent: [], notice: '',
       autoSave: this.autoSaveUri !== '' && this.preferences.getSync('autoSaveEnabled', true) === true,
-      choosingAutoSave: false, lastSaved: '',
+      nativeFolderPicker: !emulatorFolderPickerUnavailable &&
+        canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection') &&
+        (deviceInfo.sdkApiVersion >= 26 || deviceInfo.deviceType === 'tablet' || deviceInfo.deviceType === '2in1'),
+      receiveMinutes: 0, receiveUntil: 0, folderLabel: this.preferences.getSync('autoSaveFolderLabel', '') as string, choosingAutoSave: false, lastSaved: '',
+      desktopTray: false, keepReceivingOnClose: this.preferences.getSync('keepReceivingOnClose', false) === true,
+      desktopReceiving: false, desktopPaused: false,
+      windowPinAvailable: false, windowPinned: false,
+      chatRecords: [], chatContacts: [], unreadChats: [],
       language: this.preferences.getSync('language', 'default') as string,
       darkMode: context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
     };
@@ -103,7 +177,7 @@ export class Runtime {
     this.clipboard.setEnabled(this.state.clipboard);
     this.discovery = new Discovery((): DeviceInfo => this.identity(), (devices: Peer[]): void => {
       this.state.peers = devices;
-      this.clipboard.update(devices);
+      if (this.foreground) { this.clipboard.update(devices); }
       this.publish();
     });
     this.files = new FileTransfer(context.filesDir + '/ArcusReceived', {
@@ -111,18 +185,24 @@ export class Runtime {
       discovered: (info: DeviceInfo, host: string): void => this.discovery.remember(info, host),
       approval: (offer?: Offer): void => { this.state.offer = offer; this.publish(); },
       progress: (progress: Transfer): void => this.progress(progress),
-      autoSaveDirectory: (): string => this.state.autoSave ? this.autoSaveUri : '',
+      autoSaveDirectory: (): string => this.state.autoSave ? this.saveDestination() : '',
       received: (file: ReceivedFile, autoSaveDirectory: string): void => {
-        if (autoSaveDirectory !== '') { void this.saveAutomatically(file, autoSaveDirectory); }
-        else { this.addRecent(file); }
+        if (autoSaveDirectory === '') { this.addRecent(file); }
+        else { void this.saveAutomatically(file, JSON.parse(autoSaveDirectory) as SaveDestination); }
       },
+      chatAttachment: (path: string, file: FileInfo, peer: string): Promise<void> =>
+        this.archiveChatFile(peer, path, file, false),
       running: (running: boolean): Promise<void> => this.continuousTask(running),
       idle: (): void => this.stopInBackground(),
-      foreground: (): boolean => this.foreground,
+      foreground: (): boolean => this.foreground || this.receiveInBackground(),
       batchName: (count: number): string => this.string('transfer_batch_name', String(count))
     }, context.filesDir + '/Received');
     this.state.recent = this.files.listReceived();
-    this.http = new HttpServer((request, stream): Promise<void> => this.files.handle(request, stream));
+    this.http = new HttpServer((request, stream): Promise<void> => {
+      // HDC forwards connections from the host Mac to the emulator over loopback.
+      if (this.emulator && request.host === '127.0.0.1') { request.host = '10.0.2.2'; }
+      return request.route === ROOT + CHAT_ROUTE ? this.receiveChat(request, stream) : this.files.handle(request, stream);
+    });
   }
 
   static initial(): Snapshot { return EMPTY; }
@@ -132,14 +212,34 @@ export class Runtime {
     this.publish();
   }
 
+  observeDesktop(listener?: (value: Snapshot) => void): void {
+    this.desktopListener = listener;
+    this.publish();
+  }
+
   private publish(): void {
     const s = this.state;
-    this.listener?.({
+    const snapshot: Snapshot = {
       alias: s.alias, clipboard: s.clipboard, explained: s.explained, preview: s.preview, flash: s.flash,
-      peers: s.peers, offer: s.offer, transfer: s.transfer, recent: s.recent, shared: s.shared,
+      peers: [...s.peers,...this.web.peers], offer: s.offer, transfer: s.transfer, recent: s.recent, shared: s.shared,
       language: s.language, darkMode: s.darkMode, notice: s.notice,
-      autoSave: s.autoSave, choosingAutoSave: s.choosingAutoSave, lastSaved: s.lastSaved
-    });
+      autoSave: s.autoSave, receiveMinutes: s.receiveMinutes, receiveUntil: s.receiveUntil, folderLabel: s.folderLabel,
+      nativeFolderPicker: s.nativeFolderPicker, choosingAutoSave: s.choosingAutoSave, lastSaved: s.lastSaved,
+      desktopTray: s.desktopTray, keepReceivingOnClose: s.keepReceivingOnClose,
+      desktopReceiving: !this.desiredForeground && this.receiveInBackground(),
+      desktopPaused: !this.desiredForeground && !this.receiveInBackground(),
+      windowPinAvailable: s.windowPinAvailable, windowPinned: s.windowPinned,
+      chatPeer: s.chatPeer, chatRecords: s.chatRecords, unreadChats: Array.from(this.unreadChats),
+      chatContacts: this.chatContacts.filter((contact: ChatContact): boolean =>
+        !contact.id.startsWith('web-') && !s.peers.some((peer: Peer): boolean => peer.info.fingerprint === contact.id))
+        .map((contact: ChatContact): Peer => ({
+          info: { alias: contact.alias, fingerprint: contact.id, version: '2.0', port: PORT,
+            protocol: 'http', deviceType: '', download: false, arcusChat: true },
+          host: '', lastSeen: 0, online: false
+        }))
+    };
+    this.listener?.(snapshot);
+    this.desktopListener?.(snapshot);
   }
 
   private set(key: string, value: string | boolean): void {
@@ -165,39 +265,148 @@ export class Runtime {
 
   private identity(): DeviceInfo {
     return {
-      alias: this.state.alias, version: '2.0', deviceModel: deviceInfo.marketName, deviceType: 'mobile',
+      alias: this.state.alias, version: '2.0', deviceModel: deviceInfo.marketName,
+      deviceType: deviceInfo.deviceType === '2in1' ? 'desktop' : 'mobile',
       arcusFormFactor: this.formFactor,
-      fingerprint: this.fingerprint, port: PORT, protocol: 'http', download: false
+      fingerprint: this.fingerprint, port: this.emulator ? 53319 : PORT, protocol: 'http', download: false, arcusChat: true
     };
+  }
+
+  private timedReceiveActive(): boolean {
+    return this.state.autoSave && (this.state.receiveUntil === -1 || Date.now() < this.state.receiveUntil);
+  }
+
+  desktopReceiveEnabled(): boolean {
+    return this.state.desktopTray && this.state.keepReceivingOnClose;
+  }
+
+  private receiveInBackground(): boolean {
+    return this.desktopReceiveEnabled() || this.timedReceiveActive();
+  }
+
+  setDesktopTrayAvailable(available: boolean): void {
+    this.state.desktopTray = available;
+    this.publish();
+  }
+
+  setKeepReceivingOnClose(enabled: boolean): void {
+    if (!this.state.desktopTray || this.state.keepReceivingOnClose === enabled) { return; }
+    this.state.keepReceivingOnClose = enabled;
+    this.set('keepReceivingOnClose', enabled);
+    if (!this.desiredForeground) { this.setForeground(false); }
+    else { this.publish(); }
+  }
+
+  async copyPushPairing(): Promise<void> {
+    try {
+      if (!await notificationManager.isNotificationEnabled()) {
+        await notificationManager.requestEnableNotification(this.context);
+      }
+      if (!await notificationManager.isNotificationEnabled()) {
+        this.notice('push_pairing_error');
+        return;
+      }
+      const token = await pushService.getToken();
+      if (token === '') {
+        this.notice('push_pairing_error');
+        return;
+      }
+      const pairing: PushPairing = { peer: this.fingerprint, token: token };
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(pairing));
+      const property = data.getProperty();
+      property.shareOption = pasteboard.ShareOption.LOCALDEVICE;
+      data.setProperty(property);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.notice('push_pairing_copied');
+    } catch (_) { this.notice('push_pairing_error'); }
+  }
+
+  startTimedReceive(minutes: number): void {
+    if (!this.foreground || !this.state.autoSave) { return; }
+    clearTimeout(this.receiveTimer);
+    if (this.state.receiveUntil === 0) {
+      // Ask while the window is visible. Receiving still works if the user declines.
+      void this.requestChatNotifications();
+    }
+    this.state.receiveMinutes = minutes;
+    this.state.receiveUntil = minutes === 0 ? -1 : Date.now() + minutes * 60000;
+    if (minutes > 0) { this.receiveTimer = setTimeout((): void => this.endTimedReceive(), minutes * 60000); }
+    this.publish();
+  }
+
+  endTimedReceive(): void {
+    clearTimeout(this.receiveTimer);
+    if (this.state.receiveUntil === 0) { return; }
+    this.state.receiveMinutes = 0;
+    this.state.receiveUntil = 0;
+    this.publish();
+    if (!this.desiredForeground) { this.setForeground(false); }
   }
 
   setForeground(value: boolean): void {
     this.desiredForeground = value;
+    let read = false;
+    if (value && this.state.chatPeer) { read = this.markChatRead(this.state.chatPeer.info.fingerprint); }
     if (!value) {
       this.foreground = false;
-      this.files.onBackground();
+      if (!this.receiveInBackground()) { this.files.onBackground(); }
       clearTimeout(this.debounce);
     }
     this.enqueueLifecycle(async (): Promise<void> => {
       if (value !== this.desiredForeground) { return; }
+      if (value && this.state.receiveUntil !== 0 && !this.timedReceiveActive()) { this.endTimedReceive(); }
       if (value) {
         this.foreground = true;
-        try { await this.http.start(PORT); } catch (_) { this.notice('device_network_issue'); }
+        try { await this.http.resume(PORT); } catch (_) { this.notice('device_network_issue'); }
         try { await this.clipboard.start(); } catch (_) { this.notice('clipboard_unavailable'); }
         try { await this.discovery.start(); } catch (_) { this.notice('device_network_issue'); }
-        clearInterval(this.tick);
-        this.tick = setInterval((): void => {
-          if (!this.desiredForeground) { return; }
-          this.discovery.tick();
-          this.discovery.start().catch((): void => {});
-        }, 1000);
+        this.startDiscoveryTick();
       } else {
+        await this.clipboard.stop();
+        if (this.receiveInBackground()) {
+          if (this.desktopReceiveEnabled()) { await this.http.resume(PORT); }
+          else { await this.http.start(PORT); }
+          await this.discovery.start();
+          this.startDiscoveryTick();
+          return;
+        }
         clearInterval(this.tick);
         await this.discovery.stop();
-        await this.clipboard.stop();
         if (!this.files.active) { await this.http.stop(); }
       }
     });
+    if (this.state.desktopTray || read) { this.publish(); }
+  }
+
+  async connectLanDevice(address: string): Promise<boolean> {
+    const host = address.trim();
+    if (!this.emulator || !ipv4(host) || host.startsWith('127.') || Number(host.split('.')[0]) >= 224 ||
+      host.startsWith('0.')) { return false; }
+    try {
+      await this.discovery.connectHost(host);
+      this.lanTarget = host;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  private refreshEmulatorPeers(): void {
+    if (!this.emulator || Date.now() < this.nextDirectCheck) { return; }
+    this.nextDirectCheck = Date.now() + 8000;
+    void this.discovery.connectHost('10.0.2.2').catch((): void => {});
+    if (this.lanTarget !== '' && this.lanTarget !== '10.0.2.2') {
+      void this.discovery.connectHost(this.lanTarget).catch((): void => {});
+    }
+  }
+
+  private startDiscoveryTick(): void {
+    clearInterval(this.tick);
+    this.tick = setInterval((): void => {
+      if (!this.desiredForeground && !this.receiveInBackground()) { return; }
+      if(this.web.enrolled && Date.now() >= this.nextWebSync){this.nextWebSync=Date.now()+3000;void this.syncWeb();}
+      this.refreshEmulatorPeers();
+      this.discovery.tick();
+      this.discovery.start().catch((): void => {});
+    }, 1000);
   }
 
   private enqueueLifecycle(work: () => Promise<void>): void {
@@ -208,7 +417,7 @@ export class Runtime {
     if (this.desiredForeground) { return; }
     // A completed request still needs to send its response and close its TCP connection.
     this.enqueueLifecycle(async (): Promise<void> => {
-      if (!this.desiredForeground && !this.files.active) { await this.http.stop(); }
+      if (!this.desiredForeground && !this.receiveInBackground() && !this.files.active) { await this.http.stop(); }
     });
   }
 
@@ -267,6 +476,62 @@ export class Runtime {
     listener?.(this.state.darkMode);
   }
 
+  private readonly refreshWindowPin = (): void => {
+    const mainWindow = this.mainWindow;
+    if (!mainWindow) { return; }
+    let available = false;
+    try {
+      available = deviceInfo.sdkApiVersion >= 22 ? mainWindow.isInFreeWindowMode() :
+        mainWindow.getWindowStatus() === window.WindowStatusType.FLOATING;
+    } catch (_) {}
+    if (available !== this.state.windowPinAvailable) {
+      this.state.windowPinAvailable = available;
+      this.publish();
+    }
+  };
+
+  bindMainWindow(mainWindow?: window.Window): void {
+    const previous = this.mainWindow;
+    if (previous) {
+      try { previous.off('windowStatusChange', this.refreshWindowPin); } catch (_) {}
+      if (deviceInfo.sdkApiVersion >= 22) {
+        try { previous.off('freeWindowModeChange', this.refreshWindowPin); } catch (_) {}
+      }
+    }
+    this.mainWindow = undefined;
+    this.pinInProgress = false;
+    this.state.windowPinAvailable = false;
+    this.state.windowPinned = false;
+    if (!mainWindow || (deviceInfo.deviceType !== '2in1' && deviceInfo.deviceType !== 'tablet')) { return; }
+    this.mainWindow = mainWindow;
+    try { mainWindow.on('windowStatusChange', this.refreshWindowPin); } catch (_) {}
+    if (deviceInfo.sdkApiVersion >= 22) {
+      try { mainWindow.on('freeWindowModeChange', this.refreshWindowPin); } catch (_) {}
+    }
+    this.refreshWindowPin();
+  }
+
+  async toggleWindowPin(): Promise<void> {
+    const mainWindow = this.mainWindow;
+    if (!mainWindow || !this.state.windowPinAvailable || this.pinInProgress) { return; }
+    this.pinInProgress = true;
+    const pinned = !this.state.windowPinned;
+    try {
+      await mainWindow.setWindowTopmost(pinned);
+      if (this.mainWindow === mainWindow) {
+        this.state.windowPinned = pinned;
+        this.publish();
+      }
+    } catch (_) {
+      if (this.mainWindow === mainWindow) {
+        this.refreshWindowPin();
+        this.notice('window_pin_error');
+      }
+    } finally {
+      if (this.mainWindow === mainWindow) { this.pinInProgress = false; }
+    }
+  }
+
   systemColorModeChanged(mode: ConfigurationConstant.ColorMode | undefined): void {
     if (this.preferredColorMode !== '' || mode === undefined) { return; }
     const dark = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
@@ -299,11 +564,20 @@ export class Runtime {
   notice(key: string): void { this.state.notice = key; this.publish(); }
 
   string(key: string, ...values: string[]): string {
-    return this.context.resourceManager.getStringByNameSync(key, ...values);
+    return this.localizedStrings.get(this.context.resourceManager, this.locale(), key, ...values);
+  }
+
+  locale(): string {
+    switch (this.state.language) {
+      case 'en': return 'en-US';
+      case 'es': return 'es-ES';
+      case 'zh-Hans': return 'zh-CN';
+      default: return i18n.System.getSystemLanguage();
+    }
   }
 
   size(bytes: number): string {
-    const locale = i18n.System.getAppPreferredLanguage();
+    const locale = this.locale();
     const language = locale.startsWith('zh') ? 'zh-CN' : locale.startsWith('es') ? 'es' : 'en';
     let divisor = 1;
     let unit = 'byte';
@@ -363,21 +637,269 @@ export class Runtime {
     else if (item?.text !== undefined) { this.sendText(item.text, device.info.fingerprint, item); }
   }
 
-  async chooseFile(peer: Peer): Promise<void> {
+  async enrollWeb(base: string,key: string): Promise<void> {
+    await this.web.enroll(base,key,this.fingerprint,this.state.alias);
+  }
+  async syncWeb(): Promise<void> {
+    if(!this.web.enrolled||this.webBusy){return;}
+    this.webBusy=true;
+    try {
+      const messages=await this.web.sync();
+      const open=this.state.chatPeer;
+      if(open?.info.deviceType==='web'){this.state.chatPeer=this.web.peers.find((p:Peer):boolean=>p.info.fingerprint===open.info.fingerprint);}
+      for(const m of messages){
+        const sent=m.sender===this.fingerprint;
+        const id=sent?m.recipient:m.sender;
+        const record:ChatRecord={id:m.id,date:m.date,outgoing:sent,kind:'text',body:m.body,bytes:utf8(m.body).length};
+        if(m.file){
+          const result=JSON.parse(await this.web.request('file-json',{seq:m.seq})) as Record<string,string>;
+          const bytes=new util.Base64Helper().decodeSync(result.data);
+          const path=this.context.cacheDir+'/'+util.generateRandomUUID();
+          try {
+            const file=await fs.open(path,fs.OpenMode.CREATE|fs.OpenMode.WRITE_ONLY);
+            try{if(bytes.length){await writeWebFile(file.fd,0,bytes);}}finally{await fs.close(file);}
+            const name = validName(m.file) ? m.file : 'Arcus-' + m.seq + '.bin';
+            record.kind=chatKind(name,mimeType(name));record.body=name;record.bytes=bytes.length;
+            await this.appendChat(id,record,path);
+          }finally{await fs.unlink(path).catch(():void=>{});}
+        }else{await this.appendChat(id,record);}
+        await this.web.accepted(m.seq);
+      }
+      this.publish();
+    }catch(_){ /* Retry after connectivity returns. */ }finally{this.webBusy=false;}
+  }
+
+  async chooseFile(peer: Peer, conversation: boolean = false, visuals: boolean = false): Promise<void> {
+    const target = [...this.state.peers,...this.web.peers].find((candidate: Peer): boolean =>
+      candidate.online && candidate.info.fingerprint === peer.info.fingerprint);
+    if (!target) { return; }
+    if (visuals) {
+      try {
+        const options = new photoAccessHelper.PhotoSelectOptions();
+        options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
+        options.maxSelectNumber = MAX_FILES;
+        const result = await new photoAccessHelper.PhotoViewPicker().select(options);
+        if (result.photoUris.length > 0) { this.send(result.photoUris, target, undefined, conversation); }
+      } catch (_) { this.notice('transfer_failed'); }
+      return;
+    }
     try {
       const selection = new picker.DocumentSelectOptions();
       selection.maxSelectNumber = MAX_FILES;
       const result = await new picker.DocumentViewPicker(this.context).select(selection);
-      if (result.length > 0) { this.send(result, peer); }
+      if (result.length > 0) { this.send(result, target, undefined, conversation); }
     } catch (_) { this.notice('transfer_failed'); }
   }
 
-  private send(uris: string[], peer: Peer, shared?: SharedItem): void {
+  private send(uris: string[], peer: Peer, shared?: SharedItem, conversation: boolean = false): void {
+    if(peer.info.deviceType==='web'){
+      this.sendWebFiles(uris,peer.info.fingerprint).catch(():void=>this.notice('transfer_failed'));return;
+    }
     if (this.files.active) { this.notice('transfer_busy'); return; }
     if (uris.length > MAX_FILES) { this.notice('transfer_file_limit'); return; }
-    this.files.send(uris, peer).then((complete: boolean): void => {
+    const sent = conversation ? (uri: string, file: FileInfo): void => {
+      this.archiveChatFile(peer.info.fingerprint, uri, file, true)
+        .catch((): void => this.notice('chat_storage_error'));
+    } : undefined;
+    this.files.send(uris, peer, sent).then((complete: boolean): void => {
       if (complete && shared && this.state.shared === shared) { this.share(); }
     }).catch((): void => this.notice('transfer_failed'));
+  }
+
+  private async sendWebFiles(uris: string[], id: string): Promise<void> {
+    for(const uri of uris){
+      const f=await fs.open(uri,fs.OpenMode.READ_ONLY);
+      try{
+        const size=(await fs.stat(f.fd)).size;
+        if(size>33554432){throw new Error('单文件限 32 MiB');}
+        const bytes=size?await readWebFile(f.fd,0,size):new Uint8Array(0);
+        if(bytes.length!==size){throw new Error('读取不完整');}
+        await this.web.request('send',{id:util.generateRandomUUID(),to:id,body:'',file:new fileUri.FileUri(uri).name,data:new util.Base64Helper().encodeToStringSync(bytes)});
+      }finally{await fs.close(f);}
+    }
+    await this.syncWeb();
+  }
+
+  openChat(peer: Peer): void {
+    const id = peer.info.fingerprint;
+    this.state.chatPeer = peer;
+    this.state.chatRecords = [];
+    if (this.desiredForeground) { this.markChatRead(id); }
+    this.publish();
+    this.conversations.records(id).then((records: ChatRecord[]): void => {
+      this.updateChat(id, records);
+    }).catch((): void => this.notice('chat_storage_error'));
+  }
+
+  closeChat(): void {
+    this.state.chatPeer = undefined;
+    this.state.chatRecords = [];
+    this.publish();
+  }
+
+  private updateChat(peer: string, records: ChatRecord[]): void {
+    if (this.state.chatPeer?.info.fingerprint === peer) { this.state.chatRecords = records; }
+    this.publish();
+  }
+
+  private markChatRead(peer: string): boolean {
+    if (!this.unreadChats.delete(peer)) { return false; }
+    this.set('unreadChats', JSON.stringify(Array.from(this.unreadChats)));
+    return true;
+  }
+
+  async clearChat(peer: string): Promise<boolean> {
+    try {
+      await this.conversations.clear(peer);
+      this.chatContacts = this.chatContacts.filter((contact: ChatContact): boolean => contact.id !== peer);
+      this.set('chatContacts', JSON.stringify(this.chatContacts));
+      this.markChatRead(peer);
+      this.updateChat(peer, []);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  /** Deletes a device's local conversation; a web device is also removed from the Arcus service. */
+  async deleteDevice(peer: string): Promise<boolean> {
+    try {
+      if (peer.startsWith('web-')) {
+        await this.web.request('remove', { peer: peer });
+        this.web.peers = this.web.peers.filter((candidate: Peer): boolean => candidate.info.fingerprint !== peer);
+      }
+    } catch (_) { return false; }
+    const cleared = await this.clearChat(peer);
+    if (cleared && this.state.chatPeer?.info.fingerprint === peer) { this.closeChat(); }
+    return cleared;
+  }
+
+  async renameWebDevice(peer: string, name: string): Promise<boolean> {
+    const value = name.trim();
+    if (!peer.startsWith('web-') || value === '' || value.length > 64) { return false; }
+    try {
+      await this.web.request('rename', { peer: peer, name: value });
+      await this.syncWeb();
+      return true;
+    } catch (_) { return false; }
+  }
+
+  async sendChat(peerID: string, value: string): Promise<boolean> {
+    const message: ChatEnvelope = { id: util.generateRandomUUID(), sender: this.fingerprint, text: value.trim() };
+    if(peerID.startsWith('web-') && validChat(message)){
+      try{await this.web.request('send',{id:message.id,to:peerID,body:message.text});await this.syncWeb();return true;}catch(_){return false;}
+    }
+    const peer = this.state.peers.find((candidate: Peer): boolean =>
+      candidate.online && candidate.info.arcusChat === true && candidate.info.fingerprint === peerID);
+    if (!peer || !validChat(message)) { return false; }
+    try {
+      const answer = await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 4000);
+      const remote = JSON.parse(text(answer)) as DeviceInfo;
+      if (!validDevice(remote) || remote.fingerprint !== peerID || remote.arcusChat !== true) { return false; }
+      await HttpClient.post(peer, CHAT_ROUTE, JSON.stringify(message), 8000);
+      await this.storeChat(message, peerID, true);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  private async receiveChat(request: Request, stream: HttpStream): Promise<void> {
+    if (!this.foreground && !this.receiveInBackground()) { throw new HttpError(503); }
+    let message: ChatEnvelope;
+    try { message = JSON.parse(await stream.metadata(request)) as ChatEnvelope; }
+    catch (_) { throw new HttpError(400); }
+    if (!validChat(message)) { throw new HttpError(400); }
+    if (!this.state.peers.some((peer: Peer): boolean => peer.host === request.host &&
+      peer.info.fingerprint === message.sender && peer.info.arcusChat === true)) { throw new HttpError(403); }
+    await this.storeChat(message, message.sender, false);
+    await stream.respond(200);
+  }
+
+  private async storeChat(message: ChatEnvelope, peer: string, outgoing: boolean): Promise<void> {
+    const record: ChatRecord = {
+      id: message.id, date: Date.now(), outgoing, kind: 'text', body: message.text, bytes: utf8(message.text).length
+    };
+    await this.appendChat(peer, record);
+  }
+
+  private rememberChatContact(id: string): void {
+    const peer = [...this.state.peers,...this.web.peers].find((candidate: Peer): boolean => candidate.info.fingerprint === id);
+    const name = peer?.info.alias ?? id;
+    const contact = this.chatContacts.find((item: ChatContact): boolean => item.id === id);
+    if (contact?.alias === name || (!peer && contact)) { return; }
+    this.chatContacts = [...this.chatContacts.filter((item: ChatContact): boolean => item.id !== id),
+      { id: id, alias: name }];
+    this.set('chatContacts', JSON.stringify(this.chatContacts));
+  }
+
+  private async archiveChatFile(peer: string, uri: string, file: FileInfo, outgoing: boolean): Promise<void> {
+    const record: ChatRecord = {
+      id: util.generateRandomUUID(), date: Date.now(), outgoing, kind: chatKind(file.fileName, file.fileType),
+      body: file.fileName, bytes: file.size
+    };
+    await this.appendChat(peer, record, uri);
+  }
+
+  private async requestChatNotifications(): Promise<void> {
+    try {
+      if (!await notificationManager.isNotificationEnabled() && this.desiredForeground) {
+        await notificationManager.requestEnableNotification(this.context);
+      }
+    } catch (_) {}
+  }
+
+  private async notifyReceivedChat(): Promise<void> {
+    try {
+      if (!await notificationManager.isNotificationEnabled() || this.desiredForeground) { return; }
+      const launch = await wantAgent.getWantAgent({
+        wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 2,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      });
+      if (this.desiredForeground) { return; }
+      await notificationManager.publish({
+        id: 2,
+        wantAgent: launch,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+          normal: { title: 'Arcus', text: this.string('chat_received_notification') }
+        }
+      });
+    } catch (_) {
+      // Notification availability must not affect acknowledgement of a saved message.
+    }
+  }
+
+  private async appendChat(peer: string, record: ChatRecord, source: string = ''): Promise<void> {
+    const result = await this.conversations.append(peer, record, source, !record.outgoing);
+    if (result.inserted) {
+      this.rememberChatContact(peer);
+      if (!record.outgoing && !this.desiredForeground) { void this.notifyReceivedChat(); }
+      if (!record.outgoing && !(this.desiredForeground && this.state.chatPeer?.info.fingerprint === peer) &&
+        !this.unreadChats.has(peer)) {
+        this.unreadChats.add(peer);
+        this.set('unreadChats', JSON.stringify(Array.from(this.unreadChats)));
+      }
+    }
+    this.updateChat(peer, result.records);
+  }
+
+  chatAttachment(peer: string, record: ChatRecord): string { return this.conversations.attachment(peer, record); }
+
+  async openChatAttachment(peer: string, record: ChatRecord): Promise<void> {
+    const path = this.chatAttachment(peer, record);
+    if (path === '') { return; }
+    try {
+      const uri = fileUri.getUriFromPath(path);
+      if (canIUse('SystemCapability.FileManagement.FilePreview.Core') && await filePreview.canPreview(this.context, uri)) {
+        await filePreview.openPreview(this.context, { uri: uri, title: record.body, mimeType: mimeType(record.body) });
+        return;
+      }
+    } catch (_) {}
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [record.body];
+      const result = await new picker.DocumentViewPicker(this.context).save(options);
+      if (result.length > 0) { await this.copy(path, result[0]); }
+    } catch (_) { this.notice('transfer_failed'); }
   }
 
   decide(id: string, accept: boolean): void { this.files.decide(id, accept); }
@@ -386,7 +908,7 @@ export class Runtime {
   private progress(progress: Transfer): void {
     const update: Transfer = {
       id: progress.id, peer: progress.peer, name: progress.name, total: progress.total,
-      bytes: progress.bytes, phase: progress.phase, started: progress.started
+      bytes: progress.bytes, phase: progress.phase, started: progress.started, incomingChat: progress.incomingChat
     };
     this.state.transfer = update;
     clearTimeout(this.clearProgress);
@@ -408,15 +930,7 @@ export class Runtime {
     this.state.choosingAutoSave = true;
     this.publish();
     try {
-      const options = new picker.DocumentSaveOptions();
-      options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
-      const result = await new picker.DocumentViewPicker(this.context).save(options);
-      const uri = result[0] ?? '';
-      if (uri === '' || !await fs.access(new fileUri.FileUri(uri).path)) {
-        throw new Error('Downloads unavailable');
-      }
-      this.autoSaveUri = uri;
-      this.set('autoSaveUri', uri);
+      this.setSaveFolder(await this.downloadsUri(), '', '');
       this.state.choosingAutoSave = false;
       this.updateAutoSave(true);
       return;
@@ -427,8 +941,108 @@ export class Runtime {
     this.publish();
   }
 
+  private folderPolicy(uri: string): fileShare.PolicyInfo {
+    return { uri: uri, operationMode: fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE };
+  }
+
+  private async downloadsUri(): Promise<string> {
+    let uri = this.preferences.getSync('autoSaveDownloadsUri', '') as string;
+    if (uri !== '' && await fs.access(new fileUri.FileUri(uri).path).catch((): boolean => false)) {
+      return uri;
+    }
+    if (this.autoSaveUri !== '' && this.state.folderLabel === '' &&
+      await fs.access(new fileUri.FileUri(this.autoSaveUri).path).catch((): boolean => false)) {
+      uri = this.autoSaveUri;
+    } else {
+      const options = new picker.DocumentSaveOptions();
+      options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+      uri = (await new picker.DocumentViewPicker(this.context).save(options))[0] ?? '';
+      if (uri === '' || !await fs.access(new fileUri.FileUri(uri).path)) {
+        throw new Error('Downloads unavailable');
+      }
+    }
+    this.set('autoSaveDownloadsUri', uri);
+    return uri;
+  }
+
+  private setSaveFolder(uri: string, label: string, subfolder: string): void {
+    this.autoSaveUri = uri;
+    this.autoSaveSubfolder = subfolder;
+    this.state.folderLabel = label;
+    this.preferences.putSync('autoSaveUri', uri);
+    this.preferences.putSync('autoSaveSubfolder', subfolder);
+    this.preferences.putSync('autoSaveFolderLabel', label);
+    this.set('autoSaveEnabled', this.state.autoSave);
+  }
+
+  private saveDestination(): string {
+    const destination: SaveDestination = {
+      uri: this.autoSaveUri,
+      subfolder: this.autoSaveSubfolder,
+      needsPermission: this.state.folderLabel !== '' && this.autoSaveSubfolder === ''
+    };
+    return JSON.stringify(destination);
+  }
+
+  isSaveFolderName(name: string): boolean {
+    return name.length > 0 && !name.startsWith('.') && !/[\/\\:\u0000-\u001f]/.test(name);
+  }
+
+  async listDownloadFolders(): Promise<string[]> {
+    const directory = new fileUri.FileUri(await this.downloadsUri()).path;
+    const folders: string[] = [];
+    for (const name of await fs.listFile(directory)) {
+      if (!this.isSaveFolderName(name)) { continue; }
+      const info = await fs.lstat(directory + '/' + name).catch((): undefined => undefined);
+      if (info?.isDirectory()) { folders.push(name); }
+    }
+    return folders.sort((first: string, second: string): number => first.localeCompare(second));
+  }
+
+  async selectDownloadFolder(name: string, create: boolean): Promise<void> {
+    if ((name !== '' || create) && !this.isSaveFolderName(name)) { throw new Error('Invalid folder name'); }
+    const uri = await this.downloadsUri();
+    if (name !== '') {
+      const path = new fileUri.FileUri(uri).path + '/' + name;
+      if (create) { await fs.mkdir(path); }
+      if (!(await fs.lstat(path)).isDirectory()) { throw new Error('Expected directory'); }
+    }
+    this.setSaveFolder(uri, name, name);
+    this.state.notice = '';
+    this.publish();
+  }
+
+  async chooseSaveFolder(): Promise<void> {
+    if (!this.state.nativeFolderPicker || this.state.choosingAutoSave) { return; }
+    this.state.choosingAutoSave = true;
+    this.publish();
+    try {
+      const options = new picker.DocumentSelectOptions();
+      options.selectMode = picker.DocumentSelectMode.FOLDER;
+      options.maxSelectNumber = 1;
+      const result = await new picker.DocumentViewPicker(this.context).select(options);
+      const uri = result[0];
+      if (!uri) { return; }
+      const folder = new fileUri.FileUri(uri);
+      if (!(await fs.stat(uri)).isDirectory()) { throw new Error('Expected directory'); }
+      const policy = this.folderPolicy(uri);
+      await fileShare.persistPermission([policy]);
+      await fileShare.activatePermission([policy]);
+      this.setSaveFolder(uri, folder.name || folder.path, '');
+      this.state.notice = '';
+    } catch (error) {
+      if ((error as BusinessError).code !== 13900042) {
+        this.state.notice = 'settings_folder_error';
+      }
+    } finally {
+      this.state.choosingAutoSave = false;
+      this.publish();
+    }
+  }
+
   private updateAutoSave(enabled: boolean): void {
     this.state.autoSave = enabled;
+    if (!enabled) { this.endTimedReceive(); }
     this.set('autoSaveEnabled', enabled);
     if (this.state.notice === 'settings_auto_save_error' || this.state.notice === 'transfer_auto_save_failed') {
       this.state.notice = '';
@@ -441,27 +1055,35 @@ export class Runtime {
     this.publish();
   }
 
-  private async saveAutomatically(file: ReceivedFile, uri: string): Promise<void> {
+  private async saveAutomatically(file: ReceivedFile, destination: SaveDestination): Promise<void> {
     const dot = file.name.lastIndexOf('.');
     const base = dot > 0 ? file.name.slice(0, dot) : file.name;
     const ext = dot > 0 ? file.name.slice(dot) : '';
     let staging = '';
     let directory = '';
-    let moveError = 0;
     try {
-      directory = new fileUri.FileUri(uri).path;
+      if (destination.needsPermission) {
+        await fileShare.activatePermission([this.folderPolicy(destination.uri)]);
+      }
+      directory = new fileUri.FileUri(destination.uri).path;
       if (directory === '') { throw new Error('Invalid downloads directory'); }
-      staging = directory + '/.arcus-' + util.generateRandomUUID() + '.part';
-      await fs.copyFile(file.path, staging);
+      if (destination.subfolder !== '') {
+        directory += '/' + destination.subfolder;
+        if (!(await fs.lstat(directory)).isDirectory()) { throw new Error('Expected directory'); }
+      }
+      if (destination.needsPermission) {
+        staging = directory + '/.arcus-' + util.generateRandomUUID() + '.part';
+        await fs.copyFile(file.path, staging);
+      }
       for (let number = 0; number < 10000; number++) {
         const name = number === 0 ? file.name : base + ' (' + number + ')' + ext;
+        const target = directory + '/' + name;
         try {
-          await fs.moveFile(staging, directory + '/' + name, 1);
+          if (staging !== '') { await fs.moveFile(staging, target, 1); }
+          else { await this.copyDownload(file.path, target); }
         } catch (error) {
-          const code = (error as BusinessError).code;
-          if (code === 13900015) { continue; }
-          moveError = code;
-          throw new Error('Could not publish the downloaded file');
+          if ((error as BusinessError).code === 13900015) { continue; }
+          throw error as Error;
         }
         staging = '';
         await this.saved(file, name);
@@ -469,11 +1091,11 @@ export class Runtime {
       }
       throw new Error('No available download name');
     } catch (error) {
-      const code = moveError || (error as BusinessError).code;
-      if (this.autoSaveUri === uri && (code === 13900012 || code === 13900013 || directory === '' ||
+      const code = (error as BusinessError).code;
+      if (this.saveDestination() === JSON.stringify(destination) && (code === 13900001 || code === 13900012 ||
+        code === 13900013 || code === 13900018 || directory === '' ||
         !await fs.access(directory).catch((): boolean => false))) {
-        this.autoSaveUri = '';
-        this.set('autoSaveUri', '');
+        this.setSaveFolder('', '', '');
         this.updateAutoSave(false);
       }
       this.addRecent(file);
@@ -482,6 +1104,32 @@ export class Runtime {
       if (staging !== '') {
         try { await fs.unlink(staging); } catch (_) {}
       }
+    }
+  }
+
+  private async copyDownload(source: string, target: string): Promise<void> {
+    // Downloads can reject moves. Exclusive creation gives each transfer its own output.
+    const output = await fs.createStream(target, 'wx');
+    try {
+      const input = await fs.open(source, fs.OpenMode.READ_ONLY);
+      try {
+        const buffer = new ArrayBuffer(1024 * 1024);
+        let length = await fs.read(input.fd, buffer);
+        while (length > 0) {
+          if (await output.write(buffer, { length: length }) !== length) {
+            throw new Error('Incomplete download write');
+          }
+          length = await fs.read(input.fd, buffer);
+        }
+      } finally {
+        await fs.close(input);
+      }
+      await output.flush();
+      await output.close();
+    } catch (error) {
+      await output.close().catch((): void => {});
+      await fs.unlink(target).catch((): void => {});
+      throw error as Error;
     }
   }
 

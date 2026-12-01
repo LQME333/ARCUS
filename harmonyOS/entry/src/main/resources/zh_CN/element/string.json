@@ -62,23 +62,19 @@
     },
     {
       "name": "settings_auto_save",
-      "value": "自动保存接收的文件"
-    },
-    {
-      "name": "settings_auto_save_help",
-      "value": "新收到的文件直接存到「下载」，跳过接收确认。"
+      "value": "自动保存收到的文件"
     },
     {
       "name": "settings_auto_save_preparing",
-      "value": "正在准备下载目录…"
+      "value": "正在准备文件夹…"
     },
     {
       "name": "settings_auto_save_error",
-      "value": "无法启用「下载」的自动保存。"
+      "value": "无法启用自动保存。"
     },
     {
       "name": "transfer_auto_save_failed",
-      "value": "无法存到「下载」。可点下载图标手动保存。"
+      "value": "无法保存到此位置，可点下载图标手动保存。"
     },
     {
       "name": "transfer_saved_name",
@@ -235,6 +231,266 @@
     {
       "name": "transfer_waiting",
       "value": "等待对方确认"
-    }
+    },
+    {
+      "name": "settings_folder",
+      "value": "保存位置"
+    },
+    {
+      "name": "settings_folder_default",
+      "value": "下载 / Arcus"
+    },
+    {
+      "name": "settings_folder_managed",
+      "value": "在「下载 / Arcus」内选择或新建文件夹。"
+    },
+    {
+      "name": "settings_folder_name",
+      "value": "文件夹名称"
+    },
+    {
+      "name": "settings_folder_create",
+      "value": "新建"
+    },
+    {
+      "name": "settings_folder_invalid",
+      "value": "请输入有效的文件夹名称。"
+    },
+    {
+      "name": "settings_folder_create_error",
+      "value": "无法新建文件夹，请试试其他名称。"
+    },
+    {
+      "name": "settings_folder_error",
+      "value": "无法取得此文件夹的写入授权，请选择其他文件夹。"
+    },
+    {
+      "name": "start_timed_receive",
+      "value": "开启 10 分钟"
+    },
+    {
+      "name": "stop_timed_receive",
+      "value": "提前结束"
+    },
+    {
+      "name": "timed_receive_help",
+      "value": "需要开启自动保存。切到后台或锁屏后，鸿蒙可能很快暂停接收新文件和消息。重新打开 Arcus 即可恢复。"
+    },
+    {
+      "name": "chat_received_notification",
+      "value": "设备对话中有新内容。"
+    },
+    {"name": "lan_ip", "value": "局域网设备 IP"},
+    {"name": "lan_connect", "value": "连接"},
+    {"name": "lan_connected", "value": "已连接"},
+    {"name": "lan_failed", "value": "请检查 IP 地址，并在对方设备打开 Arcus。"},
+    {
+      "name": "push_pairing",
+      "value": "复制待接收提醒配对码"
+    },
+    {
+      "name": "push_pairing_copied",
+      "value": "已复制配对码"
+    },
+    {
+      "name": "push_pairing_error",
+      "value": "无法获取配对码。请检查通知权限和 Push Kit 配置。"
+    },
+    {
+      "name": "timed_receive_label",
+      "value": "接收时段"
+    },
+    {
+      "name": "receive_15",
+      "value": "15 分钟"
+    },
+    {
+      "name": "receive_30",
+      "value": "30 分钟"
+    },
+    {
+      "name": "receive_60",
+      "value": "1 小时"
+    },
+    {
+      "name": "receive_180",
+      "value": "3 小时"
+    },
+    {
+      "name": "receive_480",
+      "value": "8 小时"
+    },
+    {
+      "name": "receive_always",
+      "value": "不限时"
+    },
+    {
+      "name": "receive_choose",
+      "value": "选择时长"
+    },
+    {
+      "name": "receive_active",
+      "value": "接收中"
+    },
+    {
+      "name": "desktop_open",
+      "value": "打开 Arcus"
+    },
+    {
+      "name": "desktop_keep_receiving",
+      "value": "关闭窗口后继续接收"
+    },
+    {
+      "name": "desktop_connecting",
+      "value": "正在连接…"
+    },
+    {
+      "name": "desktop_receiving",
+      "value": "后台接收中"
+    },
+    {
+      "name": "desktop_ready",
+      "value": "可接收文件"
+    },
+    {
+      "name": "desktop_paused",
+      "value": "接收已暂停"
+    },
+    {"name": "desktop_unread_count", "value": "未读会话 %1$s"},
+    {"name": "desktop_received_count", "value": "收到文件 %1$s"},
+    {
+      "name": "chat_open_unread",
+      "value": "打开未读对话"
+    },
+    {
+      "name": "chat_open",
+      "value": "打开设备对话"
+    },
+    {
+      "name": "chat_filters",
+      "value": "查找与筛选"
+    },
+    {
+      "name": "chat_empty",
+      "value": "没有符合条件的记录"
+    },
+    {
+      "name": "chat_attach",
+      "value": "发送文件"
+    },
+    {
+      "name": "chat_media",
+      "value": "发送照片或视频"
+    },
+    {
+      "name": "chat_placeholder",
+      "value": "输入消息"
+    },
+    {
+      "name": "chat_text_unavailable",
+      "value": "暂不支持发送文字"
+    },
+    {
+      "name": "chat_send",
+      "value": "发送消息"
+    },
+    {
+      "name": "chat_clear",
+      "value": "清空记录"
+    },
+    {
+      "name": "chat_clear_help",
+      "value": "将清除本机的消息和附件副本。另存到其他文件夹的文件会保留。"
+    },
+    {
+      "name": "chat_search",
+      "value": "搜索消息或文件名"
+    },
+    {
+      "name": "chat_time",
+      "value": "时间"
+    },
+    {
+      "name": "chat_week",
+      "value": "最近 7 天"
+    },
+    {
+      "name": "chat_month",
+      "value": "最近 30 天"
+    },
+    {
+      "name": "chat_type",
+      "value": "文件类型"
+    },
+    {
+      "name": "chat_all",
+      "value": "全部"
+    },
+    {
+      "name": "chat_storage",
+      "value": "本机占用：%1$s"
+    },
+    {
+      "name": "chat_too_long",
+      "value": "消息太长，请分段发送。"
+    },
+    {
+      "name": "chat_send_error",
+      "value": "消息未能发送，请重试。"
+    },
+    {
+      "name": "chat_storage_error",
+      "value": "无法更新本地会话记录。"
+    },
+    {
+      "name": "chat_kind_text",
+      "value": "文字"
+    },
+    {
+      "name": "chat_kind_image",
+      "value": "图片"
+    },
+    {
+      "name": "chat_kind_video",
+      "value": "视频"
+    },
+    {
+      "name": "chat_kind_pdf",
+      "value": "PDF"
+    },
+    {
+      "name": "chat_kind_spreadsheet",
+      "value": "表格"
+    },
+    {
+      "name": "chat_kind_document",
+      "value": "文档"
+    },
+    {
+      "name": "chat_kind_audio",
+      "value": "音频"
+    },
+    {
+      "name": "chat_kind_archive",
+      "value": "压缩包"
+    },
+    {
+      "name": "chat_kind_other",
+      "value": "其他"
+    },
+    {"name": "transfer_received_empty", "value": "暂无收到的文件"},
+    {"name": "window_pin", "value": "置顶窗口"},
+    {"name": "window_unpin", "value": "取消窗口置顶"},
+    {"name": "window_pin_error", "value": "当前窗口模式无法置顶。"},
+    {"name": "device_delete", "value": "删除设备"},
+    {"name": "device_delete_title", "value": "删除这台设备？"},
+    {"name": "device_delete_help_web", "value": "这个网页设备会从所有 Mac 和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录和附件副本同样会删除。该浏览器需要重新配对才能再次使用。"},
+    {"name": "device_delete_help_local", "value": "将从本机删除与这台设备的聊天记录和附件副本。另存到其他文件夹的文件会保留。如果这台设备就在附近并打开着 Arcus，被重新发现后会再次出现在列表中。"},
+    {"name": "device_delete_confirm", "value": "确定永久删除？"},
+    {"name": "device_delete_confirm_help", "value": "此操作无法撤销。"},
+    {"name": "device_delete_failed", "value": "无法删除设备。请检查网络后重试。"},
+    {"name": "device_rename", "value": "改名"},
+    {"name": "device_name", "value": "设备名称"},
+    {"name": "device_rename_failed", "value": "无法改名。名称须为 1 到 64 个字符，并请检查网络。"}
   ]
 }

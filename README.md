@@ -1,10 +1,14 @@
-# Arcus 0.5.0
+# Arcus 0.6.0
 
 Arcus conecta un Mac y un móvil Huawei en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote y sincroniza texto del portapapeles. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 
-La [última versión en GitHub](https://github.com/LQME333/ARCUS/releases/latest) incluye el DMG y el ZIP para Mac con Apple Silicon, y un HAP de depuración para el Huawei registrado.
+La [última versión en GitHub](https://github.com/LQME333/ARCUS/releases/latest) incluye el DMG y el ZIP para Mac con Apple Silicon, un APK de prueba para Android y un HAP de HarmonyOS para firmar en DevEco Studio.
+
+## Cliente web
+
+Abre [Arcus Web](https://arcus-transfer.arcus-lqme.workers.dev). Un Mac o un Huawei registrado genera un código de ocho dígitos en Ajustes → Vincular navegador. Caduca en cinco minutos y se puede usar una sola vez. Esta instalación conecta dispositivos de un grupo privado. Para un grupo propio se puede desplegar el servicio de `web/`. El servicio almacena y puede leer los mensajes y archivos del cliente web. El tráfico entre los clientes nativos por Wi-Fi sigue siendo local. [Configuración y pruebas](web/验收.md).
 
 ## macOS
 
@@ -13,11 +17,16 @@ Abre `Arcus.app` desde el Finder. Busca el icono de dos flechas en la barra de m
 El proyecto de Xcode está en `macOS/Arcus.xcodeproj` y apunta a macOS 26 o posterior. El esquema compartido se llama `Arcus`. También se puede construir desde la raíz del proyecto con las herramientas de línea de comandos de Apple y Python 3.
 
 ```sh
-python3 scripts/build-macos.py /tmp/Arcus.app
-open /tmp/Arcus.app
+python3 scripts/build-macos.py
 ```
 
-El script requiere que el destino esté libre. La aplicación local usa firma ad hoc y los permisos del sandbox de macOS. Para un uso continuo, coloca la app en una ubicación estable antes de configurar el inicio de sesión automático.
+El script instala o actualiza `~/Applications/Arcus.app` y abre la versión recién compilada. Para exportar una copia de distribución, pasa una ruta `.app` que aún esté libre. La aplicación local usa firma ad hoc y los permisos del sandbox de macOS.
+
+### Actualizaciones y datos locales
+
+En macOS, reemplaza la copia de Arcus conservando el identificador `app.arcus.transfer` y el acceso al mismo contenedor. La actualización local reemplaza el paquete `.app`. El historial y los adjuntos del chat, la cola de envío, la identidad del dispositivo, los contactos, los mensajes sin leer y los ajustes se guardan en `~/Library/Containers/app.arcus.transfer/Data/Library/`. Los archivos que ya se guardaron en Descargas o en otra carpeta externa permanecen en sus ubicaciones.
+
+Borrar el contenedor o restablecer los datos puede eliminar el historial y los envíos pendientes. Al actualizar una versión de macOS que tenía guardado automático por tiempo limitado, Arcus vuelve a pedir confirmación para los archivos nuevos. El usuario puede volver a activar el guardado automático en Ajustes.
 
 ## HarmonyOS
 
@@ -25,7 +34,36 @@ Abre la carpeta `harmonyOS` como proyecto en DevEco Studio 26 para Apple Silicon
 
 Para probar en el teléfono, activa la depuración USB, conéctalo al Mac y selecciona el dispositivo en DevEco Studio. Configura **File → Project Structure → Signing Configs → Automatically generate signature**, inicia sesión con tu HUAWEI ID cuando Huawei lo pida y ejecuta el módulo `entry`. La firma registra el dispositivo para la instalación de depuración. [Guía oficial de instalación](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-software-install/).
 
-En el móvil, mantén Arcus abierto para descubrir equipos, aceptar archivos y recibir texto. El botón de seguridad de HarmonyOS autoriza la lectura del portapapeles al tocarlo. La opción de compartir del sistema permite elegir un destinatario dentro de Arcus. Los archivos recibidos aparecen en **Archivos recibidos** aunque cierres Arcus o recibas más de 30. Toca el icono de descarga para mover un archivo a Archivos, o usa la acción de Galería para imágenes y vídeos compatibles. Tras guardarlo, desaparece de la lista. También puedes deslizar un archivo pendiente hacia la derecha más de la mitad de la fila y soltar para descartarlo. Con guardado automático, los nuevos archivos se guardan directamente en Descargas, dentro de la carpeta `app.arcus.transfer`.
+Para conservar los datos del teléfono, actualiza la instalación existente con el mismo nombre de paquete y una firma compatible. Para un HAP de depuración, usa `hdc install -r <paquete.hap>` o la opción **Keep Application Data** de DevEco Studio. Una desinstalación normal puede eliminar el historial, los archivos pendientes de guardar y las preferencias de la aplicación. [Guía de HDC](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/hdc/) [Guía de instalación y firmas](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/bm-tool/).
+
+En el móvil, mantén Arcus abierto para descubrir equipos, aceptar archivos y recibir texto. El botón de seguridad de HarmonyOS autoriza la lectura del portapapeles al tocarlo. La opción de compartir del sistema permite elegir un destinatario dentro de Arcus. Los archivos recibidos aparecen en **Archivos recibidos** aunque cierres Arcus o recibas más de 30. Toca el icono de descarga para mover un archivo a Archivos, o usa la acción de Galería para imágenes y vídeos compatibles. Tras guardarlo, desaparece de la lista. También puedes deslizar un archivo pendiente hacia la derecha más de la mitad de la fila y soltar para descartarlo. Con guardado automático, los nuevos archivos se guardan en la carpeta indicada en **Ajustes → Carpeta de destino**. Por defecto se usa `Descargas/app.arcus.transfer`.
+
+## Conversaciones y dispositivos sin conexión
+
+**Un dispositivo que Arcus solo ha detectado desaparece de la lista al quedar sin conexión si no tiene historial de conversación.** En macOS y HarmonyOS, los dispositivos con historial se conservan en la lista como **Sin conexión**. Puedes abrir la conversación y consultar los mensajes y archivos guardados en este dispositivo aunque el otro equipo esté apagado.
+
+Desde el menú de la conversación puedes borrar el historial local y sus copias de archivos. Al hacerlo, el dispositivo sin conexión desaparece de la lista. Los archivos que guardaste por separado siguen en su carpeta de destino.
+
+## Cola de envío sin conexión en macOS
+
+Puedes enviar mensajes y archivos a un contacto de Arcus con historial aunque figure como **Sin conexión**. La cola guarda los mensajes y una copia de los archivos en el Mac. La lista de pendientes permite cancelar un elemento antes de que empiece y reintentar un envío de archivos interrumpido. Antes de reintentar, comprueba el último archivo en el equipo receptor. Los archivos ya confirmados se quitan de la cola.
+
+Cuando ambos dispositivos vuelven a conectarse con Arcus en la misma red, la cola se procesa automáticamente. Para una transferencia normal se mantiene la configuración de recepción del otro equipo. Los adjuntos de chat se guardan en la conversación.
+
+### Avisos de transferencias pendientes con Huawei Push Kit
+
+El aviso opcional indica que hay contenido pendiente en el Mac. La vinculación habilita estos avisos. Su aparición en la pantalla bloqueada y el sonido dependen de la categoría autorizada por Huawei y de los ajustes del teléfono. Al tocarlo, HarmonyOS abre Arcus y el Mac procesa la cola cuando ambos equipos se reconocen. El chat y los archivos viajan por la red local.
+
+1. Activa [Push Kit en AppGallery Connect](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/push-gettingstart/) para la aplicación firmada con el identificador `app.arcus.transfer`. Descarga la [clave de cuenta de servicio](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/push-jwt-token/) a una carpeta privada en el Mac.
+2. En el Huawei, abre **Ajustes → Copiar código para avisos de transferencias pendientes**. Guarda temporalmente el código copiado como `pairing.json` y transfiérelo al Mac por un canal privado. Vuelve a registrar el dispositivo si reinstalas Arcus o cambia su token.
+3. Desde la raíz del proyecto, con Node.js 18 o posterior, registra el código y mantén el servicio en ejecución mientras quieras enviar avisos.
+
+```sh
+node scripts/arcus-push-relay.mjs pair /ruta/privada/pairing.json
+node scripts/arcus-push-relay.mjs serve ID_DEL_PROYECTO /ruta/privada/service-key.json es MARKETING --test
+```
+
+El modo `--test` marca los avisos como mensajes de prueba de Push Kit. Para producción usa `--production` con una categoría autorizada para tu proyecto. Conserva las claves fuera del repositorio. El servicio escucha solo en el Mac (`127.0.0.1:53586`) y lee los dispositivos vinculados en `~/.config/arcus-push/devices.json`. El comando `forget <UUID>` elimina una vinculación. Si el servicio está apagado, la cola local sigue disponible.
 
 ## Pruebas
 

@@ -1,5 +1,15 @@
 import Foundation
 
+struct ChatEnvelope: Codable, Sendable {
+    let id: UUID
+    let sender: String
+    let text: String
+
+    var validText: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf8.count <= 4096
+    }
+}
+
 enum LocalSend {
     static let port: UInt16 = 53317
     static let multicastAddress = "224.0.0.167"
@@ -20,9 +30,10 @@ enum LocalSend {
         var protocolName = "http"
         var download = false
         var announce: Bool?
+        var arcusChat: Bool? = nil
 
         enum CodingKeys: String, CodingKey {
-            case alias, version, arcusFormFactor, deviceModel, deviceType, fingerprint, port, download, announce
+            case alias, version, arcusFormFactor, deviceModel, deviceType, fingerprint, port, download, announce, arcusChat
             case protocolName = "protocol"
         }
 
@@ -44,6 +55,7 @@ enum LocalSend {
         var info: Device
         var files: [String: File]
         var arcusChunked: Bool? = nil
+        var arcusChat: Bool? = nil
     }
 
     struct Prepared: Codable, Sendable {

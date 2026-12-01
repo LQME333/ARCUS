@@ -95,10 +95,15 @@ enum FileStore {
             try handle.write(contentsOf: data)
         }
 
-        func finish() throws -> URL {
+        func seal() throws -> URL {
             guard let handle else { throw HTTPFailure(500) }
             try handle.close()
             self.handle = nil
+            return staging
+        }
+
+        func finish() throws -> URL {
+            _ = try seal()
             let file = name as NSString
             let ext = file.pathExtension
             let stem = file.deletingPathExtension

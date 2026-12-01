@@ -1,0 +1,7 @@
+.hvigor/
+.idea/
+build/
+local.properties
+oh_modules/
+.sign/
+sign-config.json5

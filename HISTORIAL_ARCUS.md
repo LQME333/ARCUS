@@ -4,7 +4,7 @@ Estado comprobado el 26 de noviembre de 2026. Este documento reúne el contexto 
 
 ## Estado actual
 
-- **Repositorio y descargas.** El código está en [LQME333/ARCUS](https://github.com/LQME333/ARCUS). La versión actual, [v0.5.0](https://github.com/LQME333/ARCUS/releases/tag/v0.5.0), incluye un DMG y un ZIP para Mac y un HAP de depuración para el Huawei registrado. El Mac usa firma local y el HAP de distribución general sigue pendiente.
+- **Repositorio y descargas.** El código está en [LQME333/ARCUS](https://github.com/LQME333/ARCUS). La versión anterior, [v0.5.0](https://github.com/LQME333/ARCUS/releases/tag/v0.5.0), incluye un DMG y un ZIP para Mac y un HAP de depuración para el Huawei registrado. El Mac usa firma local y el HAP de distribución general sigue pendiente.
 
 ## Qué hace ARCUS y qué se acordó
 
@@ -60,13 +60,12 @@ Tras las últimas correcciones, se volvió a ejecutar la prueba de regresión de
 Las pruebas se hicieron en un MacBook Air M4 con macOS 27.2.1. Desde la carpeta principal del proyecto, usa Xcode con el esquema `Arcus` o ejecuta los comandos de abajo.
 
 ```sh
-python3 scripts/build-macos.py /tmp/Arcus.app
-open /tmp/Arcus.app
+python3 scripts/build-macos.py
 python3 scripts/test-macos-receiver.py
 python3 scripts/test-macos-receiver.py --large --check-timeout
 ```
 
-Para compilar, usa un destino nuevo. Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. La copia de uso diario ya está en `~/Applications/Arcus.app`. Las compilaciones de prueba conviene dejarlas fuera de los lugares donde se buscan aplicaciones, porque cada copia puede aparecer como un icono distinto. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
+La compilación local actualiza la copia de uso diario en `~/Applications/Arcus.app`. El 29 de noviembre de 2026 se comprobó que, tras reemplazarla, seguían disponibles la identidad del dispositivo, el historial y el ajuste de guardado automático. Consulta las [reglas de conservación de datos](README.md#actualizaciones-y-datos-locales). Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
 
 ### Huawei
 

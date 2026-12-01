@@ -2,6 +2,7 @@ import AppKit
 import IOKit.ps
 import Foundation
 import Network
+import UniformTypeIdentifiers
 import Observation
 import ServiceManagement
 
@@ -10,10 +11,27 @@ final class AppState {
     private static let autoSaveKey = "arcus.autoSaveIncoming"
     private static let saveDirectoryKey = "arcus.saveDirectory"
     private static let receptionDirectoryKey = "arcus.lastReceptionDirectory"
+    private static let unreadChatsKey = "arcus.unreadChats"
     private let defaults = UserDefaults.standard
     private let slot = TransferSlot()
     private let notifications = NotificationService()
     private let pasteboard = PasteboardWatcher()
+    private let conversations = ConversationStore()
+    private let outbox = Outbox()
+    private var outboxTask: Task<Void, Never>?
+    private var nextOutboxCheck = Date.distantPast
+    private var outboxRetryAfter: [String: Date] = [:]
+    private var editingPending: Set<UUID> = []
+    private var reminderRetryAfter: [String: Date] = [:]
+    private var reminderTasks: Set<String> = []
+    private static let remindedItemsKey = "arcus.remindedOutboxItems"
+    private var remindedItems: Set<UUID> = [] {
+        didSet {
+            if remindedItems != oldValue {
+                defaults.set(remindedItems.map(\.uuidString), forKey: Self.remindedItemsKey)
+            }
+        }
+    }
     private var receiver: LocalSendReceiver?
     private var server: MiniHTTPServer?
     private var discovery: LocalSendDiscovery?
@@ -27,6 +45,40 @@ final class AppState {
     private var networkListenerFailed = false
     private var discoveryFailed = false
 
+    let web = WebConnection()
+    private var webSyncing = false
+    private var nextWebSync = Date.distantPast
+    var webDevices: [LocalSend.Peer] {
+        web.peers.map { LocalSend.Peer(info: .init(alias: $0.name, deviceType: "web", fingerprint: $0.id, arcusChat: true), host: "") }
+    }
+    func syncWeb() async {
+        guard web.enrolled, !webSyncing else { return }
+        webSyncing = true
+        defer { webSyncing = false }
+        do {
+            let data = try await web.request("state", ["after":web.cursor])
+            let snapshot = try JSONDecoder().decode(WebSnapshot.self, from:data)
+            if web.peers.map({ [$0.id,$0.name] }) != snapshot.peers.map({ [$0.id,$0.name] }) { web.peers = snapshot.peers }
+            for m in snapshot.messages {
+                let sent = m.sender == fingerprint
+                let peer = sent ? m.recipient : m.sender
+                if let originalName = m.file {
+                    let filename = FileStore.validName(originalName) ? originalName : "Arcus-\(m.seq).bin"
+                    let data = try await web.request("file",["seq":m.seq])
+                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    try data.write(to:temp,options:.atomic)
+                    defer { try? FileManager.default.removeItem(at:temp) }
+                    let record = ChatRecord(id:m.id,date:Date(timeIntervalSince1970:m.date/1000),outgoing:sent,
+                                            kind:ChatKind(filename:filename,mime:UTType(filenameExtension:(filename as NSString).pathExtension)?.preferredMIMEType ?? ""),body:filename,bytes:Int64(data.count))
+                    try await appendChat(record,peer:peer,attachment:temp)
+                } else {
+                    try await storeChat(ChatEnvelope(id:m.id,sender:m.sender,text:m.body),peer:peer,outgoing:sent,date:Date(timeIntervalSince1970:m.date/1000))
+                }
+                web.cursor = m.seq
+            }
+        } catch { web.notice = error.localizedDescription }
+    }
+
     let fingerprint: String
     private let stagingOwner: UUID
     private(set) var alias: String
@@ -38,13 +90,31 @@ final class AppState {
     private(set) var clipboardEnabled: Bool
     private(set) var clipboardFlash = false
     private(set) var devices: [LocalSend.Peer] = []
+    private(set) var chatHistory: [String: [ChatRecord]] = [:]
+    private(set) var chatContacts: [String: String] = [:]
+    private(set) var unreadChats: Set<String> = []
+    private(set) var pendingSends: [PendingSend] = []
+    private(set) var sendingPending: UUID?
+    private var visibleChat: String?
     private(set) var transfer: TransferUpdate?
+    var directTransfer: TransferUpdate? { transfer?.incomingChat == true ? nil : transfer }
     private(set) var offer: IncomingOffer?
-    var lastReceipt: TransferUpdate?
+    private(set) var lastReceipt: TransferUpdate?
+    private(set) var hasUnseenAutoSave = false
     var notice: String?
 
     var networkIssue: Bool { networkListenerFailed || discoveryFailed }
     var menuSymbol: String { offer != nil ? "arrow.down.circle.fill" : clipboardFlash ? "clipboard.fill" : "arrow.left.arrow.right" }
+    var panelDevices: [LocalSend.Peer] {
+        let visible = Set(devices.map(\.id))
+        var known = chatContacts
+        for item in pendingSends where known[item.peer] == nil { known[item.peer] = item.alias }
+        let offline = known.filter { !visible.contains($0.key) && !$0.key.hasPrefix("web-") }.map { id, name in
+            LocalSend.Peer(info: .init(alias: name, deviceType: "", fingerprint: id, arcusChat: true),
+                           host: "", lastSeen: .distantPast)
+        }.sorted { $0.info.alias.localizedStandardCompare($1.info.alias) == .orderedAscending }
+        return devices + webDevices + offline
+    }
 
     init() {
         let defaults = UserDefaults.standard
@@ -59,7 +129,16 @@ final class AppState {
         defaults.removeObject(forKey: "AppleLanguages")
         localization = ArcusLocalization(language: preferredLanguage)
         clipboardEnabled = defaults.bool(forKey: "arcus.clipboard")
+        // A temporary auto-save session should return to manual approval after the timer is removed.
+        if defaults.object(forKey: "arcus.receiveDeadline") != nil || defaults.integer(forKey: "arcus.receiveMinutes") > 0 {
+            defaults.set(false, forKey: Self.autoSaveKey)
+        }
+        defaults.removeObject(forKey: "arcus.receiveDeadline")
+        defaults.removeObject(forKey: "arcus.receiveMinutes")
         autoSaveIncoming = defaults.bool(forKey: Self.autoSaveKey)
+        chatContacts = defaults.dictionary(forKey: "arcus.chatContacts") as? [String: String] ?? [:]
+        unreadChats = Set(defaults.stringArray(forKey: Self.unreadChatsKey) ?? [])
+        remindedItems = Set((defaults.stringArray(forKey: Self.remindedItemsKey) ?? []).compactMap(UUID.init(uuidString:)))
         saveDirectory = Self.resolveDirectory(defaults)
     }
 
@@ -74,14 +153,15 @@ final class AppState {
     }()
 
     private var info: LocalSend.Device {
-        LocalSend.Device(alias: alias, deviceModel: Self.modelFamily, deviceType: "desktop", fingerprint: fingerprint)
+        LocalSend.Device(alias: alias, deviceModel: Self.modelFamily, deviceType: "desktop",
+                         fingerprint: fingerprint, arcusChat: true)
     }
 
     func start() {
         guard receiver == nil else { return }
         let lastReception = Self.resolveDirectory(defaults, key: Self.receptionDirectoryKey)
         let owner = stagingOwner
-        for directory in [lastReception, saveDirectory, FileStore.downloads] {
+        for directory in [lastReception, saveDirectory, FileStore.downloads, LocalSendReceiver.chatStaging] {
             FileStore.recover(in: directory, owner: owner)
         }
         let originalIdentity = info
@@ -96,9 +176,18 @@ final class AppState {
             directory: { [weak self] in await self?.receptionDirectory() ?? FileStore.downloads },
             device: identity, discovered: discovered,
             confirmation: { [weak self] in await self?.showOffer($0) },
-            updates: { [weak self] in await self?.update($0) }
+            updates: { [weak self] in await self?.update($0) },
+            message: { [weak self] envelope, host in
+                guard let self else { throw HTTPFailure(503) }
+                try await self.receiveChat(envelope, host: host)
+            },
+            attachment: { [weak self] url, file, peer in
+                guard let self else { throw HTTPFailure(503) }
+                try await self.archiveChatFile(url, file: file, peer: peer, outgoing: false)
+            }
         )
         self.receiver = receiver
+        Task { await outbox.recover(); await reloadOutbox() }
         notifications.decision = { [weak self] id, accept in self?.decide(id, accept: accept) }
         notifications.configure(using: localization)
         do {
@@ -136,6 +225,11 @@ final class AppState {
                 do { try await Task.sleep(for: .seconds(1)) }
                 catch { return }
                 await self?.refreshPeers()
+                self?.checkOutbox()
+                if let self, self.web.enrolled, Date.now >= self.nextWebSync {
+                    self.nextWebSync = .now.addingTimeInterval(3)
+                    Task { await self.syncWeb() }
+                }
             }
         }
     }
@@ -157,7 +251,7 @@ final class AppState {
 
     private func showOffer(_ incoming: IncomingOffer) async {
         if autoSaveIncoming {
-            await receiver?.decide(incoming.id, accept: true)
+            await receiver?.decide(incoming.id, accept: true, automatically: true)
             return
         }
         offer = incoming
@@ -171,7 +265,7 @@ final class AppState {
         Task { await receiver?.decide(id, accept: accept) }
     }
 
-    func pickFile(for peerID: String) {
+    func pickFile(for peerID: String, conversation: Bool = false) {
         NSApp.activate()
         if let filePicker {
             filePicker.makeKeyAndOrderFront(nil)
@@ -186,14 +280,39 @@ final class AppState {
         panel.begin { [weak self] response in
             guard let self else { return }
             self.filePicker = nil
-            if response == .OK { self.send(panel.urls, to: peerID) }
+            if response == .OK { self.send(panel.urls, to: peerID, conversation: conversation) }
         }
     }
 
-    func send(_ files: [URL], to peerID: String) {
-        guard outgoing == nil, !files.isEmpty else { return }
-        guard let peer = peersByID[peerID], peer.online else { notice = "device_offline"; return }
+    func send(_ files: [URL], to peerID: String, conversation: Bool = false) {
+        guard !files.isEmpty else { return }
+        if peerID.hasPrefix("web-") {
+            Task {
+                do {
+                    for url in files {
+                        let scope = url.startAccessingSecurityScopedResource()
+                        defer { if scope { url.stopAccessingSecurityScopedResource() } }
+                        guard try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max <= 33554432 else { throw HTTPFailure(413) }
+                        _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":"","file":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()])
+                    }
+                    await syncWeb()
+                } catch { notice = "transfer_failed" }
+            }
+            return
+        }
         guard files.count <= LocalSend.maxFiles else { notice = "transfer_file_limit"; return }
+        if let peer = panelDevices.first(where: { $0.id == peerID && $0.info.arcusChat == true }) {
+            Task {
+                do {
+                    try await outbox.enqueue(peer: peer, files: files, conversation: conversation)
+                    await reloadOutbox()
+                    checkOutbox(immediate: true)
+                } catch { notice = "outbox_storage_error" }
+            }
+            return
+        }
+        guard outgoing == nil, sendingPending == nil else { return }
+        guard let peer = peersByID[peerID], peer.online else { notice = "device_offline"; return }
         let id = UUID()
         let task = Task { [self] in
             guard await slot.acquire(id) else {
@@ -201,13 +320,246 @@ final class AppState {
                 notice = "transfer_busy"
                 return
             }
-            await LocalSendClient.send(id: id, files: files, to: peer, as: info) { [weak self] update in
+            let sent: (@Sendable (URL, LocalSend.File) async throws -> Void)?
+            if conversation {
+                sent = { [weak self] url, file in
+                    guard let self else { return }
+                    do { try await self.archiveChatFile(url, file: file, peer: peerID, outgoing: true) }
+                    catch { await MainActor.run { self.notice = "chat_storage_error" } }
+                }
+            } else { sent = nil }
+            await LocalSendClient.send(id: id, files: files, to: peer, as: info, conversation: conversation,
+                                       sent: sent) { [weak self] update in
                 await self?.updateOutgoing(update)
             }
             await slot.release(id)
             if outgoing?.id == id { outgoing = nil }
         }
         outgoing = (id, task)
+    }
+
+    func loadChat(_ peer: String) async {
+        chatHistory[peer] = await conversations.records(for: peer)
+    }
+
+    func chatVisibility(_ peer: String, visible: Bool) {
+        if visible {
+            visibleChat = peer
+            if unreadChats.remove(peer) != nil { saveUnreadChats() }
+        } else if visibleChat == peer {
+            visibleChat = nil
+        }
+    }
+
+    private func saveUnreadChats() {
+        defaults.set(Array(unreadChats), forKey: Self.unreadChatsKey)
+    }
+
+    func clearChat(_ peer: String) async -> Bool {
+        do {
+            try await conversations.clear(peer)
+            chatHistory[peer] = []
+            chatContacts.removeValue(forKey: peer)
+            if unreadChats.remove(peer) != nil { saveUnreadChats() }
+            defaults.set(chatContacts, forKey: "arcus.chatContacts")
+            return true
+        } catch { return false }
+    }
+
+    /// Removes a device from this Mac: its conversation, attachment copies and queued sends.
+    /// A web device is also deleted from the Arcus service together with its stored messages.
+    func deleteDevice(_ peer: String) async -> Bool {
+        do {
+            if peer.hasPrefix("web-") {
+                _ = try await web.request("remove", ["peer": peer])
+                web.peers.removeAll { $0.id == peer }
+            }
+            for item in pendingSends where item.peer == peer && item.id != sendingPending {
+                try await outbox.discard(item.id)
+            }
+            await reloadOutbox()
+        } catch { return false }
+        return await clearChat(peer)
+    }
+
+    func renameWebDevice(_ peer: String, to name: String) async -> Bool {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard peer.hasPrefix("web-"), !value.isEmpty, value.count <= 64 else { return false }
+        do {
+            _ = try await web.request("rename", ["peer": peer, "name": value])
+            await syncWeb()
+            return true
+        } catch { return false }
+    }
+
+    func sendChat(_ value: String, to peerID: String) async -> Bool {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 4096,
+              let peer = panelDevices.first(where: { $0.id == peerID && $0.info.arcusChat == true }) else {
+            return false
+        }
+        do {
+            if peerID.hasPrefix("web-") {
+                _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":text])
+                await syncWeb()
+                return true
+            }
+            try await outbox.enqueue(peer: peer, text: text, conversation: true)
+            await reloadOutbox()
+            checkOutbox(immediate: true)
+            return true
+        } catch { return false }
+    }
+
+    func revisePending(_ item: PendingSend, discard: Bool) async {
+        guard sendingPending != item.id, editingPending.insert(item.id).inserted else { return }
+        defer { editingPending.remove(item.id) }
+        do {
+            if discard { try await outbox.discard(item.id) }
+            else { try await outbox.pause(item.id, false) }
+            await reloadOutbox()
+            checkOutbox(immediate: true)
+        } catch { notice = "outbox_storage_error" }
+    }
+
+    private func reloadOutbox() async {
+        pendingSends = await outbox.all()
+        let pendingPeers = Set(pendingSends.map(\.peer))
+        outboxRetryAfter = outboxRetryAfter.filter { pendingPeers.contains($0.key) }
+        reminderRetryAfter = reminderRetryAfter.filter { pendingPeers.contains($0.key) }
+        remindedItems.formIntersection(pendingSends.map(\.id))
+    }
+
+    private func checkOutbox(immediate: Bool = false) {
+        guard !pendingSends.isEmpty, immediate || .now >= nextOutboxCheck else { return }
+        nextOutboxCheck = Date.now.addingTimeInterval(5)
+        let offlinePeers = Set(pendingSends.lazy.filter { !$0.paused }.map(\.peer))
+        for peer in offlinePeers where peersByID[peer]?.online != true {
+            notifyWaiting(peer)
+        }
+        guard outboxTask == nil else { return }
+        outboxTask = Task { [weak self] in
+            guard let self else { return }
+            await drainOutbox()
+            outboxTask = nil
+        }
+    }
+
+    private func drainOutbox() async {
+        let waiting = pendingSends.filter { !$0.paused && !editingPending.contains($0.id) }
+        guard let item = waiting.first(where: {
+            peersByID[$0.peer]?.online == true && (outboxRetryAfter[$0.peer] ?? .distantPast) <= .now
+                && ($0.text != nil || outgoing == nil)
+        }), let peer = peersByID[item.peer] else { return }
+        sendingPending = item.id
+        defer { sendingPending = nil }
+        do {
+            let remote = try await LocalSendClient.register(with: peer, as: info)
+            guard remote.fingerprint == peer.id, remote.arcusChat == true else { throw HTTPFailure(403) }
+        } catch {
+            outboxRetryAfter[item.peer] = Date.now.addingTimeInterval(15)
+            notifyWaiting(item.peer)
+            return
+        }
+        do {
+            if let text = item.text {
+                let envelope = ChatEnvelope(id: item.id, sender: fingerprint, text: text)
+                let request = try LocalSendClient.json("arcus-chat", to: peer, envelope, timeout: 8)
+                let client = LocalSendClient.session()
+                defer { client.finishTasksAndInvalidate() }
+                let (_, response) = try await client.data(for: request)
+                try LocalSendClient.validate(response)
+                try await storeChat(envelope, peer: item.peer, outgoing: true, date: item.date)
+                try await outbox.discard(item.id)
+            } else {
+                guard outgoing == nil else { return }
+                let files = await outbox.sources(item)
+                guard await slot.acquire(item.id) else { return }
+                do { try await outbox.pause(item.id, true) }
+                catch { await slot.release(item.id); throw error }
+                let task = Task { [self] in
+                    let result = await LocalSendClient.send(id: item.id, files: files, to: peer, as: info,
+                                                             conversation: item.conversation, sent: { [self] url, file in
+                        if item.conversation {
+                            do { try await archiveChatFile(url, file: file, peer: item.peer, outgoing: true) }
+                            catch { await MainActor.run { self.notice = "chat_storage_error" } }
+                        }
+                        try await outbox.acknowledgeFile(item.id)
+                    }) { [weak self] update in
+                        await self?.updateOutgoing(update)
+                    }
+                    if case .busy = result { try? await outbox.pause(item.id, false) }
+                    await slot.release(item.id)
+                }
+                outgoing = (item.id, task)
+                await task.value
+                if outgoing?.id == item.id { outgoing = nil }
+            }
+        } catch let error as HTTPFailure where error.status == 503 {
+            outboxRetryAfter[item.peer] = Date.now.addingTimeInterval(15)
+            notifyWaiting(item.peer)
+        } catch let error as HTTPFailure where [400, 403, 404].contains(error.status) {
+            try? await outbox.pause(item.id, true)
+        } catch {
+            outboxRetryAfter[item.peer] = Date.now.addingTimeInterval(15)
+        }
+        await reloadOutbox()
+    }
+
+    private func notifyWaiting(_ peer: String) {
+        guard (reminderRetryAfter[peer] ?? .distantPast) <= .now, !reminderTasks.contains(peer) else { return }
+        let waiting = pendingSends.filter {
+            $0.peer == peer && !$0.paused && !editingPending.contains($0.id) && !remindedItems.contains($0.id)
+        }
+        guard !waiting.isEmpty else { return }
+        reminderTasks.insert(peer)
+        Task { [weak self] in
+            guard let self else { return }
+            defer { reminderTasks.remove(peer) }
+            if await PushReminder.send(for: peer) {
+                let pending = Set(pendingSends.map(\.id))
+                remindedItems.formUnion(waiting.lazy.map(\.id).filter { pending.contains($0) })
+            }
+            if pendingSends.contains(where: { $0.peer == peer }) {
+                reminderRetryAfter[peer] = Date.now.addingTimeInterval(60)
+            }
+        }
+    }
+
+    private func receiveChat(_ envelope: ChatEnvelope, host: String) async throws {
+        guard let peer = peersByID[envelope.sender], peer.host == host, peer.info.arcusChat == true else {
+            throw HTTPFailure(403)
+        }
+        try await storeChat(envelope, peer: envelope.sender, outgoing: false)
+    }
+
+    private func storeChat(_ envelope: ChatEnvelope, peer: String, outgoing: Bool, date: Date = .now) async throws {
+        let record = ChatRecord(id: envelope.id, date: date, outgoing: outgoing,
+                                kind: .text, body: envelope.text, bytes: Int64(envelope.text.utf8.count))
+        try await appendChat(record, peer: peer)
+    }
+
+    private func archiveChatFile(_ url: URL, file: LocalSend.File, peer: String, outgoing: Bool) async throws {
+        let record = ChatRecord(id: UUID(), date: .now, outgoing: outgoing,
+                                kind: ChatKind(filename: file.fileName, mime: file.fileType),
+                                body: file.fileName, bytes: file.size)
+        try await appendChat(record, peer: peer, attachment: url)
+    }
+
+    private func appendChat(_ record: ChatRecord, peer: String, attachment: URL? = nil) async throws {
+        let result = try await conversations.append(record, peer: peer, attachment: attachment,
+                                                    moveAttachment: !record.outgoing)
+        chatHistory[peer] = result.records
+        guard result.inserted else { return }
+        rememberChatContact(peer)
+        if !record.outgoing, visibleChat != peer, unreadChats.insert(peer).inserted { saveUnreadChats() }
+    }
+
+    private func rememberChatContact(_ peer: String) {
+        let name = web.peers.first(where: { $0.id == peer })?.name ?? peersByID[peer]?.info.alias ?? chatContacts[peer] ?? pendingSends.first { $0.peer == peer }?.alias ?? peer
+        guard chatContacts[peer] != name else { return }
+        chatContacts[peer] = name
+        defaults.set(chatContacts, forKey: "arcus.chatContacts")
     }
 
     func cancel(_ id: UUID) {
@@ -250,10 +602,16 @@ final class AppState {
             catch { return }
             if self?.transfer?.id == update.id { self?.transfer = nil }
         }
-        if case .complete(let saved?) = update.phase {
+        if !update.incomingChat, case .complete(let saved?) = update.phase {
             lastReceipt = update
+            if update.acceptedAutomatically { hasUnseenAutoSave = true }
             await notifications.completed(saved, count: update.fileCount, using: localization)
         }
+    }
+
+    func dismissReceipt() {
+        lastReceipt = nil
+        hasUnseenAutoSave = false
     }
 
     func setAutoSave(_ enabled: Bool) {

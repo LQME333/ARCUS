@@ -1,0 +1,184 @@
+package app.arcus.transfer;
+
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Build;
+import android.text.InputType;
+import android.widget.*;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Web device credentials stay in app preferences; chat rows are private to the application. */
+final class WebDevices {
+    private static final String SERVICE = "https://arcus-transfer.arcus-lqme.workers.dev";
+    private final Home home;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final SQLiteDatabase db;
+    private JSONArray peers = new JSONArray();
+    private boolean running;
+    private String selected;
+    private TextView transcript;
+    WebDevices(Home home) {
+        this.home = home;
+        db = home.openOrCreateDatabase("web-chat", 0, null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,peer TEXT,body TEXT,file TEXT,outgoing INTEGER)");
+    }
+    private JSONObject request(String operation, JSONObject payload, String token) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection)new URL(SERVICE + "/api/" + operation).openConnection();
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(15000);
+            conn.setRequestProperty("Content-Type","application/json");
+            conn.setRequestProperty("Authorization","Bearer " + token); conn.setDoOutput(true);
+            try(OutputStream out=conn.getOutputStream()) {out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+            int status=conn.getResponseCode();
+            try(InputStream in=status==200?conn.getInputStream():conn.getErrorStream()) {
+                if(in==null)throw new IOException("HTTP "+status);
+                java.io.BufferedReader reader=new java.io.BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));
+                StringBuilder value=new StringBuilder(); String line;
+                while((line=reader.readLine())!=null)value.append(line);
+                JSONObject json=new JSONObject(value.toString());
+                if(status!=200)throw new IOException(json.optString("error","HTTP "+status));
+                return json;
+            }
+        }finally{conn.disconnect();}
+    }
+    private String token(){return home.link.prefs.getString("webSecret","");}
+    private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
+    interface Work {void run()throws Exception;}
+    private void submit(Work work){
+        io.execute(()->{try{work.run();}catch(Exception e){home.main.post(()->{if(!home.isDestroyed())home.toast(e.getMessage());});}});
+    }
+    void pair(){
+        if(!token().isEmpty()){issue();return;}
+        EditText key=new EditText(home);
+        key.setHint("一次性设备注册凭据");
+        key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        new AlertDialog.Builder(home).setTitle("配对网页版").setView(key).setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton("注册",(dialog,index)->{
+                String ticket=key.getText().toString().trim();
+                submit(()->{
+                    String secret=home.link.prefs.getString("webRegistrationSecret","");
+                    if(secret.isEmpty()){
+                        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+                        StringBuilder hex=new StringBuilder();
+                        for(byte b:bytes)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+                        secret=hex.toString();
+                        home.link.prefs.edit().putString("webRegistrationSecret",secret).commit();
+                    }
+                    request("enroll",new JSONObject().put("id",home.link.fingerprint).put("name",home.link.prefs.getString("alias",Build.MODEL)).put("secret",secret),ticket);
+                    home.link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
+                    showCode();
+                });
+            }).show();
+    }
+    private void issue(){submit(this::showCode);}
+    private void showCode()throws Exception{
+        String code=api("code",new JSONObject()).getString("code");
+        home.main.post(()->{if(!home.isDestroyed())new AlertDialog.Builder(home).setTitle("配对网页版").setMessage(code+"\n\n5 分钟内有效，仅可使用一次。").setNeutralButton("换一个码",(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+    }
+    private final Runnable tick=new Runnable(){public void run(){
+        if(!running)return;
+        if(token().isEmpty()){home.main.postDelayed(this,3000);return;}
+        io.execute(()->{try{poll();}catch(Exception ignored){}finally{home.main.post(()->{if(running)home.main.postDelayed(this,3000);});}});
+    }};
+    void start(){running=true;home.main.removeCallbacks(tick);home.main.post(tick);}
+    void stop(){running=false;home.main.removeCallbacks(tick);}
+    void close(){stop();io.execute(db::close);io.shutdown();}
+    private void poll()throws Exception{
+        long after=android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null);
+        JSONObject state=api("state",new JSONObject().put("after",after));
+        JSONArray next=state.getJSONArray("peers"), rows=state.getJSONArray("messages");
+        db.beginTransaction();
+        try{
+            for(int i=0;i<rows.length();i++){
+                JSONObject m=rows.getJSONObject(i);
+                boolean sent=m.getString("sender").equals(home.link.fingerprint);
+                ContentValues values=new ContentValues();
+                values.put("seq",m.getLong("seq"));values.put("peer",m.getString(sent?"recipient":"sender"));
+                values.put("outgoing",sent?1:0);values.put("body",m.getString("body"));
+                if(!m.isNull("file"))values.put("file",m.getString("file"));
+                db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE);
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        home.main.post(()->{
+            if(!running)return;
+            if(!peers.toString().equals(next.toString())){peers=next;home.draw();}
+            if(selected!=null && rows.length()>0)renderHistory();
+        });
+    }
+    void cards(){
+        for(int i=0;i<peers.length();i++){
+            JSONObject peer=peers.optJSONObject(i);String id=peer.optString("id"),name=peer.optString("name");
+            LinearLayout card=home.card(),row=home.row(),actions=home.row();card.addView(row);card.addView(actions);
+            home.grow(row,home.label(name,17,home.ink));
+            home.grow(actions,new android.view.View(home));
+            actions.addView(home.action(home.t("Chat","Chat","聊天"),()->chat(id,name)));
+            actions.addView(home.action(home.t("Rename","Cambiar nombre","改名"),()->rename(id,name)));
+            TextView delete=home.action(home.t("Delete","Eliminar","删除"),()->confirmDelete(id,name));
+            delete.setTextColor(0xffc43652);actions.addView(delete);
+            home.add(card,8);
+        }
+    }
+    /** Asks twice, then removes the web device from the service and its chat rows from this phone. */
+    private void confirmDelete(String id,String name){
+        String delete=home.t("Delete device","Eliminar dispositivo","删除设备");
+        new AlertDialog.Builder(home).setTitle(home.t("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))
+            .setMessage(name+"\n\n"+home.t(
+                "This web device is removed from Arcus on every Mac and phone, together with its messages and files on the Arcus service. The conversation on this phone is deleted too. The browser must pair again to return.",
+                "Este dispositivo web se quitará de Arcus en todos los Mac y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este teléfono. El navegador tendrá que vincularse de nuevo para volver.",
+                "这个网页设备会从所有 Mac 和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。"))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(delete,(first,a)->new AlertDialog.Builder(home)
+                .setTitle(home.t("Delete permanently?","¿Eliminar definitivamente?","确定永久删除？"))
+                .setMessage(home.t("This can't be undone.","Esta acción no se puede deshacer.","此操作无法撤销。"))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(delete,(second,b)->submit(()->{
+                    api("remove",new JSONObject().put("peer",id));
+                    db.delete("messages","peer=?",new String[]{id});
+                    poll();
+                })).show())
+            .show();
+    }
+    private void rename(String id,String name){
+        EditText input=new EditText(home);input.setSingleLine();input.setText(name);input.setSelection(name.length());
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});
+        new AlertDialog.Builder(home).setTitle(home.t("Rename","Cambiar nombre","改名")).setView(input)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(home.t("Save","Guardar","保存"),(dialog,index)->{
+                String value=input.getText().toString().trim();
+                if(value.isEmpty()){home.toast(home.t("Enter a name","Escribe un nombre","请输入名称"));return;}
+                submit(()->{api("rename",new JSONObject().put("peer",id).put("name",value));poll();});
+            }).show();
+    }
+    boolean isEmpty(){return peers.length()==0;}
+    private void renderHistory(){
+        if(selected==null||transcript==null)return;
+        StringBuilder text=new StringBuilder();
+        try(Cursor c=db.rawQuery("SELECT outgoing,body,file FROM messages WHERE peer=? ORDER BY seq",new String[]{selected})){
+            while(c.moveToNext())text.append(c.getInt(0)==1?"我：":"对方：").append(c.isNull(2)?c.getString(1):c.getString(2)).append('\n');
+        }
+        transcript.setText(text);
+    }
+    private void chat(String id,String name){
+        selected=id;
+        LinearLayout layout=home.column();home.pad(layout,16,12);
+        ScrollView scroll=new ScrollView(home);transcript=home.label("",16,home.ink);scroll.addView(transcript);layout.addView(scroll,-1,home.dp(250));
+        EditText draft=new EditText(home);draft.setHint("输入消息");layout.addView(draft);renderHistory();
+        AlertDialog dialog=new AlertDialog.Builder(home).setTitle(name).setView(layout).setNegativeButton("返回",null).setPositiveButton("发送",null).create();
+        dialog.setOnDismissListener(d->{selected=null;transcript=null;});dialog.show();
+        android.widget.Button send=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        send.setOnClickListener(v->{String text=draft.getText().toString();if(text.trim().isEmpty())return;
+            send.setEnabled(false);submit(()->{try{api("send",new JSONObject().put("to",id).put("id",Link.id()).put("body",text));
+                home.main.post(()->{if(text.contentEquals(draft.getText()))draft.setText("");});poll();}
+                finally{home.main.post(()->send.setEnabled(true));}});});
+    }
+}

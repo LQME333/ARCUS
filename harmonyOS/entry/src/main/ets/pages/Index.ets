@@ -1,16 +1,34 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
+import { display } from '@kit.ArkUI';
+import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
 import { Runtime, runtime, Snapshot } from '../common/Runtime';
 import { Offer, Peer, Phase, ReceivedFile, Transfer } from '../model/Protocol';
 import { AmbientBackground } from './AmbientBackground';
+import { ChatThumbnail, ConversationPanel, fileColor } from './ConversationPanel';
+import { chatKind } from '../common/ConversationStore';
+import { ChatButton } from './ChatButton';
 
 @Entry
 @Component
 struct Index {
   @State private view: Snapshot = Runtime.initial();
+  @State private horizontalInset: number = 20;
+  @State private shortWindow: boolean = false;
+  @State private wideWorkspace: boolean = false;
+  @State private narrowSplit: boolean = false;
+  @State private extraWideFold: boolean = false;
   @State private options: boolean = false;
   @State private languageExpanded: boolean = false;
+  @State private downloadFolders: string[] | undefined = undefined;
+  @State private folderName: string = '';
+  @State private folderBusy: boolean = false;
+  @State private folderError: string = '';
   @State private explaining: boolean = false;
   @State private alias: string = '';
+  @State private lanAddress: string = '';
+  @State private connectingLan: boolean = false;
+  @State private lanResult: string = '';
   @State private activePeer: Peer | undefined = undefined;
   @State private visible: boolean = false;
   @State private themeOpacity: number = 1;
@@ -18,79 +36,56 @@ struct Index {
   private readonly peerMaterial: CardMaterial = new CardMaterial(true);
   private readonly titleOptions: NavigationTitleOptions = immersiveTitleOptions();
   private service?: Runtime;
+  private foldablePhone: boolean = false;
 
   aboutToAppear(): void {
+    try {
+      this.foldablePhone = deviceInfo.deviceType === 'phone' && display.isFoldable();
+    } catch (_) {}
     this.service = runtime();
-    this.service?.observe((snapshot: Snapshot): void => { this.view = snapshot; });
+    this.service?.observe((snapshot: Snapshot): void => {
+      this.view = snapshot;
+    });
   }
 
   aboutToDisappear(): void { this.service?.observe(); }
 
   onPageShow(): void { this.visible = true; }
   onPageHide(): void { this.visible = false; }
+  onBackPress(): boolean {
+    if (!this.view.chatPeer) { return false; }
+    this.service?.closeChat();
+    return true;
+  }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
       AmbientBackground({ animated: this.visible && !this.options && this.view.transfer?.phase !== Phase.Running })
       Navigation() {
-        List({ space: 12 }) {
-          if (this.options) {
-            ListItem() { this.settingsCard() }
-          } else {
-            ListItem() { this.actionsBar() }
-            if (this.view.shared) {
-              ListItem() { this.sharedCard() }
-            }
-            ListItem() {
-              this.discoveryStatus()
-            }
-            ForEach(this.view.peers, (peer: Peer) => {
-              ListItem() { this.deviceCard(peer) }
-                .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
-                  .animation({ duration: 200 }))
-            }, (peer: Peer): string => peer.info.fingerprint)
-            ListItem() { this.clipboardCard() }
-            if (this.view.transfer) {
-              ListItem() { this.progressCard(this.view.transfer) }
-            }
-            if (this.view.recent.length > 0) {
-              ListItemGroup({ header: this.receivedHeader() }) {
-                ForEach(this.view.recent, (file: ReceivedFile) => {
-                  ListItem() { ReceivedFileRow({ file: file }) }
-                }, (file: ReceivedFile): string => file.id)
-              }
-              .divider({ strokeWidth: 0.5, color: $r('app.color.surface_edge'), startMargin: 12, endMargin: 12 })
-              .borderRadius(14)
-              .backgroundColor($r('app.color.card_background'))
-            }
-            if (this.view.lastSaved !== '') {
-              ListItem() {
-                Text(this.service?.string('transfer_saved_name', this.view.lastSaved) ?? '')
-                  .fontSize(14).fontColor($r('app.color.muted')).padding({ left: 4, right: 4 })
-              }
-            }
+        if (!this.view.chatPeer && (this.options || this.downloadFolders !== undefined)) {
+          List({ space: this.shortWindow ? 8 : 12 }) {
+            if (this.downloadFolders !== undefined) { ListItem() { this.downloadFolderCard() } }
+            else { ListItem() { this.settingsCard() } }
+            this.noticeRow()
           }
-          if (this.view.notice !== '') {
-            ListItem() {
-              Text(this.service?.string(this.view.notice) ?? '')
-                .fontSize(14)
-                .fontColor($r('app.color.muted'))
-                .padding({ bottom: 12 })
-            }
-          }
+          .width('100%').height('100%').constraintSize({ maxWidth: 720 })
+          .padding({ left: this.horizontalInset, right: this.horizontalInset, top: 8, bottom: 16 })
+          .scrollBar(BarState.Auto).align(Alignment.Top)
+        } else {
+          this.workspace()
         }
-        .width('100%')
-        .height('100%')
-        .padding({ left: 20, right: 20, top: 12, bottom: 20 })
-        .scrollBar(BarState.Auto)
       }
-      .title(this.options ? $r('app.string.settings_title') : this.view.alias, this.titleOptions)
+      .title(this.downloadFolders !== undefined ? $r('app.string.settings_folder') :
+        this.options ? $r('app.string.settings_title') : this.view.alias, this.titleOptions)
       .mode(NavigationMode.Stack)
       .titleMode(NavigationTitleMode.Mini)
+      .hideTitleBar(this.view.chatPeer !== undefined ||
+        (!this.options && this.downloadFolders === undefined && this.workspaceHeaderVisible()))
       .hideBackButton(true)
       .width('100%')
       .height('100%')
       .backgroundColor(Color.Transparent)
+      .constraintSize({ maxWidth: this.wideWorkspace ? 1600 : 720 })
       .opacity(this.themeOpacity)
 
       if (this.view.offer) {
@@ -106,34 +101,234 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, area: Area): void => {
+      const width = Number(area.width);
+      const height = Number(area.height);
+      this.horizontalInset = width >= 600 ? 32 : width >= 420 ? 24 : width < 340 ? 12 : 20;
+      this.shortWindow = height < 500;
+      // A book fold fits two panes on its almost-square inner screen. Cover screens and tall wide-fold windows stay single-pane.
+      const foldSplit = this.foldablePhone && width >= 600 && height >= 520 && width >= height * 0.82;
+      this.wideWorkspace = foldSplit || (!this.foldablePhone && width >= 800 &&
+        (deviceInfo.deviceType === '2in1' || width > height));
+      this.narrowSplit = this.wideWorkspace && width < 800;
+      this.extraWideFold = foldSplit && width >= 980 && width >= height * 1.24;
+    })
+  }
+
+  private workspaceHeaderVisible(): boolean {
+    return this.wideWorkspace || this.view.windowPinAvailable;
+  }
+
+  @Builder
+  private workspace() {
+    Column({ space: this.shortWindow ? 8 : 14 }) {
+      if (this.workspaceHeaderVisible()) {
+        Row({ space: 10 }) {
+          Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.ink')).layoutWeight(1)
+          if (this.view.windowPinAvailable) {
+            this.pinButton()
+          }
+          this.themeButton()
+          this.settingsButton()
+        }
+        .width('100%').padding({
+          left: this.wideWorkspace ? 4 : this.horizontalInset + 4,
+          right: this.wideWorkspace ? 4 : this.horizontalInset + 4
+        })
+      }
+      Row({ space: this.narrowSplit ? 10 : this.wideWorkspace ? 14 : 0 }) {
+        if (this.wideWorkspace) { this.devicePane() }
+        Column() {
+          if (this.view.chatPeer) {
+            ConversationPanel({
+              peer: this.currentChatPeer(this.view.chatPeer), online: this.isChatPeerOnline(this.view.chatPeer),
+              peerID: this.view.chatPeer.info.fingerprint, records: this.view.chatRecords, transfer: this.view.transfer,
+              notice: this.view.notice, embedded: this.wideWorkspace, compactHeight: this.shortWindow
+            })
+          } else if (this.wideWorkspace) {
+            this.receivedPane()
+          } else {
+            this.compactHome()
+          }
+        }
+        .height('100%').layoutWeight(1)
+        .borderRadius(this.wideWorkspace ? 20 : 0)
+        .border({ width: this.wideWorkspace ? 0.6 : 0, color: $r('app.color.surface_edge') })
+        .backgroundColor(this.wideWorkspace ? $r('app.color.card_background') : Color.Transparent)
+        .clip(this.wideWorkspace)
+      }
+      .width('100%').layoutWeight(1)
+    }
+    .width('100%').height('100%')
+    .padding({ left: this.narrowSplit ? 14 : this.wideWorkspace ? 24 : 0,
+      right: this.narrowSplit ? 14 : this.wideWorkspace ? 24 : 0,
+      top: this.workspaceHeaderVisible() ? (this.shortWindow ? 8 : 15) : 0,
+      bottom: this.wideWorkspace ? (this.shortWindow ? 10 : 22) : 0 })
+  }
+
+  @Builder
+  private devicePane() {
+    Column({ space: 8 }) {
+      this.discoveryStatus()
+      List({ space: 8 }) {
+        if (this.view.shared) { ListItem() { this.sharedCard() } }
+        this.deviceRows()
+        if (this.view.chatPeer && this.view.transfer && this.view.transfer.incomingChat !== true &&
+          this.view.transfer.peer !== this.view.chatPeer.info.fingerprint) {
+          ListItem() { this.progressCard(this.view.transfer) }
+        }
+      }
+      .layoutWeight(1).width('100%').scrollBar(BarState.Auto)
+      this.clipboardCard()
+    }
+    .width(this.extraWideFold ? '33%' : this.narrowSplit ? '42%' : '38%').height('100%')
+    .padding(this.shortWindow || this.narrowSplit ? 8 : 13)
+    .borderRadius(20).border({ width: 0.6, color: $r('app.color.surface_edge') })
+    .backgroundColor($r('app.color.card_background')).clip(true)
+  }
+
+  @Builder
+  private receivedPane() {
+    Column({ space: 6 }) {
+      this.receivedHeader()
+      List({ space: 8 }) {
+        this.transferRows(true)
+      }
+      .layoutWeight(1).width('100%').scrollBar(BarState.Auto)
+    }
+    .width('100%').height('100%').padding(this.shortWindow ? 8 : 13)
+  }
+
+  @Builder
+  private compactHome() {
+    List({ space: this.shortWindow ? 8 : 12 }) {
+      if (!this.workspaceHeaderVisible()) { ListItem() { this.actionsBar() } }
+      if (this.view.shared) { ListItem() { this.sharedCard() } }
+      ListItem() { this.discoveryStatus() }
+      this.deviceRows()
+      ListItem() { this.clipboardCard() }
+      this.transferRows(false)
+    }
+    .width('100%').height('100%')
+    .padding({ left: this.horizontalInset, right: this.horizontalInset, top: this.shortWindow ? 4 : 12, bottom: 20 })
+    .scrollBar(BarState.Auto)
+  }
+
+  @Builder
+  private deviceRows() {
+    ForEach(this.view.peers, (peer: Peer) => {
+      ListItem() { this.deviceCard(peer) }
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
+          .animation({ duration: 200 }))
+    }, (peer: Peer): string => `${peer.info.fingerprint}:${peer.online}:${peer.info.alias}`)
+    ForEach(this.view.chatContacts, (peer: Peer) => {
+      ListItem() { this.deviceCard(peer) }
+    }, (peer: Peer): string => peer.info.fingerprint)
+  }
+
+  @Builder
+  private noticeRow() {
+    if (this.view.notice !== '') {
+      ListItem() {
+        Text(this.service?.string(this.view.notice) ?? '')
+          .fontSize(14).fontColor($r('app.color.muted')).padding({ bottom: 12 })
+      }
+    }
+  }
+
+  @Builder
+  private transferRows(wide: boolean) {
+    if (this.view.transfer && this.view.transfer.incomingChat !== true) {
+      ListItem() { this.progressCard(this.view.transfer) }
+    }
+    if (wide && this.view.recent.length === 0 && this.view.lastSaved === '') {
+      ListItem() {
+        Text($r('app.string.transfer_received_empty')).fontSize(14)
+          .fontColor($r('app.color.muted')).width('100%').textAlign(TextAlign.Center).padding(20)
+      }
+    }
+    if (this.view.recent.length > 0) {
+      if (wide) {
+        ForEach(this.view.recent, (file: ReceivedFile) => {
+          ListItem() { ReceivedFileRow({ file: file }) }
+            .backgroundColor($r('app.color.symbol_well')).borderRadius(13)
+        }, (file: ReceivedFile): string => file.id)
+      } else {
+        ListItemGroup({ header: this.receivedHeader() }) {
+          ForEach(this.view.recent, (file: ReceivedFile) => {
+            ListItem() { ReceivedFileRow({ file: file }) }
+          }, (file: ReceivedFile): string => file.id)
+        }
+        .divider({ strokeWidth: 0.5, color: $r('app.color.surface_edge'), startMargin: 12, endMargin: 12 })
+        .borderRadius(14).backgroundColor($r('app.color.card_background'))
+      }
+    }
+    if (this.view.lastSaved !== '') {
+      ListItem() {
+        Text(this.service?.string('transfer_saved_name', this.view.lastSaved) ?? '')
+          .fontSize(14).fontColor($r('app.color.muted')).padding({ left: 4, right: 4 })
+      }
+    }
+    this.noticeRow()
+  }
+
+  private isChatPeerOnline(peer: Peer): boolean {
+    return this.view.peers.some((item: Peer): boolean => item.info.fingerprint === peer.info.fingerprint && item.online);
+  }
+
+  private currentChatPeer(peer: Peer): Peer {
+    return this.view.peers.find((item: Peer): boolean => item.info.fingerprint === peer.info.fingerprint) ?? peer;
   }
 
   @Builder
   private actionsBar() {
     Row({ space: 10 }) {
-      Button({ type: ButtonType.Circle }) {
-        Image($r('app.media.arcus_action_settings')).width(23).height(23).accessibilityLevel('no')
-      }
-      .width(44)
-      .height(44)
-      .backgroundColor($r('app.color.card_background'))
-      .accessibilityText($r('app.string.settings_title'))
-      .onClick((): void => { this.alias = this.view.alias; this.options = true; })
-
+      this.settingsButton()
       Blank()
-
-      Button({ type: ButtonType.Circle }) {
-        Image(this.view.darkMode ? $r('app.media.arcus_action_light') : $r('app.media.arcus_action_dark'))
-          .width(23).height(23).accessibilityLevel('no')
-      }
-      .width(44)
-      .height(44)
-      .backgroundColor($r('app.color.card_background'))
-      .accessibilityText(this.view.darkMode ? $r('app.string.settings_theme_light') :
-        $r('app.string.settings_theme_dark'))
-      .onClick((): void => { this.toggleTheme(); })
+      this.themeButton()
     }
     .width('100%')
+  }
+
+  @Builder
+  private settingsButton() {
+    Button({ type: ButtonType.Circle }) {
+      Image($r('app.media.arcus_action_settings')).width(23).height(23).accessibilityLevel('no')
+    }
+    .width(44).height(44).backgroundColor($r('app.color.card_background'))
+    .accessibilityText($r('app.string.settings_title'))
+    .onClick((): void => {
+      this.alias = this.view.alias;
+      this.options = true;
+      if (this.view.chatPeer) { this.service?.closeChat(); }
+    })
+  }
+
+  @Builder
+  private themeButton() {
+    Button({ type: ButtonType.Circle }) {
+      Image(this.view.darkMode ? $r('app.media.arcus_action_light') : $r('app.media.arcus_action_dark'))
+        .width(23).height(23).accessibilityLevel('no')
+    }
+    .width(44).height(44).backgroundColor($r('app.color.card_background'))
+    .accessibilityText(this.view.darkMode ? $r('app.string.settings_theme_light') :
+      $r('app.string.settings_theme_dark'))
+    .onClick((): void => this.toggleTheme())
+  }
+
+  @Builder
+  private pinButton() {
+    Button({ type: ButtonType.Circle }) {
+      SymbolGlyph(this.view.windowPinned ? $r('sys.symbol.pin_fill') : $r('sys.symbol.pin'))
+        .fontSize(21).fontColor([this.view.windowPinned ? $r('app.color.warm_ink') : $r('app.color.accent')])
+        .accessibilityLevel('no')
+    }
+    .width(44).height(44)
+    .backgroundColor(this.view.windowPinned ? $r('app.color.symbol_well') : $r('app.color.card_background'))
+    .accessibilityText(this.view.windowPinned ? $r('app.string.window_unpin') : $r('app.string.window_pin'))
+    .accessibilitySelected(this.view.windowPinned)
+    .onClick((): void => { void this.service?.toggleWindowPin(); })
   }
 
   private toggleTheme(): void {
@@ -154,10 +349,10 @@ struct Index {
   private discoveryStatus() {
     Column({ space: 5 }) {
       Text($r('app.string.device_discovery_title'))
-        .fontSize(16)
+        .fontSize(this.wideWorkspace ? 21 : 16)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.ink'))
-      if (this.view.peers.length === 0) {
+    if (this.view.peers.length === 0 && this.view.chatContacts.length === 0) {
         Text($r('app.string.device_list_empty'))
           .fontSize(14)
           .fontColor($r('app.color.muted'))
@@ -168,7 +363,7 @@ struct Index {
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .padding({ left: 4, right: 4, top: 6, bottom: 2 })
+    .padding({ left: 4, right: 4, top: this.wideWorkspace ? 8 : 6, bottom: 2 })
   }
 
   @Builder
@@ -184,35 +379,21 @@ struct Index {
     .hitTestBehavior(HitTestMode.None)
   }
 
-  private deviceIcon(peer: Peer): Resource {
-    switch (peer.info.arcusFormFactor) {
-      case 'widephone': return $r('app.media.arcus_widephone');
-      case 'tablet': return $r('app.media.arcus_tablet');
-      case 'laptop': return $r('app.media.arcus_laptop');
-      case 'desktop': return $r('app.media.arcus_desktop');
-      case 'phone': return $r('app.media.arcus_phone');
-    }
-    const model = typeof peer.info.deviceModel === 'string' ? peer.info.deviceModel.toLowerCase() : '';
-    const name = model === '' || model === 'mac' ? peer.info.alias.toLowerCase() : model;
-    const type = peer.info.deviceType.toLowerCase();
-    if (/wide[ _-]?(phone|slab)|阔直板|闊直板/.test(name + ' ' + type)) { return $r('app.media.arcus_widephone'); }
-    if (/tablet|ipad|matepad|平板|galaxy tab|xiaomi pad|oneplus pad|honor pad/.test(name + ' ' + type)) { return $r('app.media.arcus_tablet'); }
-    if (/laptop|notebook|macbook|matebook|thinkpad|笔记本|筆電/.test(name + ' ' + type)) { return $r('app.media.arcus_laptop'); }
-    if (/desktop|imac|mac mini|mac studio|mac pro|台式|桌上型/.test(name + ' ' + type)) { return $r('app.media.arcus_desktop'); }
-    return type === 'pc' ? $r('app.media.arcus_desktop') : $r('app.media.arcus_phone');
-  }
 
   @Builder
   private deviceCard(peer: Peer) {
     Column() {
-      Row({ space: 10 }) {
+      Row({ space: this.narrowSplit ? 7 : 10 }) {
         Stack() {
-          Image(this.deviceIcon(peer)).width(25).height(25).fillColor($r('app.color.accent'))
+          Image(deviceIcon(peer.info)).width(this.narrowSplit ? 20 : 25).aspectRatio(1)
+            .fillColor($r('app.color.accent'))
         }
-        .width(38).height(38).borderRadius(13).backgroundColor($r('app.color.symbol_well'))
+        .width(this.narrowSplit ? 30 : 38).aspectRatio(1)
+        .borderRadius(this.narrowSplit ? 9 : 13).backgroundColor($r('app.color.symbol_well'))
         .accessibilityLevel('no-hide-descendants')
+        .onClick((): void => this.selectPeer(peer))
         Column({ space: 5 }) {
-          Text(peer.info.alias).fontSize(17).fontWeight(FontWeight.Medium)
+          Text(peer.info.alias).fontSize(this.narrowSplit ? 15 : 17).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.ink')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 5 }) {
             Circle({ width: 6, height: 6 }).fill(peer.online ? '#409C78' : '#82909A')
@@ -222,22 +403,35 @@ struct Index {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
+        .onClick((): void => this.selectPeer(peer))
 
         Button({ type: ButtonType.Circle }) {
-          Image($r('app.media.arcus_action_send')).width(22).height(22).accessibilityLevel('no')
+          Image($r('app.media.arcus_action_send')).width(this.narrowSplit ? 18 : 22).aspectRatio(1)
+            .accessibilityLevel('no')
         }
-          .width(44).height(44)
+          .width(this.narrowSplit ? 36 : 44).aspectRatio(1)
           .backgroundColor($r('app.color.card_background'))
           .accessibilityText($r('app.string.transfer_send'))
           .enabled(peer.online)
           .onClick((): void => this.selectPeer(peer))
+
+        ChatButton({
+          diameter: this.narrowSplit ? 36 : 44, iconSize: this.narrowSplit ? 17 : 20,
+          buttonFill: $r('app.color.card_background'),
+          unread: this.view.unreadChats.includes(peer.info.fingerprint),
+          open: (): void => {
+            this.activePeer = undefined;
+            if (this.view.chatPeer?.info.fingerprint !== peer.info.fingerprint) { this.service?.openChat(peer); }
+          }
+        })
       }
       .width('100%')
     }
     .width('100%')
-    .padding(14)
+    .padding(this.narrowSplit ? 8 : this.wideWorkspace ? 10 : 14)
     .attributeModifier(this.peerMaterial)
-    .onClick((): void => this.selectPeer(peer))
+    .border({ width: 0.8, color: this.view.chatPeer?.info.fingerprint === peer.info.fingerprint ?
+      $r('app.color.warm_ink') : $r('app.color.surface_edge') })
   }
 
   private selectPeer(peer: Peer): void {
@@ -333,8 +527,9 @@ struct Index {
   @Builder
   private receivedHeader() {
     Text($r('app.string.transfer_recent'))
-      .fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
-      .width('100%').padding({ left: 12, right: 12, top: 12, bottom: 5 })
+      .fontSize(this.wideWorkspace ? 21 : 16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
+      .width('100%').padding({ left: this.wideWorkspace ? 4 : 12, right: this.wideWorkspace ? 4 : 12,
+        top: this.wideWorkspace ? 8 : 12, bottom: 5 })
   }
 
   @Builder
@@ -356,26 +551,42 @@ struct Index {
         .buttonStyle(ButtonStyleMode.TEXTUAL)
         .fontColor($r('app.color.accent'))
         .onClick((): void => { this.languageExpanded = false; this.options = false; })
+      Button('添加设备 · 配对网页版').onClick((): void => {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' });
+      })
+      if (this.service?.emulator) {
+        Text($r('app.string.lan_ip')).fontSize(14).fontColor($r('app.color.muted'))
+        Row({ space: 8 }) {
+          TextInput({ text: this.lanAddress, placeholder: '192.168.1.10' }).layoutWeight(1)
+            .maxLength(15).onChange((v: string): void => { this.lanAddress = v; this.lanResult = ''; })
+          Button($r('app.string.lan_connect')).enabled(!this.connectingLan && this.lanAddress.trim() !== '')
+            .onClick(async (): Promise<void> => {
+              this.connectingLan = true;
+              const connected = await this.service?.connectLanDevice(this.lanAddress);
+              this.lanResult = connected ? 'lan_connected' : 'lan_failed';
+              this.connectingLan = false;
+            })
+        }.width('100%')
+        if (this.lanResult !== '') { Text(this.service?.string(this.lanResult)).fontSize(13) }
+      }
       Text($r('app.string.settings_device_name')).fontSize(14).fontColor($r('app.color.muted'))
-      TextInput({ text: this.alias, placeholder: $r('app.string.settings_device_name') })
-        .maxLength(64)
-        .onChange((value: string): void => { this.alias = value; })
-      Button($r('app.string.settings_save'))
-        .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontColor($r('app.color.accent'))
-        .onClick((): void => this.service?.setAlias(this.alias))
+      Row({ space: 8 }) {
+        TextInput({ text: this.alias, placeholder: $r('app.string.settings_device_name') })
+          .maxLength(64).layoutWeight(1)
+          .onChange((value: string): void => { this.alias = value; })
+        Button($r('app.string.settings_save'))
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontColor($r('app.color.accent'))
+          .onClick((): void => this.service?.setAlias(this.alias))
+      }.width('100%')
       Divider().color($r('app.color.surface_edge'))
       Row({ space: 12 }) {
-        Column({ space: 3 }) {
-          Text($r('app.string.settings_auto_save')).fontSize(16).fontColor($r('app.color.ink'))
-          Text(this.view.choosingAutoSave ? $r('app.string.settings_auto_save_preparing') :
-            $r('app.string.settings_auto_save_help')).fontSize(13).fontColor($r('app.color.muted'))
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .onClick((): void => { void this.service?.setAutoSave(!this.view.autoSave); })
+        Text($r('app.string.settings_auto_save')).fontSize(14).fontColor($r('app.color.muted'))
+          .layoutWeight(1)
+          .onClick((): void => { void this.service?.setAutoSave(!this.view.autoSave); })
         if (this.view.choosingAutoSave) {
           LoadingProgress().width(27).height(27).color($r('app.color.accent'))
+            .accessibilityText($r('app.string.settings_auto_save_preparing'))
         } else {
           Toggle({ type: ToggleType.Switch, isOn: this.view.autoSave })
             .selectedColor($r('app.color.accent'))
@@ -384,6 +595,68 @@ struct Index {
         }
       }
       .width('100%')
+      if (this.view.desktopTray) {
+        Row({ space: 12 }) {
+          Text($r('app.string.desktop_keep_receiving'))
+            .fontSize(14).fontColor($r('app.color.muted')).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.view.keepReceivingOnClose })
+            .selectedColor($r('app.color.accent'))
+            .accessibilityText($r('app.string.desktop_keep_receiving'))
+            .onChange((enabled: boolean): void => this.service?.setKeepReceivingOnClose(enabled))
+        }
+        .width('100%')
+      }
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 8 }) {
+          Text($r('app.string.settings_folder')).fontSize(15).fontColor($r('app.color.ink'))
+            .layoutWeight(1).maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.view.folderLabel || $r('app.string.settings_folder_default'))
+            .fontSize(14).fontColor($r('app.color.accent')).maxLines(1)
+            .textAlign(TextAlign.End).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '45%' })
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.accent')])
+        }.width('100%').padding({ left: 12, right: 12 })
+      }
+      .width('100%').constraintSize({ minHeight: 44 }).borderRadius(14)
+      .backgroundColor($r('app.color.symbol_well'))
+      .enabled(!this.view.choosingAutoSave && !this.folderBusy)
+      .onClick((): void => { void this.openSaveFolder(); })
+      if (this.folderError !== '') {
+        Text(this.service?.string(this.folderError) ?? '').fontSize(13).fontColor($r('app.color.muted'))
+      }
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 8 }) {
+          Text($r('app.string.timed_receive_label')).fontSize(15).fontColor($r('app.color.ink')).layoutWeight(1)
+          if (this.view.receiveUntil > 0) {
+            ReceptionCountdown({ deadline: this.view.receiveUntil, visible: this.visible })
+          } else {
+            Text(this.view.receiveUntil === -1 ? $r('app.string.receive_always') : $r('app.string.receive_choose'))
+              .fontSize(14).fontColor($r('app.color.accent'))
+          }
+        }.width('100%').padding({ left: 12, right: 12 })
+      }
+      .width('100%').constraintSize({ minHeight: 44 }).borderRadius(14)
+      .backgroundColor($r('app.color.symbol_well')).enabled(this.view.autoSave)
+      .bindMenu([
+        { value: this.service?.string('receive_15') ?? '', action: (): void => this.service?.startTimedReceive(15) },
+        { value: this.service?.string('receive_30') ?? '', action: (): void => this.service?.startTimedReceive(30) },
+        { value: this.service?.string('receive_60') ?? '', action: (): void => this.service?.startTimedReceive(60) },
+        { value: this.service?.string('receive_180') ?? '', action: (): void => this.service?.startTimedReceive(180) },
+        { value: this.service?.string('receive_480') ?? '', action: (): void => this.service?.startTimedReceive(480) },
+        { value: this.service?.string('receive_always') ?? '', action: (): void => this.service?.startTimedReceive(0) }
+      ], { placement: Placement.BottomRight })
+      if (this.view.receiveUntil !== 0) {
+        Button($r('app.string.stop_timed_receive')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .onClick((): void => this.service?.endTimedReceive())
+      }
+      Text($r('app.string.timed_receive_help')).fontSize(13).fontColor($r('app.color.muted'))
+        .padding({ left: 12, right: 12 })
+      if (!this.view.desktopTray && canIUse('SystemCapability.Push.PushService')) {
+        Button($r('app.string.push_pairing'))
+          .buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent'))
+          .onClick((): void => { void this.service?.copyPushPairing(); })
+      }
       Divider().color($r('app.color.surface_edge'))
       Text($r('app.string.settings_language')).fontSize(14).fontColor($r('app.color.muted'))
       Button({ type: ButtonType.Normal }) {
@@ -411,6 +684,102 @@ struct Index {
     .width('100%')
     .padding(16)
     .attributeModifier(this.card)
+  }
+
+  private async openSaveFolder(): Promise<void> {
+    if (!this.service || this.folderBusy) { return; }
+    this.folderError = '';
+    if (this.view.nativeFolderPicker) {
+      await this.service.chooseSaveFolder();
+      return;
+    }
+    this.folderBusy = true;
+    try {
+      const folders = await this.service.listDownloadFolders();
+      if (this.options) {
+        this.folderName = '';
+        this.downloadFolders = folders;
+      }
+    } catch (_) {
+      this.folderError = 'settings_folder_error';
+    } finally {
+      this.folderBusy = false;
+    }
+  }
+
+  private async useDownloadFolder(name: string, create: boolean): Promise<void> {
+    if (!this.service || this.folderBusy) { return; }
+    if (create && !this.service.isSaveFolderName(name)) {
+      this.folderError = 'settings_folder_invalid';
+      return;
+    }
+    this.folderBusy = true;
+    this.folderError = '';
+    try {
+      await this.service.selectDownloadFolder(name, create);
+      this.downloadFolders = undefined;
+    } catch (_) {
+      this.folderError = create ? 'settings_folder_create_error' : 'settings_folder_error';
+    } finally {
+      this.folderBusy = false;
+    }
+  }
+
+  @Builder
+  private downloadFolderCard() {
+    Column({ space: 12 }) {
+      Button($r('app.string.settings_back'))
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontColor($r('app.color.accent'))
+        .enabled(!this.folderBusy)
+        .onClick((): void => {
+          this.folderError = '';
+          this.downloadFolders = undefined;
+        })
+      Text($r('app.string.settings_folder_managed'))
+        .fontSize(14).fontColor($r('app.color.muted'))
+      this.downloadFolderChoice('')
+      ForEach(this.downloadFolders ?? [], (folder: string) => {
+        this.downloadFolderChoice(folder)
+      }, (folder: string): string => folder)
+      Divider().color($r('app.color.surface_edge'))
+      Row({ space: 8 }) {
+        TextInput({ text: this.folderName, placeholder: $r('app.string.settings_folder_name') })
+          .maxLength(64).layoutWeight(1)
+          .onChange((value: string): void => { this.folderName = value; })
+        Button($r('app.string.settings_folder_create'))
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontColor($r('app.color.accent'))
+          .enabled(!this.folderBusy && this.folderName.trim() !== '')
+          .onClick((): void => { void this.useDownloadFolder(this.folderName.trim(), true); })
+      }.width('100%')
+      if (this.folderError !== '') {
+        Text(this.service?.string(this.folderError) ?? '').fontSize(13).fontColor($r('app.color.muted'))
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%').padding(16)
+    .attributeModifier(this.card)
+  }
+
+  @Builder
+  private downloadFolderChoice(folder: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 8 }) {
+        Text(folder || $r('app.string.settings_folder_default'))
+          .fontSize(15).fontColor($r('app.color.ink')).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.view.folderLabel === folder) {
+          SymbolGlyph($r('sys.symbol.checkmark'))
+            .fontSize(16).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+        }
+      }.width('100%').padding({ left: 12, right: 12 })
+    }
+    .width('100%').constraintSize({ minHeight: 44 }).borderRadius(14)
+    .backgroundColor($r('app.color.symbol_well'))
+    .accessibilitySelected(this.view.folderLabel === folder)
+    .enabled(!this.folderBusy)
+    .onClick((): void => { void this.useDownloadFolder(folder, false); })
   }
 
   private languageLabel(language: string): Resource {
@@ -530,6 +899,39 @@ struct Index {
 }
 
 @Component
+struct ReceptionCountdown {
+  @Prop @Watch('refresh') deadline: number = 0;
+  @Prop @Watch('refresh') visible: boolean = false;
+  @State private countdown: string = '';
+  private timer: number = -1;
+
+  aboutToAppear(): void { this.refresh(); }
+
+  aboutToDisappear(): void { clearTimeout(this.timer); }
+
+  private refresh(): void {
+    clearTimeout(this.timer);
+    const remaining = this.deadline - Date.now();
+    if (remaining <= 0) {
+      this.countdown = '';
+      return;
+    }
+    const seconds = Math.ceil(remaining / 1000);
+    const hours = Math.floor(seconds / 3600).toString().padStart(2, '0');
+    const minutes = (Math.floor(seconds / 60) % 60).toString().padStart(2, '0');
+    this.countdown = hours + ':' + minutes + ':' + (seconds % 60).toString().padStart(2, '0');
+    if (this.visible) {
+      this.timer = setTimeout((): void => this.refresh(), remaining - (seconds - 1) * 1000);
+    }
+  }
+
+  build() {
+    Text(this.countdown || $r('app.string.receive_choose'))
+      .fontSize(14).fontColor($r('app.color.accent'))
+  }
+}
+
+@Component
 struct ReceivedFileRow {
   @Prop file: ReceivedFile;
   @State private swipeOffset: number = 0;
@@ -569,8 +971,13 @@ struct ReceivedFileRow {
       }
 
       Row({ space: 7 }) {
-        SymbolGlyph($r('sys.symbol.doc_text'))
-          .fontSize(20).fontColor([$r('app.color.warm_ink')]).accessibilityLevel('no')
+        if (this.file.type.startsWith('image/')) {
+          ChatThumbnail({ path: this.file.path, thumbnailWidth: 40, thumbnailHeight: 32 })
+            .accessibilityLevel('no')
+        } else {
+          Image($r('app.media.arcus_chat_file')).width(22).height(22)
+            .fillColor(fileColor(chatKind(this.file.name, this.file.type))).accessibilityLevel('no')
+        }
         Text(this.file.name).fontSize(15).fontColor($r('app.color.ink')).maxLines(2)
           .layoutWeight(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.file.type.startsWith('image/') || this.file.type.startsWith('video/')) {

@@ -99,6 +99,19 @@ export class Discovery {
     }
   }
 
+  async connectHost(host: string): Promise<void> {
+    if (!ipv4(host)) { throw new HttpError(400); }
+    const identity = this.identity();
+    const payload = JSON.stringify(identity);
+    const endpointInfo = this.identity();
+    endpointInfo.port = PORT;
+    const endpoint: Peer = { info: endpointInfo, host: host, lastSeen: Date.now(), online: true };
+    const data = await HttpClient.post(endpoint, 'register', payload, 3000);
+    const remote = JSON.parse(text(data)) as DeviceInfo;
+    if (!validDevice(remote) || remote.fingerprint === identity.fingerprint) { throw new HttpError(400); }
+    this.remember(remote, host);
+  }
+
   private async register(peer: Peer): Promise<void> {
     if (this.investigating.has(peer.host)) { return; }
     this.investigating.add(peer.host);

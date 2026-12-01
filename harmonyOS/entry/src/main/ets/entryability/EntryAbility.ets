@@ -1,11 +1,14 @@
 import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { systemShare } from '@kit.ShareKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
+import lazy { DesktopTray } from '../common/DesktopTray';
 import { registerRuntime, Runtime } from '../common/Runtime';
 import { MAX_FILES } from '../model/Protocol';
 
 export default class EntryAbility extends UIAbility {
   private services?: Runtime;
+  private tray?: DesktopTray;
 
   onCreate(want: Want, _params: AbilityConstant.LaunchParam): void {
     this.services = registerRuntime(this.context);
@@ -18,8 +21,14 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageCreate(stage: window.WindowStage): void {
     const mainWindow = stage.getMainWindowSync();
+    this.services?.bindMainWindow(mainWindow);
     stage.loadContent('pages/Index', (error): void => {
       if (error?.code) { return; }
+      if (this.services && deviceInfo.deviceType === '2in1' &&
+        canIUse('SystemCapability.PCService.StatusBarManager')) {
+        this.tray = new DesktopTray(this.context, stage, this.services);
+        void this.tray.install();
+      }
       this.services?.restoreColorMode();
       this.services?.observeSystemBars((dark: boolean): void => {
         const contentColor = dark ? '#FFFFFFFF' : '#FF242128';
@@ -37,8 +46,18 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void { this.services?.setForeground(true); }
   onBackground(): void { this.services?.setForeground(false); }
-  onWindowStageDestroy(): void { this.services?.observeSystemBars(); }
-  onDestroy(): void { this.services?.setForeground(false); }
+  onWindowStageDestroy(): void {
+    this.tray?.dispose();
+    this.tray = undefined;
+    this.services?.observeSystemBars();
+    this.services?.bindMainWindow();
+  }
+
+  onDestroy(): void {
+    this.tray?.dispose();
+    this.services?.endTimedReceive();
+    this.services?.setForeground(false);
+  }
 
   private handleShare(want: Want): void {
     if (want.action !== 'ohos.want.action.sendData') { return; }

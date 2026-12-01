@@ -14,6 +14,8 @@ struct TransferUpdate: Sendable {
     let phase: Phase
     var fileCount = 1
     var savedFiles: [URL] = []
+    var incomingChat = false
+    var acceptedAutomatically = false
 }
 
 struct IncomingOffer: Sendable, Identifiable {
@@ -42,11 +44,14 @@ actor TransferSlot {
 actor LocalSendReceiver {
     typealias Confirmation = @Sendable (IncomingOffer) async -> Void
     typealias Update = @Sendable (TransferUpdate) async -> Void
+    typealias Message = @Sendable (ChatEnvelope, String) async throws -> Void
+    typealias Attachment = @Sendable (URL, LocalSend.File, String) async throws -> Void
 
     private struct Session {
         let offer: IncomingOffer
         let host: String
         let tokens: [String: String]
+        let conversation: Bool
         var decision: AsyncStream<Bool>.Continuation?
         var deadline: Task<Void, Never>?
         var stream: HTTPStream?
@@ -54,14 +59,17 @@ actor LocalSendReceiver {
         var currentFile: LocalSend.File?
         var saved: [String: Int64] = [:]
         var savedFiles: [URL] = []
+        var acceptedAutomatically = false
         var totalReceived: Int64 = 0
         var started = Date.now
         var lastUpdate = Date.distantPast
+        var committing = false
 
         func update(_ phase: TransferUpdate.Phase) -> TransferUpdate {
             TransferUpdate(id: offer.id, peerID: offer.device.fingerprint, fileName: currentFile?.fileName ?? offer.singleFileName,
                            total: offer.total, received: totalReceived, started: started, phase: phase,
-                           fileCount: offer.files.count)
+                           fileCount: offer.files.count, incomingChat: conversation,
+                           acceptedAutomatically: acceptedAutomatically)
         }
     }
 
@@ -79,6 +87,9 @@ actor LocalSendReceiver {
     private let discovered: @Sendable (LocalSend.Device, String) async -> Void
     private let confirmation: Confirmation?
     private let updates: Update
+    private let message: Message?
+    private let attachment: Attachment?
+    static let chatStaging = URL.temporaryDirectory
     private var session: Session?
     private var completed: [UUID: CompletedBatch] = [:]
 
@@ -87,7 +98,7 @@ actor LocalSendReceiver {
          device: @escaping @Sendable () async -> LocalSend.Device,
          discovered: @escaping @Sendable (LocalSend.Device, String) async -> Void,
          confirmation: Confirmation?,
-         updates: @escaping Update) {
+         updates: @escaping Update, message: Message? = nil, attachment: Attachment? = nil) {
         self.slot = slot
         self.owner = owner
         self.directory = directory
@@ -95,6 +106,8 @@ actor LocalSendReceiver {
         self.discovered = discovered
         self.confirmation = confirmation
         self.updates = updates
+        self.message = message
+        self.attachment = attachment
     }
 
     func handle(_ request: HTTPRequest, stream: HTTPStream) async throws -> HTTPResponse {
@@ -107,6 +120,12 @@ actor LocalSendReceiver {
             return try .json(selfInfo)
         case LocalSend.root + "prepare-upload":
             return try await prepare(request, stream: stream)
+        case LocalSend.root + "arcus-chat":
+            guard let message else { throw HTTPFailure(404) }
+            let envelope = try await decode(ChatEnvelope.self, from: request, stream: stream)
+            guard envelope.validText else { throw HTTPFailure(400) }
+            try await message(envelope, request.host)
+            return HTTPResponse(status: 200)
         case LocalSend.root + "upload":
             return try await upload(request, stream: stream)
         case LocalSend.root + "upload-status":
@@ -148,9 +167,12 @@ actor LocalSendReceiver {
         let offer = IncomingOffer(id: UUID(), device: prepare.info, files: files, total: total)
         guard await slot.acquire(offer.id) else { throw HTTPFailure(409) }
         let tokens = prepare.files.mapValues { _ in UUID().uuidString }
-        session = Session(offer: offer, host: request.host, tokens: tokens)
+        let conversation = prepare.arcusChat == true && prepare.info.arcusChat == true && attachment != nil
+        session = Session(offer: offer, host: request.host, tokens: tokens, conversation: conversation)
 
-        if let confirmation {
+        if conversation {
+            await discovered(prepare.info, request.host)
+        } else if let confirmation {
             let decisions = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
             session?.decision = decisions.continuation
             session?.deadline = Task { [weak self] in
@@ -199,17 +221,18 @@ actor LocalSendReceiver {
         }
     }
 
-    func decide(_ id: UUID, accept: Bool) {
+    func decide(_ id: UUID, accept: Bool, automatically: Bool = false) {
         guard session?.offer.id == id, let decision = session?.decision else { return }
         session?.deadline?.cancel()
         session?.deadline = nil
         session?.decision = nil
+        session?.acceptedAutomatically = accept && automatically
         decision.yield(accept)
         decision.finish()
     }
 
     func cancel(_ id: UUID) async {
-        guard session?.offer.id == id else { return }
+        guard session?.offer.id == id, session?.committing == false else { return }
         decide(id, accept: false)
         session?.stream?.connection.cancel()
         await finish(id, phase: .cancelled)
@@ -249,7 +272,7 @@ actor LocalSendReceiver {
         session?.deadline?.cancel()
         session?.deadline = nil
         do {
-            let target = await directory()
+            let target = current.conversation ? Self.chatStaging : await directory()
             guard session?.offer.id == transferID else { throw HTTPFailure(403) }
             session?.partial = try FileStore.Partial(directory: target, name: file.fileName, owner: owner)
             if let session { await updates(session.update(.running)) }
@@ -267,9 +290,17 @@ actor LocalSendReceiver {
                 }
             }
             guard session?.offer.id == transferID, let partial = session?.partial else { throw HTTPFailure(403) }
-            let saved = try partial.finish()
+            let saved: URL?
+            if current.conversation, let attachment {
+                session?.committing = true
+                try await attachment(partial.seal(), file, current.offer.device.fingerprint)
+                session?.committing = false
+                saved = nil
+            } else {
+                saved = try partial.finish()
+            }
             session?.saved[fileID] = file.size
-            session?.savedFiles.append(saved)
+            if let saved { session?.savedFiles.append(saved) }
             session?.partial = nil
             session?.stream = nil
             session?.currentFile = nil

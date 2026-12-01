@@ -65,20 +65,16 @@
       "value": "Auto-save incoming files"
     },
     {
-      "name": "settings_auto_save_help",
-      "value": "Save new files to Downloads without asking."
-    },
-    {
       "name": "settings_auto_save_preparing",
-      "value": "Preparing Downloads…"
+      "value": "Preparing folder…"
     },
     {
       "name": "settings_auto_save_error",
-      "value": "Could not enable auto-save in Downloads."
+      "value": "Could not enable auto-save."
     },
     {
       "name": "transfer_auto_save_failed",
-      "value": "Could not save to Downloads. Use the download icon to save the file."
+      "value": "Could not save here. Use the download icon to save the file."
     },
     {
       "name": "transfer_saved_name",
@@ -235,6 +231,266 @@
     {
       "name": "transfer_waiting",
       "value": "Waiting for the recipient"
-    }
+    },
+    {
+      "name": "settings_folder",
+      "value": "Save folder"
+    },
+    {
+      "name": "settings_folder_default",
+      "value": "Downloads / Arcus"
+    },
+    {
+      "name": "settings_folder_managed",
+      "value": "Choose or create a folder in Downloads / Arcus."
+    },
+    {
+      "name": "settings_folder_name",
+      "value": "Folder name"
+    },
+    {
+      "name": "settings_folder_create",
+      "value": "Create"
+    },
+    {
+      "name": "settings_folder_invalid",
+      "value": "Enter a valid folder name."
+    },
+    {
+      "name": "settings_folder_create_error",
+      "value": "Couldn’t create the folder. Try another name."
+    },
+    {
+      "name": "settings_folder_error",
+      "value": "Could not get write access. Choose another folder."
+    },
+    {
+      "name": "start_timed_receive",
+      "value": "Start 10 min"
+    },
+    {
+      "name": "stop_timed_receive",
+      "value": "End now"
+    },
+    {
+      "name": "timed_receive_help",
+      "value": "Requires auto-save. HarmonyOS may pause receipt of new files and messages shortly after you leave Arcus or lock the screen. Reopen Arcus to resume."
+    },
+    {
+      "name": "chat_received_notification",
+      "value": "New content in your Arcus conversation."
+    },
+    {"name": "lan_ip", "value": "LAN device IP address"},
+    {"name": "lan_connect", "value": "Connect"},
+    {"name": "lan_connected", "value": "Connected"},
+    {"name": "lan_failed", "value": "Check the IP address and open Arcus on the other device."},
+    {
+      "name": "push_pairing",
+      "value": "Copy pairing code for pending transfer alerts"
+    },
+    {
+      "name": "push_pairing_copied",
+      "value": "Pairing code copied"
+    },
+    {
+      "name": "push_pairing_error",
+      "value": "Could not get a pairing code. Check notification permission and Push Kit setup."
+    },
+    {
+      "name": "timed_receive_label",
+      "value": "Receive window"
+    },
+    {
+      "name": "receive_15",
+      "value": "15 min"
+    },
+    {
+      "name": "receive_30",
+      "value": "30 min"
+    },
+    {
+      "name": "receive_60",
+      "value": "1 h"
+    },
+    {
+      "name": "receive_180",
+      "value": "3 h"
+    },
+    {
+      "name": "receive_480",
+      "value": "8 h"
+    },
+    {
+      "name": "receive_always",
+      "value": "No time limit"
+    },
+    {
+      "name": "receive_choose",
+      "value": "Choose duration"
+    },
+    {
+      "name": "receive_active",
+      "value": "Receiving"
+    },
+    {
+      "name": "desktop_open",
+      "value": "Open Arcus"
+    },
+    {
+      "name": "desktop_keep_receiving",
+      "value": "Keep receiving after closing the window"
+    },
+    {
+      "name": "desktop_connecting",
+      "value": "Connecting…"
+    },
+    {
+      "name": "desktop_receiving",
+      "value": "Receiving in background"
+    },
+    {
+      "name": "desktop_ready",
+      "value": "Ready to receive"
+    },
+    {
+      "name": "desktop_paused",
+      "value": "Receiving paused"
+    },
+    {"name": "desktop_unread_count", "value": "Unread chats %1$s"},
+    {"name": "desktop_received_count", "value": "Received files %1$s"},
+    {
+      "name": "chat_open_unread",
+      "value": "Open unread conversation"
+    },
+    {
+      "name": "chat_open",
+      "value": "Open conversation"
+    },
+    {
+      "name": "chat_filters",
+      "value": "Search and filter"
+    },
+    {
+      "name": "chat_empty",
+      "value": "No matching messages"
+    },
+    {
+      "name": "chat_attach",
+      "value": "Send a file"
+    },
+    {
+      "name": "chat_media",
+      "value": "Send photos or videos"
+    },
+    {
+      "name": "chat_placeholder",
+      "value": "Write a message"
+    },
+    {
+      "name": "chat_text_unavailable",
+      "value": "Text messaging unavailable"
+    },
+    {
+      "name": "chat_send",
+      "value": "Send message"
+    },
+    {
+      "name": "chat_clear",
+      "value": "Clear conversation"
+    },
+    {
+      "name": "chat_clear_help",
+      "value": "This removes messages and attachment copies on this device. Files saved separately are kept."
+    },
+    {
+      "name": "chat_search",
+      "value": "Search messages and filenames"
+    },
+    {
+      "name": "chat_time",
+      "value": "Time"
+    },
+    {
+      "name": "chat_week",
+      "value": "Last 7 days"
+    },
+    {
+      "name": "chat_month",
+      "value": "Last 30 days"
+    },
+    {
+      "name": "chat_type",
+      "value": "File type"
+    },
+    {
+      "name": "chat_all",
+      "value": "All"
+    },
+    {
+      "name": "chat_storage",
+      "value": "Local storage: %1$s"
+    },
+    {
+      "name": "chat_too_long",
+      "value": "That message is too long."
+    },
+    {
+      "name": "chat_send_error",
+      "value": "Couldn’t send the message. Try again."
+    },
+    {
+      "name": "chat_storage_error",
+      "value": "Couldn’t update the local conversation."
+    },
+    {
+      "name": "chat_kind_text",
+      "value": "Messages"
+    },
+    {
+      "name": "chat_kind_image",
+      "value": "Photos"
+    },
+    {
+      "name": "chat_kind_video",
+      "value": "Videos"
+    },
+    {
+      "name": "chat_kind_pdf",
+      "value": "PDF"
+    },
+    {
+      "name": "chat_kind_spreadsheet",
+      "value": "Spreadsheets"
+    },
+    {
+      "name": "chat_kind_document",
+      "value": "Documents"
+    },
+    {
+      "name": "chat_kind_audio",
+      "value": "Audio"
+    },
+    {
+      "name": "chat_kind_archive",
+      "value": "Archives"
+    },
+    {
+      "name": "chat_kind_other",
+      "value": "Other"
+    },
+    {"name": "transfer_received_empty", "value": "No received files"},
+    {"name": "window_pin", "value": "Pin window"},
+    {"name": "window_unpin", "value": "Unpin window"},
+    {"name": "window_pin_error", "value": "Window pinning is unavailable in this window mode."},
+    {"name": "device_delete", "value": "Delete device"},
+    {"name": "device_delete_title", "value": "Delete this device?"},
+    {"name": "device_delete_help_web", "value": "This web device is removed from Arcus on every Mac and phone, together with its messages and files on the Arcus service. The conversation and attachment copies on this phone are deleted too. The browser must pair again to return."},
+    {"name": "device_delete_help_local", "value": "The conversation and attachment copies for this device are deleted from this phone. Files saved to other folders are kept. If the device is nearby with Arcus open, it appears again when it is discovered."},
+    {"name": "device_delete_confirm", "value": "Delete permanently?"},
+    {"name": "device_delete_confirm_help", "value": "This can't be undone."},
+    {"name": "device_delete_failed", "value": "Couldn't delete the device. Check the connection and try again."},
+    {"name": "device_rename", "value": "Rename"},
+    {"name": "device_name", "value": "Device name"},
+    {"name": "device_rename_failed", "value": "Couldn't rename the device. Use 1 to 64 characters and check the connection."}
   ]
 }

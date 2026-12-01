@@ -74,7 +74,8 @@ export class HttpStream {
   async respond(status: number, data: Uint8Array = new Uint8Array(0)): Promise<void> {
     const reasons: Map<number, string> = new Map<number, string>([
       [200, 'OK'], [400, 'Bad Request'], [403, 'Forbidden'], [404, 'Not Found'],
-      [409, 'Conflict'], [413, 'Content Too Large'], [417, 'Expectation Failed'], [500, 'Internal Server Error']
+      [409, 'Conflict'], [413, 'Content Too Large'], [417, 'Expectation Failed'], [500, 'Internal Server Error'],
+      [503, 'Service Unavailable']
     ]);
     const mime = data.length > 0 ? 'Content-Type: application/json\r\n' : '';
     const header = `HTTP/1.1 ${status} ${reasons.get(status) ?? ''}\r\n` +
@@ -142,6 +143,16 @@ export class HttpServer {
 
   constructor(handler: Handler) {
     this.handler = handler;
+  }
+
+  async resume(port: number): Promise<void> {
+    if (this.server) {
+      // The system can invalidate a listening socket while the application is in the background.
+      const state = await this.server.getState().catch((): undefined => undefined);
+      if (state?.isBound && !state.isClose) { return; }
+      await this.stop();
+    }
+    await this.start(port);
   }
 
   async start(port: number): Promise<void> {

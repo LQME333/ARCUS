@@ -21,6 +21,7 @@ export interface DeviceInfo {
   protocol: string;
   download: boolean;
   announce?: boolean;
+  arcusChat?: boolean;
 }
 
 export interface FileInfo {
@@ -34,6 +35,7 @@ export interface Prepare {
   info: DeviceInfo;
   files: Record<string, FileInfo>;
   arcusChunked?: boolean;
+  arcusChat?: boolean;
 }
 
 export interface Prepared {
@@ -73,6 +75,7 @@ export interface Transfer {
   bytes: number;
   started: number;
   phase: Phase;
+  incomingChat?: boolean;
 }
 
 export interface ReceivedFile {

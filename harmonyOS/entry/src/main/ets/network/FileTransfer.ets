@@ -24,6 +24,7 @@ interface Incoming {
   saved: Map<string, number>;
   chunkSize?: number;
   autoSaveDirectory: string;
+  conversation: boolean;
   decision?: (accept: boolean) => void;
   deadline: number;
   stream?: HttpStream;
@@ -32,6 +33,7 @@ interface Incoming {
   lastUpdate: number;
   cancelled: boolean;
   finishing: boolean;
+  committing: boolean;
 }
 
 interface CompletedBatch {
@@ -64,6 +66,7 @@ interface Events {
   progress: (update: Transfer) => void;
   autoSaveDirectory: () => string;
   received: (file: ReceivedFile, autoSaveDirectory: string) => void;
+  chatAttachment: (path: string, file: FileInfo, peer: string) => Promise<void>;
   running: (running: boolean) => Promise<void>;
   idle?: () => void;
   foreground: () => boolean;
@@ -179,13 +182,17 @@ export class FileTransfer {
       id: util.generateRandomUUID(), info: payload.info, count: ids.length,
       firstName: payload.files[ids[0]].fileName, total
     };
+    const conversation = payload.arcusChat === true && payload.info.arcusChat === true;
     const session: Incoming = {
       offer, host: request.host, files, tokens, saved: new Map<string, number>(), lastUpdate: 0,
-      autoSaveDirectory: this.events.autoSaveDirectory(),
-      chunkSize: payload.arcusChunked === true ? UPLOAD_CHUNK : undefined, deadline: -1, cancelled: false, finishing: false
+      autoSaveDirectory: conversation ? '' : this.events.autoSaveDirectory(), conversation,
+      chunkSize: payload.arcusChunked === true ? UPLOAD_CHUNK : undefined, deadline: -1, cancelled: false,
+      finishing: false, committing: false
     };
     this.incoming = session;
-    if (session.autoSaveDirectory === '') {
+    if (session.conversation) {
+      this.events.discovered(payload.info, request.host);
+    } else if (session.autoSaveDirectory === '') {
       const accepted = await new Promise<boolean>((resolve: (accept: boolean) => void): void => {
         session.decision = resolve;
         session.deadline = setTimeout((): void => this.decide(offer.id, false), 60000);
@@ -251,13 +258,13 @@ export class FileTransfer {
   onBackground(): void {
     const active = this.incoming;
     if (active?.decision) { this.decide(active.offer.id, false); }
-    else if (active && !active.transfer) { this.cancel(active.offer.id); }
+    else if (active && !active.transfer && active.autoSaveDirectory === '') { this.cancel(active.offer.id); }
   }
 
   cancel(id: string): void {
     const incoming = this.incoming;
     const outgoing = this.outgoing;
-    if (incoming && incoming.offer.id === id && !incoming.cancelled && !incoming.finishing) {
+    if (incoming && incoming.offer.id === id && !incoming.cancelled && !incoming.finishing && !incoming.committing) {
       incoming.cancelled = true;
       clearTimeout(incoming.deadline);
       if (incoming.decision) { this.decide(id, false); }
@@ -339,7 +346,8 @@ export class FileTransfer {
       if (!session.transfer) {
         session.transfer = {
           id: session.offer.id, peer: session.offer.info.fingerprint, name: file.fileName,
-          total: session.offer.total, bytes: 0, phase: Phase.Running, started: Date.now()
+          total: session.offer.total, bytes: 0, phase: Phase.Running, started: Date.now(),
+          incomingChat: session.conversation
         };
         this.events.progress(session.transfer);
         await this.events.running(true);
@@ -363,13 +371,25 @@ export class FileTransfer {
       }
       if (session.cancelled || partial.bytes !== end) { throw new HttpError(403); }
       if (partial.bytes === file.size) {
-        const saved = this.availableName(file.fileName);
-        fs.renameSync(partial.path, saved);
-        session.partial = undefined;
-        try { fs.closeSync(partial.file); } catch (_) {}
+        if (session.conversation) {
+          session.committing = true;
+          fs.closeSync(partial.file);
+          try {
+            await this.events.chatAttachment(partial.path, file, session.offer.info.fingerprint);
+          } finally {
+            session.partial = undefined;
+            await fs.unlink(partial.path).catch((): void => {});
+            session.committing = false;
+          }
+        } else {
+          const saved = this.availableName(file.fileName);
+          fs.renameSync(partial.path, saved);
+          session.partial = undefined;
+          try { fs.closeSync(partial.file); } catch (_) {}
+          this.events.received({ id: saved, name: saved.slice(this.directory.length + 1),
+            path: saved, type: file.fileType }, session.autoSaveDirectory);
+        }
         session.saved.set(fileID, file.size);
-        this.events.received({ id: saved, name: saved.slice(this.directory.length + 1),
-          path: saved, type: file.fileType }, session.autoSaveDirectory);
       } else {
         partial.confirmed = end;
       }
@@ -404,7 +424,7 @@ export class FileTransfer {
     throw new HttpError(500);
   }
 
-  async send(uris: string[], peer: Peer): Promise<boolean> {
+  async send(uris: string[], peer: Peer, sent?: (uri: string, file: FileInfo) => void): Promise<boolean> {
     if (uris.length < 1 || uris.length > MAX_FILES) { throw new HttpError(400); }
     const id = util.generateRandomUUID();
     const name = uris.length === 1 ? new fileUri.FileUri(uris[0]).name : this.events.batchName(uris.length);
@@ -423,6 +443,7 @@ export class FileTransfer {
     try {
       const selection: SelectedFile[] = [];
       const payload: Prepare = { info: this.events.identity(), files: {}, arcusChunked: true };
+      if (sent) { payload.arcusChat = true; }
       for (const uri of uris) {
         const metadata = this.fileInfo(uri);
         selection.push({ uri, info: metadata });
@@ -459,6 +480,7 @@ export class FileTransfer {
           '&fileId=' + encodeURIComponent(item.info.id) + '&token=' + encodeURIComponent(token);
         transfer.name = item.info.fileName;
         await this.sendFile(item, peer, query, chunkSize, result.arcusReceipts === true, outgoing, transfer);
+        sent?.(item.uri, item.info);
       }
       transfer.phase = Phase.Complete;
     } catch (error) {
