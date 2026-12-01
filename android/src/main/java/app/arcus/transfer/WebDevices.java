@@ -14,6 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.*;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 
 /** Web device credentials stay in app preferences; chat rows are private to the application. */
 final class WebDevices {
@@ -23,8 +26,6 @@ final class WebDevices {
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
     private boolean running;
-    private String selected;
-    private TextView transcript;
     WebDevices(Home home) {
         this.home = home;
         db = home.openOrCreateDatabase("web-chat", 0, null);
@@ -34,7 +35,7 @@ final class WebDevices {
         HttpURLConnection conn = (HttpURLConnection)new URL(SERVICE + "/api/" + operation).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(15000);
+            conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(60000);
             conn.setRequestProperty("Content-Type","application/json");
             conn.setRequestProperty("Authorization","Bearer " + token); conn.setDoOutput(true);
             try(OutputStream out=conn.getOutputStream()) {out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
@@ -111,25 +112,13 @@ final class WebDevices {
         }finally{db.endTransaction();}
         home.main.post(()->{
             if(!running)return;
-            if(!peers.toString().equals(next.toString())){peers=next;home.draw();}
-            if(selected!=null && rows.length()>0)renderHistory();
+            boolean changed=!peers.toString().equals(next.toString());
+            peers=next;
+            if(changed||rows.length()>0)home.refresh();
         });
     }
-    void cards(){
-        for(int i=0;i<peers.length();i++){
-            JSONObject peer=peers.optJSONObject(i);String id=peer.optString("id"),name=peer.optString("name");
-            LinearLayout card=home.card(),row=home.row(),actions=home.row();card.addView(row);card.addView(actions);
-            home.grow(row,home.label(name,17,home.ink));
-            home.grow(actions,new android.view.View(home));
-            actions.addView(home.action(home.t("Chat","Chat","聊天"),()->chat(id,name)));
-            actions.addView(home.action(home.t("Rename","Cambiar nombre","改名"),()->rename(id,name)));
-            TextView delete=home.action(home.t("Delete","Eliminar","删除"),()->confirmDelete(id,name));
-            delete.setTextColor(0xffc43652);actions.addView(delete);
-            home.add(card,8);
-        }
-    }
     /** Asks twice, then removes the web device from the service and its chat rows from this phone. */
-    private void confirmDelete(String id,String name){
+    void confirmDelete(String id,String name,Runnable after){
         String delete=home.t("Delete device","Eliminar dispositivo","删除设备");
         new AlertDialog.Builder(home).setTitle(home.t("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))
             .setMessage(name+"\n\n"+home.t(
@@ -145,10 +134,11 @@ final class WebDevices {
                     api("remove",new JSONObject().put("peer",id));
                     db.delete("messages","peer=?",new String[]{id});
                     poll();
+                    home.main.post(after);
                 })).show())
             .show();
     }
-    private void rename(String id,String name){
+    void rename(String id,String name){
         EditText input=new EditText(home);input.setSingleLine();input.setText(name);input.setSelection(name.length());
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});
         new AlertDialog.Builder(home).setTitle(home.t("Rename","Cambiar nombre","改名")).setView(input)
@@ -160,25 +150,49 @@ final class WebDevices {
             }).show();
     }
     boolean isEmpty(){return peers.length()==0;}
-    private void renderHistory(){
-        if(selected==null||transcript==null)return;
-        StringBuilder text=new StringBuilder();
-        try(Cursor c=db.rawQuery("SELECT outgoing,body,file FROM messages WHERE peer=? ORDER BY seq",new String[]{selected})){
-            while(c.moveToNext())text.append(c.getInt(0)==1?"我：":"对方：").append(c.isNull(2)?c.getString(1):c.getString(2)).append('\n');
-        }
-        transcript.setText(text);
+    List<String[]> list(){
+        List<String[]> out=new ArrayList<>();
+        for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);out.add(new String[]{p.optString("id"),p.optString("name")});}
+        return out;
     }
-    private void chat(String id,String name){
-        selected=id;
-        LinearLayout layout=home.column();home.pad(layout,16,12);
-        ScrollView scroll=new ScrollView(home);transcript=home.label("",16,home.ink);scroll.addView(transcript);layout.addView(scroll,-1,home.dp(250));
-        EditText draft=new EditText(home);draft.setHint("输入消息");layout.addView(draft);renderHistory();
-        AlertDialog dialog=new AlertDialog.Builder(home).setTitle(name).setView(layout).setNegativeButton("返回",null).setPositiveButton("发送",null).create();
-        dialog.setOnDismissListener(d->{selected=null;transcript=null;});dialog.show();
-        android.widget.Button send=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        send.setOnClickListener(v->{String text=draft.getText().toString();if(text.trim().isEmpty())return;
-            send.setEnabled(false);submit(()->{try{api("send",new JSONObject().put("to",id).put("id",Link.id()).put("body",text));
-                home.main.post(()->{if(text.contentEquals(draft.getText()))draft.setText("");});poll();}
-                finally{home.main.post(()->send.setEnabled(true));}});});
+    String name(String id){for(String[] p:list())if(p[0].equals(id))return p[1];return null;}
+    /** Conversation rows with a web device, in the same shape as local chats. */
+    List<Chats.Msg> messages(String peer){
+        List<Chats.Msg> out=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT seq,outgoing,body,file FROM messages WHERE peer=? ORDER BY seq",new String[]{peer})){
+            while(c.moveToNext()){
+                Chats.Msg m=new Chats.Msg();m.id=String.valueOf(c.getLong(0));m.peer=peer;m.out=c.getInt(1)==1;
+                m.body=c.isNull(3)?c.getString(2):c.getString(3);m.kind=c.isNull(3)?"text":Chats.kind(m.body);out.add(m);
+            }
+        }
+        return out;
+    }
+    void sendText(String peer,String text){
+        submit(()->{api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body",text));poll();});
+    }
+    void sendFiles(String peer,List<Uri> uris){
+        submit(()->{
+            for(Uri uri:uris){
+                String name="file";long size;
+                try(Cursor c=home.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
+                    if(c==null||!c.moveToFirst())throw new IOException("unreadable");name=c.getString(0);size=c.getLong(1);
+                }
+                if(size>32L*1024*1024)throw new IOException(home.t("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB"));
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                try(InputStream in=home.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("unreadable");Link.copy(in,bytes,size);}
+                api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body","").put("file",name)
+                    .put("data",android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)));
+            }
+            poll();
+        });
+    }
+    /** Downloads an attachment into the cache and lets the user pick where to keep it. */
+    void save(String seq,String name){
+        submit(()->{
+            JSONObject data=request("file-json",new JSONObject().put("seq",Long.parseLong(seq)),token());
+            File out=new File(home.getCacheDir(),name);
+            try(FileOutputStream f=new FileOutputStream(out)){f.write(android.util.Base64.decode(data.getString("data"),android.util.Base64.DEFAULT));}
+            home.main.post(()->home.exportFile(out,false));
+        });
     }
 }

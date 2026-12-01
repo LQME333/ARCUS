@@ -12,6 +12,13 @@ final class Storage {
         }
         if(!file.delete())throw new IOException("Cannot clear inbox");
     }
+    /** Copies a file the app keeps (for example a chat attachment) to a place the user picked. */
+    static void copyOut(Context c, File file, Uri dest)throws IOException {
+        try(InputStream in=new FileInputStream(file);OutputStream out=c.getContentResolver().openOutputStream(dest,"w")){
+            if(out==null)throw new IOException("Cannot open destination");
+            Link.copy(in,out,file.length());
+        }
+    }
     static void save(Context c,SharedPreferences p,File file)throws IOException{
         String tree=p.getString("tree","");ContentResolver resolver=c.getContentResolver();Uri dest;
         if(tree.isEmpty()){

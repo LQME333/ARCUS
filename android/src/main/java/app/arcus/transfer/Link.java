@@ -42,10 +42,11 @@ final class Link {
     private final LinkedHashMap<String, Offer> receipts = new LinkedHashMap<>();
     final String fingerprint;
     final Clipboard clipboard;
+    final Chats chats;
     static String id(){ return UUID.randomUUID().toString(); }
     static class Peer {
-        final String host,name; final int port,icon; final long seen=SystemClock.elapsedRealtime();
-        Peer(String h,JSONObject j){host=h; name=j.optString("alias");port=j.optInt("port",PORT);
+        final String host,name,id; final int port,icon; final boolean chat; final long seen=SystemClock.elapsedRealtime();
+        Peer(String h,JSONObject j){host=h; name=j.optString("alias");port=j.optInt("port",PORT);id=j.optString("fingerprint");chat=j.optBoolean("arcusChat");
             switch(j.optString("arcusFormFactor",j.optString("deviceType"))){
                 case "desktop":icon=R.drawable.arcus_desktop;break;
                 case "laptop":icon=R.drawable.arcus_laptop;break;
@@ -58,7 +59,8 @@ final class Link {
         final String session=id(),host,alias;
         final JSONObject files,tokens=new JSONObject();
         final CountDownLatch decision=new CountDownLatch(1);
-        final boolean auto, chunked;
+        final boolean auto, chunked, conversation;
+        final String peerId;
         final Map<String,Long> completed = new HashMap<>();
         String partialKey;
         File partial;
@@ -66,7 +68,11 @@ final class Link {
         boolean approved,busy;
         long last=SystemClock.elapsedRealtime();
         Offer(String h,JSONObject p,boolean a)throws Exception{
-            host=h;alias=p.getJSONObject("info").getString("alias");files=p.getJSONObject("files");auto=a;chunked=p.optBoolean("arcusChunked");
+            JSONObject info=p.getJSONObject("info");
+            host=h;alias=info.getString("alias");files=p.getJSONObject("files");chunked=p.optBoolean("arcusChunked");
+            // Attachments sent from a conversation go straight into that conversation, without a prompt.
+            conversation=p.optBoolean("arcusChat")&&info.optBoolean("arcusChat")&&!info.optString("fingerprint").isEmpty();
+            peerId=info.optString("fingerprint");auto=a||conversation;
             if(files.length()<1||files.length()>30)throw new IOException("1–30 files");
             for(Iterator<String> i=files.keys();i.hasNext();){
                 String key=i.next();JSONObject f=files.getJSONObject(key);
@@ -80,6 +86,7 @@ final class Link {
         context=c;prefs=c.getSharedPreferences("arcus",0);
         fingerprint=prefs.getString("fingerprint",id());prefs.edit().putString("fingerprint",fingerprint).apply();
         clipboard = new Clipboard(this);
+        chats = new Chats(c);
         inbox=new File(c.getFilesDir(),"received");inbox.mkdirs();
         File[] stale=c.getCacheDir().listFiles((d,n)->n.startsWith("arcus-part-"));if(stale!=null)for(File f:stale)f.delete();
         timer.scheduleWithFixedDelay(()->{try{tick();}catch(Exception ignored){}},0,5,TimeUnit.SECONDS);
@@ -88,7 +95,7 @@ final class Link {
         String l=prefs.getString("lang","");if(l.isEmpty())l=Locale.getDefault().getLanguage();
         return l.equals("zh")?zh:l.equals("es")?es:en;
     }
-    JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",PORT).put("download",false);}
+    JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("arcusFormFactor",context.getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone").put("arcusChat",true).put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",PORT).put("download",false);}
     void changed(){Home h=ui;if(h!=null)h.refresh();}
     void report(String s){status=s;changed();}
     synchronized void start(){
@@ -187,6 +194,7 @@ final class Link {
                 if(route.equals("register")){remember(s.getInetAddress(),new JSONObject(new String(body,StandardCharsets.UTF_8)));reply(out,200,identity().toString());}
                 else if(route.equals("prepare-upload"))prepare(host,new JSONObject(new String(body,StandardCharsets.UTF_8)),out);
                 else if(route.equals("upload-status"))reply(out,200,receipt(host,url).toString());
+                else if(route.equals("arcus-chat"))reply(out,receiveChat(host,new JSONObject(new String(body,StandardCharsets.UTF_8))),"");
                 else if(route.equals("cancel")){
                     synchronized(this){if(offer==null||!host.equals(offer.host)||!offer.session.equals(url.getQueryParameter("sessionId"))){reply(out,403,"");return;}discardOffer();}
                     reply(out,200,"");idle();
@@ -273,14 +281,15 @@ final class Link {
                 current.last = SystemClock.elapsedRealtime();
                 current.confirmed = offset + length;
                 if (current.confirmed == size) {
-                    saved = availableName(file.getString("fileName"));
+                    saved = current.conversation ? chats.attachment(current.peerId, id(), file.getString("fileName"))
+                        : availableName(file.getString("fileName"));
                     if (!partial.renameTo(saved)) throw new IOException("Cannot commit file");
                     current.completed.put(key, size);
                     current.partialKey = null;
                     current.partial = null;
                     current.confirmed = 0;
                 }
-                if (saved != null && current.auto) autoSaving.add(saved);
+                if (saved != null && current.auto && !current.conversation) autoSaving.add(saved);
                 if (current.completed.size() == current.files.length()) {
                     receipts.put(current.session, current);
                     if (receipts.size() > 24) receipts.remove(receipts.keySet().iterator().next());
@@ -292,9 +301,16 @@ final class Link {
             try { reply(out, 200, ""); }
             finally {
                 if (saved != null) {
-                    report(tr("Received: ", "Recibido: ", "已收到：") + saved.getName());
-                    Notify.fileReceived(context, this, saved.getName());
-                    if (current.auto) {
+                    if (current.conversation) {
+                        chats.add(current.peerId, current.alias, saved.getParentFile().getName(), false, Chats.kind(saved.getName()),
+                            saved.getName(), size, saved);
+                        Notify.message(context, this, current.alias, saved.getName());
+                        changed();
+                    } else {
+                        report(tr("Received: ", "Recibido: ", "已收到：") + saved.getName());
+                        Notify.fileReceived(context, this, saved.getName());
+                    }
+                    if (current.auto && !current.conversation) {
                         File received = saved;
                         jobs.execute(() -> {
                             try { Storage.save(context,prefs,received); }
@@ -342,11 +358,44 @@ final class Link {
         return false;
     }
 
-    synchronized void send(Peer peer,List<Uri> uris){
+    private void archive(Peer peer,Uri uri,String name,long size){
+        String msg=id();File copy=chats.attachment(peer.id,msg,name);
+        try(InputStream in=context.getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(copy)){
+            if(in==null)throw new IOException("unreadable");copy(in,out,size);
+            chats.add(peer.id,peer.name,msg,true,Chats.kind(name),name,size,copy);changed();
+        }catch(Exception e){copy.delete();}
+    }
+    /** Arcus chat message from a nearby device; returns the HTTP status. */
+    int receiveChat(String host,JSONObject m){
+        String msg=m.optString("id"),sender=m.optString("sender"),text=m.optString("text");
+        if(!msg.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||text.trim().isEmpty()||
+            text.getBytes(StandardCharsets.UTF_8).length>4096)return 400;
+        Peer p=peers.get(sender);
+        if(p==null||!p.chat||!p.host.equals(host))return 403;
+        if(chats.add(sender,p.name,msg.toLowerCase(Locale.ROOT),false,"text",text,text.length(),null)){
+            Notify.message(context,this,p.name,text);changed();
+        }
+        return 200;
+    }
+    /** Sends a chat message after confirming the peer still speaks Arcus chat. */
+    boolean sendChat(Peer peer,String text){
+        try{
+            byte[] me=identity().toString().getBytes(StandardCharsets.UTF_8);
+            JSONObject remote=post(peer,"register",me.length,new ByteArrayInputStream(me));
+            if(!peer.id.equals(remote.optString("fingerprint"))||!remote.optBoolean("arcusChat"))return false;
+            String msg=id();
+            byte[] body=new JSONObject().put("id",msg).put("sender",fingerprint).put("text",text).toString().getBytes(StandardCharsets.UTF_8);
+            post(peer,"arcus-chat",body.length,new ByteArrayInputStream(body));
+            chats.add(peer.id,peer.name,msg,true,"text",text,text.length(),null);changed();
+            return true;
+        }catch(Exception e){return false;}
+    }
+    synchronized void send(Peer peer,List<Uri> uris){send(peer,uris,false);}
+    synchronized void send(Peer peer,List<Uri> uris,boolean conversation){
         if(sending||offer!=null||uris.isEmpty()||uris.size()>30)return;sending=true;
         jobs.execute(()->{String session=null;try{
             JSONObject files=new JSONObject();List<String> keys=new ArrayList<>();for(Uri u:uris){String k=id();keys.add(k);files.put(k,metadata(u,k));}
-            byte[] req=new JSONObject().put("info",identity()).put("files",files).put("arcusChunked",true).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] req=new JSONObject().put("info",identity()).put("files",files).put("arcusChunked",true).put("arcusChat",conversation&&peer.chat).toString().getBytes(StandardCharsets.UTF_8);
             report(tr("Waiting for receiver…","Esperando al receptor…","等待对方接收…"));JSONObject resp=post(peer,"prepare-upload",req.length,new ByteArrayInputStream(req));
             session=resp.getString("sessionId");JSONObject tokens=resp.getJSONObject("files");int chunk=resp.optInt("arcusChunkSize",0);
             if(chunk<0||chunk>4194304)throw new IOException("Invalid chunk size");
@@ -359,6 +408,7 @@ final class Link {
                         if (!resp.optBoolean("arcusReceipts") || !confirmed(peer, query, offset+len, size)) throw original;
                     }
                     offset+=len;}while(offset<size);}
+                if(conversation&&peer.chat)archive(peer,uris.get(i),f.getString("fileName"),size);
             }
             report(tr("Sent to ","Enviado a ","已发送给 ")+peer.name);
         }catch(Exception e){if(session!=null)try{post(peer,"cancel?sessionId="+Uri.encode(session),0,new ByteArrayInputStream(new byte[0]));}catch(Exception ignored){}

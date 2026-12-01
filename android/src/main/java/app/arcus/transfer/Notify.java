@@ -27,6 +27,23 @@ final class Notify {
             .setSmallIcon(R.drawable.arcus_notification).setContentIntent(open).setAutoCancel(true).build());
     }
 
+    /** A chat message or attachment from a nearby device while Arcus is in the background. */
+    static void message(Context c, Link l, String from, String text) {
+        if (l.ui != null) return;
+        if (Build.VERSION.SDK_INT >= 33 &&
+            c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager n = c.getSystemService(NotificationManager.class);
+        n.createNotificationChannel(new NotificationChannel("messages",
+            l.tr("Messages", "Mensajes", "消息"), NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent open = PendingIntent.getActivity(c, 3,
+            new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String preview = text.length() > 120 ? text.substring(0, 119) + "…" : text;
+        n.notify(100 + Math.floorMod(from.hashCode(), 900), new Notification.Builder(c, "messages")
+            .setContentTitle(from).setContentText(preview).setStyle(new Notification.BigTextStyle().bigText(preview))
+            .setSmallIcon(R.drawable.arcus_notification).setContentIntent(open).setAutoCancel(true).build());
+    }
+
     static void reset(Context c) {
         files = 0;
         c.getSystemService(NotificationManager.class).cancel(2);

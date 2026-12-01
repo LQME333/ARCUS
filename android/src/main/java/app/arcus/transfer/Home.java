@@ -17,6 +17,7 @@ import java.util.*;
 
 public final class Home extends Activity {
     Link link; WebDevices web; LinearLayout page; ScrollView scroll; boolean settings,dark;
+    String chatPeer, draft = ""; EditText draftView; boolean pickConversation, exportKeep;
     int ink,accent,muted,glass,well; String target; File exporting;
     AlertDialog offerDialog;
     String lastClipboard;
@@ -42,15 +43,15 @@ public final class Home extends Activity {
     String t(String en,String es,String zh){return link.tr(en,es,zh);}
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=new WebDevices(this);
-        if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");String f=b.getString("export");if(f!=null)exporting=new File(link.inbox,f);}
+        if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);}
         draw();
     }
-    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);if(exporting!=null)b.putString("export",exporting.getName());}
+    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());}
     @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
     @Override protected void onStop(){super.onStop();web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
     @Override protected void onDestroy(){web.close();super.onDestroy();}
-    @Override public void onBackPressed(){if(settings){settings=false;draw();}else super.onBackPressed();}
+    @Override public void onBackPressed(){if(settings){settings=false;draw();}else if(chatPeer!=null&&!wide()){chatPeer=null;draw();}else super.onBackPressed();}
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused && link != null) sendClipboard();
@@ -77,25 +78,56 @@ public final class Home extends Activity {
         outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,dark?new int[]{0xff38294d,0xff261e30,0xff3c2b25}:new int[]{0xffdfd3f6,0xfff6edf1,0xfff9e2cc}));
         getWindow().setStatusBarColor(dark?0xff38294d:0xffdfd3f6);getWindow().setNavigationBarColor(dark?0xff3c2b25:0xfff9e2cc);
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        scroll=new ScrollView(this);int w=Math.min(getResources().getDisplayMetrics().widthPixels,dp(720));
-        outer.addView(scroll,new FrameLayout.LayoutParams(w,-1,Gravity.CENTER_HORIZONTAL));page=column();pad(page,20,16);scroll.addView(page);setContentView(outer);
+        if(draftView!=null)draft=draftView.getText().toString();
+        boolean typing=draftView!=null&&draftView.hasFocus();draftView=null;
         String title=settings?t("Settings","Ajustes","设置"):link.prefs.getString("alias",Build.MODEL);
-        TextView header=label(title,27,ink);header.setTypeface(null,Typeface.BOLD);add(header,0);
-        if(settings)settingsPage();else homePage();
-        shownDeadline=Reception.deadline;if(scrollY>0)scroll.post(()->scroll.scrollTo(0,scrollY));
+        if(wide()&&!settings){
+            // Landscape tablet: devices on the left, files and chat of the selected device on the right.
+            LinearLayout split=row();split.setGravity(Gravity.TOP);pad(split,8,8);
+            scroll=new ScrollView(this);page=column();pad(page,16,12);scroll.addView(page);
+            split.addView(scroll,new LinearLayout.LayoutParams(Math.min(dp(420),getResources().getDisplayMetrics().widthPixels*2/5),-1));
+            View right=chatPeer!=null?conversation(true):placeholder();
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(4),dp(8),dp(8),dp(8));
+            split.addView(right,lp);outer.addView(split,new FrameLayout.LayoutParams(-1,-1));setContentView(outer);
+            TextView header=label(title,27,ink);header.setTypeface(null,Typeface.BOLD);add(header,0);
+            homePage();
+        }else if(chatPeer!=null&&!settings){
+            scroll=null;outer.addView(conversation(false),new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(720)),-1,Gravity.CENTER_HORIZONTAL));
+            setContentView(outer);
+        }else{
+            scroll=new ScrollView(this);int w=Math.min(getResources().getDisplayMetrics().widthPixels,dp(720));
+            outer.addView(scroll,new FrameLayout.LayoutParams(w,-1,Gravity.CENTER_HORIZONTAL));page=column();pad(page,20,16);scroll.addView(page);setContentView(outer);
+            TextView header=label(title,27,ink);header.setTypeface(null,Typeface.BOLD);add(header,0);
+            if(settings)settingsPage();else homePage();
+        }
+        if(draftView!=null){draftView.setText(draft);draftView.setSelection(draft.length());if(typing)draftView.requestFocus();}
+        shownDeadline=Reception.deadline;ScrollView sv=scroll;if(scrollY>0&&sv!=null)sv.post(()->sv.scrollTo(0,scrollY));
     }
     void homePage(){
         LinearLayout actions=row();iconAt(actions,icon(R.drawable.arcus_action_settings,t("Settings","Ajustes","设置"),()->{settings=true;draw();}));
         grow(actions,new View(this));iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
         heading(t("Nearby devices","Dispositivos cercanos","附近的设备"));
-        if(link.peers.isEmpty()&&web.isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
+        if(link.peers.isEmpty()&&web.isEmpty()&&link.chats.contacts().isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
         for(Map.Entry<String,Link.Peer> e:new TreeMap<>(link.peers).entrySet()){
             Link.Peer peer=e.getValue();LinearLayout c=card(),r=row();c.addView(r);
             ImageView glyph=new ImageView(this);glyph.setImageResource(peer.icon);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
-            LinearLayout name=column();pad(name,10,0);name.addView(label(peer.name,17,ink));name.addView(label(t("● Online","● En línea","● 在线"),13,muted));grow(r,name);
-            iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(e.getKey())));add(c,8);
+            LinearLayout name=column();pad(name,10,0);name.addView(label(peer.name,17,ink));name.addView(status(true,t("Online","En línea","在线")));grow(r,name);
+            iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(e.getKey())));
+            selectable(c,e.getKey());add(c,8);
         }
-        web.cards();
+        for(String[] w:web.list()){
+            LinearLayout c=card(),r=row();c.addView(r);
+            ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_desktop);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
+            LinearLayout name=column();pad(name,10,0);name.addView(label(w[1],17,ink));name.addView(status(true,t("Web","Web","网页")));grow(r,name);
+            selectable(c,w[0]);add(c,8);
+        }
+        for(Map.Entry<String,String> e:link.chats.contacts().entrySet()){
+            if(link.peers.containsKey(e.getKey())||e.getKey().startsWith("web-"))continue;
+            LinearLayout c=card(),r=row();c.addView(r);c.setAlpha(0.75f);
+            ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_phone);glyph.setColorFilter(muted);r.addView(glyph,dp(32),dp(32));
+            LinearLayout name=column();pad(name,10,0);name.addView(label(e.getValue(),17,ink));name.addView(status(false,t("Offline","Sin conexión","离线")));grow(r,name);
+            selectable(c,e.getKey());add(c,8);
+        }
         LinearLayout clipboardCard = card();
         Switch clipboardToggle = new Switch(this);
         clipboardToggle.setChecked(link.prefs.getBoolean("clipboard", false));
@@ -136,15 +168,20 @@ public final class Home extends Activity {
         String[] langs={t("System","Sistema","跟随系统"),"简体中文","Español","English"},codes={"","zh","es","en"};
         setting(c,t("Language","Idioma","语言"),action(langs[Math.max(0,Arrays.asList(codes).indexOf(link.prefs.getString("lang","")))]+"  ›",()->new AlertDialog.Builder(this).setItems(langs,(d,k)->{link.prefs.edit().putString("lang",codes[k]).apply();draw();}).show()));
     }
-    void chooseFiles(String fingerprint){if(link.sending){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}target=fingerprint;pickerPeer=link.peers.get(fingerprint);
+    void chooseFiles(String fingerprint){chooseFiles(fingerprint,false);}
+    void chooseFiles(String fingerprint,boolean conversation){pickConversation=conversation;if(fingerprint.startsWith("web-")){target=fingerprint;
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);return;}
+        if(link.sending){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}target=fingerprint;pickerPeer=link.peers.get(fingerprint);
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);}
-    void exportFile(File f){exporting=f;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,f.getName()),3);}
+    void exportFile(File f){exportFile(f,false);}
+    void exportFile(File f,boolean keep){exporting=f;exportKeep=keep;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,f.getName()),3);}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;
         if(req==1){ArrayList<Uri> list=new ArrayList<>();ClipData clip=data.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++)list.add(clip.getItemAt(i).getUri());else if(data.getData()!=null)list.add(data.getData());
+            if(target!=null&&target.startsWith("web-")){web.sendFiles(target,list);return;}
             Link.Peer p=target==null?null:link.peers.get(target);if(p==null)p=pickerPeer;
-            if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null)link.send(p,list);else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
+            if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null)link.send(p,list,pickConversation);else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
         }else if(req==2&&data.getData()!=null){Uri u=data.getData();try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);link.prefs.edit().putString("tree",u.toString()).apply();draw();}catch(Exception e){toast(e.toString());}}
-        else if(req==3&&exporting!=null&&data.getData()!=null){File f=exporting;Uri u=data.getData();exporting=null;link.jobs.execute(()->{try{Storage.export(this,f,u);link.report(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.report(e.toString());}});}
+        else if(req==3&&exporting!=null&&data.getData()!=null){File f=exporting;Uri u=data.getData();exporting=null;boolean keep=exportKeep;link.jobs.execute(()->{try{if(keep)Storage.copyOut(this,f,u);else Storage.export(this,f,u);link.report(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.report(e.toString());}});}
     }
     Link.Peer pickerPeer;
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
@@ -156,4 +193,110 @@ public final class Home extends Activity {
             .setOnCancelListener(d->link.answer(o,false)).show();
         AlertDialog dialog=offerDialog;main.postDelayed(()->{if(dialog.isShowing())dialog.dismiss();},60000);
     });}
+    // ---- Conversations: full screen in portrait, right-hand pane in landscape ----
+    /** Status line with a green dot when online and a grey ring when offline. */
+    TextView status(boolean online,String text){
+        TextView v=label("",13,muted);android.text.SpannableString s=new android.text.SpannableString((online?"● ":"○ ")+text);
+        s.setSpan(new android.text.style.ForegroundColorSpan(online?0xff4ade80:0xff82909a),0,1,0);v.setText(s);return v;
+    }
+    boolean wide(){Configuration c=getResources().getConfiguration();return c.orientation==Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=600;}
+    void selectable(LinearLayout card,String id){
+        card.setOnClickListener(v->{chatPeer=id;draw();});
+        if(wide()&&id.equals(chatPeer)){GradientDrawable bg=shape(glass,18);bg.setStroke(dp(2),accent);card.setBackground(bg);}
+    }
+    View placeholder(){
+        LinearLayout box=column();box.setGravity(Gravity.CENTER);box.setBackground(shape(glass,22));
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.arcus);box.addView(logo,dp(72),dp(72));
+        TextView hint=label(t("Choose a device to see its files and messages","Elige un dispositivo para ver sus archivos y mensajes","选择一台设备，查看文件和聊天"),15,muted);
+        hint.setGravity(Gravity.CENTER);pad(hint,24,14);box.addView(hint);return box;
+    }
+    String peerName(String id){
+        if(id.startsWith("web-")){String n=web.name(id);return n==null?"Web":n;}
+        Link.Peer p=link.peers.get(id);if(p!=null)return p.name;String n=link.chats.contacts().get(id);return n==null?id:n;
+    }
+    View conversation(boolean split){
+        String id=chatPeer;boolean isWeb=id.startsWith("web-");Link.Peer peer=link.peers.get(id);
+        boolean online=isWeb?web.name(id)!=null:peer!=null;String name=peerName(id);
+        LinearLayout col=column();pad(col,16,12);if(split)col.setBackground(shape(glass,22));
+        LinearLayout head=row();
+        if(!split){TextView back=action("‹",()->{chatPeer=null;draw();});back.setTextSize(26);head.addView(back);}
+        LinearLayout titles=column();TextView n=label(name,19,ink);n.setTypeface(null,Typeface.BOLD);n.setMaxLines(1);n.setEllipsize(TextUtils.TruncateAt.END);titles.addView(n);
+        titles.addView(status(online,isWeb?t("Web device","Dispositivo web","网页设备"):online?t("Online","En línea","在线"):t("Offline","Sin conexión","离线")));
+        grow(head,titles);
+        TextView more=action("⋯",()->menu(id,name,isWeb));more.setTextSize(22);head.addView(more);
+        col.addView(head);
+        View line=new View(this);line.setBackgroundColor(dark?0x22ffffff:0x1a3c1e6e);col.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+        ScrollView sv=new ScrollView(this);LinearLayout list=column();pad(list,0,10);sv.addView(list);
+        List<Chats.Msg> msgs=isWeb?web.messages(id):link.chats.list(id);
+        if(msgs.isEmpty()){TextView empty=label(t("No messages yet","Aún no hay mensajes","还没有消息"),14,muted);empty.setGravity(Gravity.CENTER);pad(empty,0,40);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));}
+        for(Chats.Msg m:msgs){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=m.out?Gravity.END:Gravity.START;lp.topMargin=dp(8);
+            list.addView(bubble(m,isWeb),lp);
+        }
+        col.addView(sv,new LinearLayout.LayoutParams(-1,0,1));sv.post(()->sv.fullScroll(View.FOCUS_DOWN));
+        LinearLayout composer=row();pad(composer,0,6);
+        boolean canSend=online&&(isWeb||peer.chat);
+        ImageButton attach=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(id,true));
+        attach.setEnabled(online);attach.setAlpha(online?1f:.4f);iconAt(composer,attach);
+        EditText input=new EditText(this);input.setHint(canSend?t("Message","Mensaje","输入消息"):t("Device is offline","El dispositivo no está conectado","设备不在线"));
+        input.setEnabled(canSend);input.setTextColor(ink);input.setHintTextColor(muted);input.setBackground(shape(well,14));pad(input,14,10);input.setMaxLines(4);
+        draftView=input;LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.setMargins(dp(8),0,dp(8),0);composer.addView(input,ip);
+        TextView send=label(t("Send","Enviar","发送"),15,0xffffffff);send.setTypeface(null,Typeface.BOLD);pad(send,16,10);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});g.setCornerRadius(dp(14));send.setBackground(g);
+        send.setAlpha(canSend?1f:.4f);
+        send.setOnClickListener(v->{
+            String text=input.getText().toString().trim();
+            if(!canSend||text.isEmpty())return;
+            if(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>4096){toast(t("Message too long","Mensaje demasiado largo","消息太长"));return;}
+            input.setText("");draft="";
+            if(isWeb)web.sendText(id,text);
+            else link.jobs.execute(()->{if(!link.sendChat(peer,text))main.post(()->toast(t("Couldn't send","No se pudo enviar","发送失败")));});
+        });
+        composer.addView(send);col.addView(composer);
+        return col;
+    }
+    View bubble(Chats.Msg m,boolean isWeb){
+        LinearLayout b=column();pad(b,14,9);
+        GradientDrawable bg;
+        if(m.out){bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});}else{bg=new GradientDrawable();bg.setColor(well);}
+        float r=dp(16),s=dp(6);bg.setCornerRadii(m.out?new float[]{r,r,r,r,s,s,r,r}:new float[]{r,r,r,r,r,r,s,s});b.setBackground(bg);
+        int color=m.out?0xffffffff:ink;
+        if("text".equals(m.kind)){TextView tv=label(m.body,16,color);tv.setTextIsSelectable(true);tv.setMaxWidth(dp(wide()?420:280));b.addView(tv);return b;}
+        if("image".equals(m.kind)&&m.file!=null&&m.file.exists()){
+            android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;
+            android.graphics.BitmapFactory.decodeFile(m.file.getPath(),o);int sample=1;while(o.outWidth/sample>dp(480))sample*=2;
+            o=new android.graphics.BitmapFactory.Options();o.inSampleSize=sample;Bitmap bm=android.graphics.BitmapFactory.decodeFile(m.file.getPath(),o);
+            if(bm!=null){ImageView iv=new ImageView(this);iv.setImageBitmap(bm);iv.setAdjustViewBounds(true);iv.setMaxWidth(dp(240));iv.setMaxHeight(dp(240));b.addView(iv);}
+        }
+        TextView tv=label("📎 "+m.body,15,color);tv.setTypeface(null,Typeface.BOLD);tv.setMaxWidth(dp(260));b.addView(tv);
+        if(m.size>0)b.addView(label(android.text.format.Formatter.formatShortFileSize(this,m.size),12,m.out?0xddffffff:muted));
+        b.addView(label(t("Tap to save","Toca para guardar","点击保存"),12,m.out?0xddffffff:muted));
+        b.setOnClickListener(v->{
+            if(isWeb)web.save(m.id,m.body);
+            else if(m.file!=null&&m.file.exists())exportFile(m.file,true);
+            else toast(t("File no longer available","El archivo ya no está disponible","文件已不存在"));
+        });
+        return b;
+    }
+    void menu(String id,String name,boolean isWeb){
+        List<String> items=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        if(isWeb){items.add(t("Rename","Cambiar nombre","改名"));actions.add(()->web.rename(id,name));}
+        else{items.add(t("Clear conversation","Borrar conversación","清空记录"));actions.add(()->new AlertDialog.Builder(this).setMessage(t("Delete the messages and attachment copies on this device?","¿Borrar los mensajes y las copias de archivos de este dispositivo?","删除本机上与它的消息和附件副本？"))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Clear","Borrar","清空"),(d,k)->{link.chats.clear(id);link.chats.remember(id,null);draw();}).show());}
+        items.add(t("Delete device","Eliminar dispositivo","删除设备"));
+        actions.add(()->{
+            if(isWeb){web.confirmDelete(id,name,()->{chatPeer=null;draw();});return;}
+            String delete=t("Delete device","Eliminar dispositivo","删除设备");
+            new AlertDialog.Builder(this).setTitle(t("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))
+                .setMessage(name+"\n\n"+t("The conversation and attachment copies for this device are deleted from this device. If it is nearby with Arcus open, it appears again when it is discovered.",
+                    "Se borrarán de este dispositivo la conversación y las copias de archivos. Si está cerca con Arcus abierto, volverá a aparecer cuando se detecte.",
+                    "将删除本机上与这台设备的聊天记录和附件副本。如果它就在附近并打开着 Arcus，被重新发现后会再次出现。"))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(delete,(a,x)->new AlertDialog.Builder(this).setTitle(t("Delete permanently?","¿Eliminar definitivamente?","确定永久删除？"))
+                    .setMessage(t("This can't be undone.","Esta acción no se puede deshacer.","此操作无法撤销。"))
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(delete,(c,y)->{link.chats.clear(id);chatPeer=null;draw();}).show()).show();
+        });
+        new AlertDialog.Builder(this).setTitle(name).setItems(items.toArray(new String[0]),(d,k)->actions.get(k).run()).show();
+    }
 }
