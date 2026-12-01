@@ -170,6 +170,7 @@ public final class Home extends Activity {
         TextView duration=action((Reception.deadline!=0?lengths[pick]:t("Choose duration","Elegir duración","选择时长"))+"  ›",()->new AlertDialog.Builder(this).setItems(lengths,(d,k)->{
             link.prefs.edit().putInt("duration",k).apply();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},8);
             startForegroundService(new Intent(this,Reception.class).putExtra("minutes",minutes[k]));
+            backgroundTip();
         }).show());duration.setEnabled(sw.isChecked());duration.setAlpha(sw.isChecked()?1f:0.5f);setting(c,t("Background reception","Recepción en segundo plano","后台接收"),duration);
         if(Reception.deadline!=0)c.addView(action(t("End now","Finalizar","提前结束"),()->stopService(new Intent(this,Reception.class))));
         String[] langs={t("System","Sistema","跟随系统"),"简体中文","Español","English"},codes={"","zh","es","en"};
@@ -205,6 +206,19 @@ public final class Home extends Activity {
     TextView status(boolean online,String text){
         TextView v=label("",13,muted);android.text.SpannableString s=new android.text.SpannableString((online?"● ":"○ ")+text);
         s.setSpan(new android.text.style.ForegroundColorSpan(online?0xff4ade80:0xff82909a),0,1,0);v.setText(s);return v;
+    }
+    /** Some vendors cut network for background apps; explain once and offer the app's system settings. */
+    void backgroundTip(){
+        if(link.prefs.getBoolean("backgroundTip",false))return;
+        link.prefs.edit().putBoolean("backgroundTip",true).apply();
+        new AlertDialog.Builder(this).setTitle(t("Background reception","Recepción en segundo plano","后台接收"))
+            .setMessage(t("Nearby devices can reach Arcus in the background. Some phones also block internet for apps in the background, so web device messages may wait until you open Arcus. You can allow Arcus to run in the background in the system settings.",
+                "Los dispositivos cercanos pueden comunicarse con Arcus en segundo plano. Algunos teléfonos bloquean internet a las apps en segundo plano, así que los mensajes web pueden esperar hasta que abras Arcus. Puedes permitir que Arcus funcione en segundo plano en los ajustes del sistema.",
+                "后台接收时，附近的设备可以正常给 Arcus 发消息和文件。部分手机会在后台切断应用的外网，网页设备的消息可能要等打开 Arcus 后才收到。可以在系统设置里允许 Arcus 后台运行。"))
+            .setNegativeButton(t("Later","Más tarde","以后再说"),null)
+            .setPositiveButton(t("Open settings","Abrir ajustes","打开系统设置"),(d,k)->{
+                try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}
+            }).show();
     }
     boolean wide(){Configuration c=getResources().getConfiguration();return c.orientation==Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=600;}
     void selectable(LinearLayout card,String id){

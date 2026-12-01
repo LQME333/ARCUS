@@ -30,7 +30,8 @@ final class WebDevices {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
-    private boolean running;
+    private boolean running, polling;
+    private final ExecutorService fetch = Executors.newCachedThreadPool();
     WebDevices(Link link) {
         this.link = link;
         this.context = link.context;
@@ -94,7 +95,15 @@ final class WebDevices {
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
         if(token().isEmpty()){main.postDelayed(this,3000);return;}
-        io.execute(()->{try{poll();}catch(Exception ignored){}finally{main.post(()->{if(running)main.postDelayed(this,3000);});}});
+        if(polling)return; // one poll at a time, even if start() is called again
+        polling=true;
+        io.execute(()->{
+            // Some phones cut background network silently; bound each poll so the loop always continues.
+            java.util.concurrent.Future<?> f=fetch.submit(()->{poll();return null;});
+            try{f.get(25,java.util.concurrent.TimeUnit.SECONDS);}
+            catch(Exception e){f.cancel(true);android.util.Log.w("ArcusWeb","sync failed: "+e);}
+            finally{main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,3000);}});}
+        });
     }};
     void start(){running=true;main.removeCallbacks(tick);main.post(tick);}
     void stop(){running=false;main.removeCallbacks(tick);}
