@@ -274,7 +274,7 @@
     },
     {
       "name": "timed_receive_help",
-      "value": "Requires auto-save. HarmonyOS may pause receipt of new files and messages shortly after you leave Arcus or lock the screen. Reopen Arcus to resume."
+      "value": "Turn on auto-save first. During the receiving period, Arcus keeps receiving in the background or when the screen is locked, and notifies you about new messages and files."
     },
     {
       "name": "chat_received_notification",

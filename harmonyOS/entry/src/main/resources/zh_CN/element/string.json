@@ -274,7 +274,7 @@
     },
     {
       "name": "timed_receive_help",
-      "value": "需要开启自动保存。切到后台或锁屏后，鸿蒙可能很快暂停接收新文件和消息。重新打开 Arcus 即可恢复。"
+      "value": "需要开启自动保存。在接收时段内，Arcus 切到后台或锁屏后也会继续接收，并在收到消息和文件时通知你。"
     },
     {
       "name": "chat_received_notification",

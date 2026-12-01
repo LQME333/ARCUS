@@ -274,7 +274,7 @@
     },
     {
       "name": "timed_receive_help",
-      "value": "Requiere guardado automático. HarmonyOS puede pausar la recepción de nuevos archivos y mensajes al salir de Arcus o bloquear la pantalla. Vuelve a abrir Arcus para reanudarla."
+      "value": "Activa primero el guardado automático. Durante el periodo de recepción, Arcus sigue recibiendo en segundo plano o con la pantalla bloqueada y te avisa de los mensajes y archivos nuevos."
     },
     {
       "name": "chat_received_notification",

@@ -121,6 +121,10 @@ export class Runtime {
   private debounce: number = -1;
   private backgroundTask: boolean = false;
   private backgroundFiles: number = 0;
+  // HarmonyOS suspends background apps; a continuous task keeps Arcus reachable while a transfer runs
+  // or while the user chose to keep receiving in the background.
+  private transferRunning: boolean = false;
+  private receiveRunning: boolean = false;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -194,7 +198,7 @@ export class Runtime {
       },
       chatAttachment: (path: string, file: FileInfo, peer: string): Promise<void> =>
         this.archiveChatFile(peer, path, file, false),
-      running: (running: boolean): Promise<void> => this.continuousTask(running),
+      running: (running: boolean): Promise<void> => { this.transferRunning = running; return this.syncContinuousTask(); },
       idle: (): void => this.stopInBackground(),
       foreground: (): boolean => this.foreground || this.receiveInBackground(),
       batchName: (count: number): string => this.string('transfer_batch_name', String(count))
@@ -359,6 +363,8 @@ export class Runtime {
       if (value !== this.desiredForeground) { return; }
       if (value && this.state.receiveUntil !== 0 && !this.timedReceiveActive()) { this.endTimedReceive(); }
       if (value) {
+        this.receiveRunning = false;
+        await this.syncContinuousTask();
         this.foreground = true;
         try { await this.http.resume(PORT); } catch (_) { this.notice('device_network_issue'); }
         try { await this.clipboard.start(); } catch (_) { this.notice('clipboard_unavailable'); }
@@ -367,12 +373,16 @@ export class Runtime {
       } else {
         await this.clipboard.stop();
         if (this.receiveInBackground()) {
+          this.receiveRunning = true;
+          await this.syncContinuousTask();
           if (this.desktopReceiveEnabled()) { await this.http.resume(PORT); }
           else { await this.http.start(PORT); }
           await this.discovery.start();
           this.startDiscoveryTick();
           return;
         }
+        this.receiveRunning = false;
+        await this.syncContinuousTask();
         clearInterval(this.tick);
         await this.discovery.stop();
         if (!this.files.active) { await this.http.stop(); }
@@ -422,6 +432,10 @@ export class Runtime {
     this.enqueueLifecycle(async (): Promise<void> => {
       if (!this.desiredForeground && !this.receiveInBackground() && !this.files.active) { await this.http.stop(); }
     });
+  }
+
+  private syncContinuousTask(): Promise<void> {
+    return this.continuousTask(this.transferRunning || this.receiveRunning);
   }
 
   private async continuousTask(running: boolean): Promise<void> {
