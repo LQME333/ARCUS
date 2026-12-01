@@ -43,6 +43,7 @@ final class Link {
     final String fingerprint;
     final Clipboard clipboard;
     final Chats chats;
+    final WebDevices web;
     static String id(){ return UUID.randomUUID().toString(); }
     static class Peer {
         final String host,name,id; final int port,icon; final boolean chat; final long seen=SystemClock.elapsedRealtime();
@@ -87,6 +88,7 @@ final class Link {
         fingerprint=prefs.getString("fingerprint",id());prefs.edit().putString("fingerprint",fingerprint).apply();
         clipboard = new Clipboard(this);
         chats = new Chats(c);
+        web = new WebDevices(this);
         inbox=new File(c.getFilesDir(),"received");inbox.mkdirs();
         File[] stale=c.getCacheDir().listFiles((d,n)->n.startsWith("arcus-part-"));if(stale!=null)for(File f:stale)f.delete();
         timer.scheduleWithFixedDelay(()->{try{tick();}catch(Exception ignored){}},0,5,TimeUnit.SECONDS);

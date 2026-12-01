@@ -42,15 +42,22 @@ public final class Home extends Activity {
     final Handler main=new Handler(Looper.getMainLooper());
     String t(String en,String es,String zh){return link.tr(en,es,zh);}
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=new WebDevices(this);
+    @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;askNotifications();
         if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);}
         draw();
     }
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());}
     @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
-    @Override protected void onStop(){super.onStop();web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
+    @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
-    @Override protected void onDestroy(){web.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(web.home==this)web.home=null;super.onDestroy();}
+    /** Asks once, on first launch, so background reception can show messages and files. */
+    void askNotifications(){
+        if(Build.VERSION.SDK_INT<33||link.prefs.getBoolean("askedNotifications",false))return;
+        link.prefs.edit().putBoolean("askedNotifications",true).apply();
+        if(checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9);
+    }
     @Override public void onBackPressed(){if(settings){settings=false;draw();}else if(chatPeer!=null&&!wide()){chatPeer=null;draw();}else super.onBackPressed();}
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);

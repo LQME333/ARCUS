@@ -2,6 +2,7 @@ package app.arcus.transfer;
 
 import android.app.AlertDialog;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Build;
@@ -21,14 +22,19 @@ import android.provider.OpenableColumns;
 /** Web device credentials stay in app preferences; chat rows are private to the application. */
 final class WebDevices {
     private static final String SERVICE = "https://arcus-transfer.arcus-lqme.workers.dev";
-    private final Home home;
+    private final Link link;
+    private final Context context;
+    /** The visible activity, if any; polling and notifications also run without one during background reception. */
+    volatile Home home;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
     private boolean running;
-    WebDevices(Home home) {
-        this.home = home;
-        db = home.openOrCreateDatabase("web-chat", 0, null);
+    WebDevices(Link link) {
+        this.link = link;
+        this.context = link.context;
+        db = context.openOrCreateDatabase("web-chat", 0, null);
         db.execSQL("CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,peer TEXT,body TEXT,file TEXT,outgoing INTEGER)");
     }
     private JSONObject request(String operation, JSONObject payload, String token) throws Exception {
@@ -51,11 +57,11 @@ final class WebDevices {
             }
         }finally{conn.disconnect();}
     }
-    private String token(){return home.link.prefs.getString("webSecret","");}
+    private String token(){return link.prefs.getString("webSecret","");}
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
     interface Work {void run()throws Exception;}
     private void submit(Work work){
-        io.execute(()->{try{work.run();}catch(Exception e){home.main.post(()->{if(!home.isDestroyed())home.toast(e.getMessage());});}});
+        io.execute(()->{try{work.run();}catch(Exception e){main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.toast(e.getMessage());});}});
     }
     void pair(){
         if(!token().isEmpty()){issue();return;}
@@ -66,16 +72,16 @@ final class WebDevices {
             .setPositiveButton("注册",(dialog,index)->{
                 String ticket=key.getText().toString().trim();
                 submit(()->{
-                    String secret=home.link.prefs.getString("webRegistrationSecret","");
+                    String secret=link.prefs.getString("webRegistrationSecret","");
                     if(secret.isEmpty()){
                         byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
                         StringBuilder hex=new StringBuilder();
                         for(byte b:bytes)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
                         secret=hex.toString();
-                        home.link.prefs.edit().putString("webRegistrationSecret",secret).commit();
+                        link.prefs.edit().putString("webRegistrationSecret",secret).commit();
                     }
-                    request("enroll",new JSONObject().put("id",home.link.fingerprint).put("name",home.link.prefs.getString("alias",Build.MODEL)).put("secret",secret),ticket);
-                    home.link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
+                    request("enroll",new JSONObject().put("id",link.fingerprint).put("name",link.prefs.getString("alias",Build.MODEL)).put("secret",secret),ticket);
+                    link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
                     showCode();
                 });
             }).show();
@@ -83,15 +89,15 @@ final class WebDevices {
     private void issue(){submit(this::showCode);}
     private void showCode()throws Exception{
         String code=api("code",new JSONObject()).getString("code");
-        home.main.post(()->{if(!home.isDestroyed())new AlertDialog.Builder(home).setTitle("配对网页版").setMessage(code+"\n\n5 分钟内有效，仅可使用一次。").setNeutralButton("换一个码",(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle("配对网页版").setMessage(code+"\n\n5 分钟内有效，仅可使用一次。").setNeutralButton("换一个码",(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
-        if(token().isEmpty()){home.main.postDelayed(this,3000);return;}
-        io.execute(()->{try{poll();}catch(Exception ignored){}finally{home.main.post(()->{if(running)home.main.postDelayed(this,3000);});}});
+        if(token().isEmpty()){main.postDelayed(this,3000);return;}
+        io.execute(()->{try{poll();}catch(Exception ignored){}finally{main.post(()->{if(running)main.postDelayed(this,3000);});}});
     }};
-    void start(){running=true;home.main.removeCallbacks(tick);home.main.post(tick);}
-    void stop(){running=false;home.main.removeCallbacks(tick);}
+    void start(){running=true;main.removeCallbacks(tick);main.post(tick);}
+    void stop(){running=false;main.removeCallbacks(tick);}
     void close(){stop();io.execute(db::close);io.shutdown();}
     private void poll()throws Exception{
         long after=android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null);
@@ -101,51 +107,56 @@ final class WebDevices {
         try{
             for(int i=0;i<rows.length();i++){
                 JSONObject m=rows.getJSONObject(i);
-                boolean sent=m.getString("sender").equals(home.link.fingerprint);
+                boolean sent=m.getString("sender").equals(link.fingerprint);
                 ContentValues values=new ContentValues();
                 values.put("seq",m.getLong("seq"));values.put("peer",m.getString(sent?"recipient":"sender"));
                 values.put("outgoing",sent?1:0);values.put("body",m.getString("body"));
                 if(!m.isNull("file"))values.put("file",m.getString("file"));
-                db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE);
+                boolean inserted=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+                if(inserted&&!sent&&link.ui==null){
+                    String from=m.getString("sender"),who=from;
+                    for(int k=0;k<next.length();k++){JSONObject p=next.optJSONObject(k);if(from.equals(p.optString("id")))who=p.optString("name",from);}
+                    Notify.message(context,link,who,m.isNull("file")?m.getString("body"):m.getString("file"));
+                }
             }
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
-        home.main.post(()->{
+        main.post(()->{
             if(!running)return;
             boolean changed=!peers.toString().equals(next.toString());
             peers=next;
-            if(changed||rows.length()>0)home.refresh();
+            Home h=home;if(h!=null&&(changed||rows.length()>0))h.refresh();
         });
     }
     /** Asks twice, then removes the web device from the service and its chat rows from this phone. */
     void confirmDelete(String id,String name,Runnable after){
-        String delete=home.t("Delete device","Eliminar dispositivo","删除设备");
-        new AlertDialog.Builder(home).setTitle(home.t("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))
-            .setMessage(name+"\n\n"+home.t(
+        String delete=link.tr("Delete device","Eliminar dispositivo","删除设备");
+        new AlertDialog.Builder(home).setTitle(link.tr("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))
+            .setMessage(name+"\n\n"+link.tr(
                 "This web device is removed from Arcus on every Mac and phone, together with its messages and files on the Arcus service. The conversation on this phone is deleted too. The browser must pair again to return.",
                 "Este dispositivo web se quitará de Arcus en todos los Mac y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este teléfono. El navegador tendrá que vincularse de nuevo para volver.",
                 "这个网页设备会从所有 Mac 和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。"))
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(delete,(first,a)->new AlertDialog.Builder(home)
-                .setTitle(home.t("Delete permanently?","¿Eliminar definitivamente?","确定永久删除？"))
-                .setMessage(home.t("This can't be undone.","Esta acción no se puede deshacer.","此操作无法撤销。"))
+                .setTitle(link.tr("Delete permanently?","¿Eliminar definitivamente?","确定永久删除？"))
+                .setMessage(link.tr("This can't be undone.","Esta acción no se puede deshacer.","此操作无法撤销。"))
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(delete,(second,b)->submit(()->{
                     api("remove",new JSONObject().put("peer",id));
                     db.delete("messages","peer=?",new String[]{id});
                     poll();
-                    home.main.post(after);
+                    main.post(after);
                 })).show())
             .show();
     }
     void rename(String id,String name){
         EditText input=new EditText(home);input.setSingleLine();input.setText(name);input.setSelection(name.length());
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});
-        new AlertDialog.Builder(home).setTitle(home.t("Rename","Cambiar nombre","改名")).setView(input)
+        new AlertDialog.Builder(home).setTitle(link.tr("Rename","Cambiar nombre","改名")).setView(input)
             .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(home.t("Save","Guardar","保存"),(dialog,index)->{
+            .setPositiveButton(link.tr("Save","Guardar","保存"),(dialog,index)->{
                 String value=input.getText().toString().trim();
-                if(value.isEmpty()){home.toast(home.t("Enter a name","Escribe un nombre","请输入名称"));return;}
+                if(value.isEmpty()){home.toast(link.tr("Enter a name","Escribe un nombre","请输入名称"));return;}
                 submit(()->{api("rename",new JSONObject().put("peer",id).put("name",value));poll();});
             }).show();
     }
@@ -174,12 +185,12 @@ final class WebDevices {
         submit(()->{
             for(Uri uri:uris){
                 String name="file";long size;
-                try(Cursor c=home.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
+                try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                     if(c==null||!c.moveToFirst())throw new IOException("unreadable");name=c.getString(0);size=c.getLong(1);
                 }
-                if(size>32L*1024*1024)throw new IOException(home.t("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB"));
+                if(size>32L*1024*1024)throw new IOException(link.tr("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB"));
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(InputStream in=home.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("unreadable");Link.copy(in,bytes,size);}
+                try(InputStream in=context.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("unreadable");Link.copy(in,bytes,size);}
                 api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body","").put("file",name)
                     .put("data",android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)));
             }
@@ -190,9 +201,9 @@ final class WebDevices {
     void save(String seq,String name){
         submit(()->{
             JSONObject data=request("file-json",new JSONObject().put("seq",Long.parseLong(seq)),token());
-            File out=new File(home.getCacheDir(),name);
+            File out=new File(context.getCacheDir(),name);
             try(FileOutputStream f=new FileOutputStream(out)){f.write(android.util.Base64.decode(data.getString("data"),android.util.Base64.DEFAULT));}
-            home.main.post(()->home.exportFile(out,false));
+            main.post(()->{Home h=home;if(h!=null)h.exportFile(out,false);});
         });
     }
 }

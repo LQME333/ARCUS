@@ -20,8 +20,8 @@ public final class Reception extends Service {
             .setSmallIcon(R.drawable.arcus_notification).setContentIntent(home).setOngoing(true)
             .addAction(new Notification.Action.Builder(null,l.tr("Stop","Finalizar","提前结束"),stop).build()).build());
         if(min>0)handler.postDelayed(finish,min*60000L);
-        l.background=true;l.start();l.changed();return START_NOT_STICKY;
+        l.background=true;l.start();l.web.start();l.changed();return START_NOT_STICKY;
     }
-    @Override public void onDestroy(){handler.removeCallbacks(finish);deadline=0;Link l=Link.get(this);l.background=false;l.idle();l.changed();super.onDestroy();}
+    @Override public void onDestroy(){handler.removeCallbacks(finish);deadline=0;Link l=Link.get(this);l.background=false;if(l.ui==null)l.web.stop();l.idle();l.changed();super.onDestroy();}
     @Override public IBinder onBind(Intent i){return null;}
 }
