@@ -1,5 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { display } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
 import { Runtime, runtime, Snapshot } from '../common/Runtime';
@@ -39,6 +39,8 @@ struct Index {
   private foldablePhone: boolean = false;
 
   aboutToAppear(): void {
+    // Shrink the page above the keyboard instead of pushing the chat header off screen.
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     try {
       this.foldablePhone = deviceInfo.deviceType === 'phone' && display.isFoldable();
     } catch (_) {}
