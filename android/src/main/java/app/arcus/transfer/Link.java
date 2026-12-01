@@ -293,6 +293,7 @@ final class Link {
             finally {
                 if (saved != null) {
                     report(tr("Received: ", "Recibido: ", "已收到：") + saved.getName());
+                    Notify.fileReceived(context, this, saved.getName());
                     if (current.auto) {
                         File received = saved;
                         jobs.execute(() -> {

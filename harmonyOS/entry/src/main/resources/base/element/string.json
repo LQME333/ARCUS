@@ -491,6 +491,9 @@
     {"name": "device_delete_failed", "value": "Couldn't delete the device. Check the connection and try again."},
     {"name": "device_rename", "value": "Rename"},
     {"name": "device_name", "value": "Device name"},
-    {"name": "device_rename_failed", "value": "Couldn't rename the device. Use 1 to 64 characters and check the connection."}
+    {"name": "device_rename_failed", "value": "Couldn't rename the device. Use 1 to 64 characters and check the connection."},
+    {"name": "notification_attachment", "value": "Attachment: %s"},
+    {"name": "notification_file_received", "value": "File received"},
+    {"name": "notification_files_received", "value": "%s files received"}
   ]
 }

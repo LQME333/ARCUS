@@ -491,6 +491,9 @@
     {"name": "device_delete_failed", "value": "无法删除设备。请检查网络后重试。"},
     {"name": "device_rename", "value": "改名"},
     {"name": "device_name", "value": "设备名称"},
-    {"name": "device_rename_failed", "value": "无法改名。名称须为 1 到 64 个字符，并请检查网络。"}
+    {"name": "device_rename_failed", "value": "无法改名。名称须为 1 到 64 个字符，并请检查网络。"},
+    {"name": "notification_attachment", "value": "附件：%s"},
+    {"name": "notification_file_received", "value": "已收到文件"},
+    {"name": "notification_files_received", "value": "已收到 %s 个文件"}
   ]
 }

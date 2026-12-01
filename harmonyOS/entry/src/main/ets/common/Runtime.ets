@@ -120,6 +120,7 @@ export class Runtime {
   private flash: number = -1;
   private debounce: number = -1;
   private backgroundTask: boolean = false;
+  private backgroundFiles: number = 0;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -187,6 +188,7 @@ export class Runtime {
       progress: (progress: Transfer): void => this.progress(progress),
       autoSaveDirectory: (): string => this.state.autoSave ? this.saveDestination() : '',
       received: (file: ReceivedFile, autoSaveDirectory: string): void => {
+        this.notifyReceivedFile(file);
         if (autoSaveDirectory === '') { this.addRecent(file); }
         else { void this.saveAutomatically(file, JSON.parse(autoSaveDirectory) as SaveDestination); }
       },
@@ -345,6 +347,7 @@ export class Runtime {
 
   setForeground(value: boolean): void {
     this.desiredForeground = value;
+    if (value) { this.backgroundFiles = 0; }
     let read = false;
     if (value && this.state.chatPeer) { read = this.markChatRead(this.state.chatPeer.info.fingerprint); }
     if (!value) {
@@ -845,34 +848,54 @@ export class Runtime {
     } catch (_) {}
   }
 
-  private async notifyReceivedChat(): Promise<void> {
+  /** Posts a background notification; one id per sender or per kind so newer content replaces older. */
+  private async notifyInBackground(id: number, title: string, text: string): Promise<void> {
     try {
       if (!await notificationManager.isNotificationEnabled() || this.desiredForeground) { return; }
       const launch = await wantAgent.getWantAgent({
         wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
         actionType: wantAgent.OperationType.START_ABILITY,
-        requestCode: 2,
+        requestCode: id,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       });
       if (this.desiredForeground) { return; }
       await notificationManager.publish({
-        id: 2,
+        id: id,
         wantAgent: launch,
         content: {
           notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-          normal: { title: 'Arcus', text: this.string('chat_received_notification') }
+          normal: { title: title, text: text }
         }
       });
     } catch (_) {
-      // Notification availability must not affect acknowledgement of a saved message.
+      // Notification availability must not affect acknowledgement of saved content.
     }
+  }
+
+  private async notifyReceivedChat(peer: string, record: ChatRecord): Promise<void> {
+    const sender = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean =>
+      candidate.info.fingerprint === peer)?.info.alias ??
+      this.chatContacts.find((contact: ChatContact): boolean => contact.id === peer)?.alias ?? 'Arcus';
+    const body = record.kind === 'text' ? record.body : this.string('notification_attachment', record.body);
+    const preview = body.length > 120 ? body.slice(0, 119) + '…' : body;
+    let slot = 0;
+    for (let i = 0; i < peer.length; i++) { slot = (slot * 31 + peer.charCodeAt(i)) % 900; }
+    await this.notifyInBackground(100 + slot, sender, preview || this.string('chat_received_notification'));
+  }
+
+  private notifyReceivedFile(file: ReceivedFile): void {
+    if (this.desiredForeground) { this.backgroundFiles = 0; return; }
+    this.backgroundFiles++;
+    const text = this.backgroundFiles === 1 ? file.name :
+      this.string('notification_files_received', String(this.backgroundFiles));
+    void this.notifyInBackground(3, this.string('notification_file_received'), text);
   }
 
   private async appendChat(peer: string, record: ChatRecord, source: string = ''): Promise<void> {
     const result = await this.conversations.append(peer, record, source, !record.outgoing);
     if (result.inserted) {
       this.rememberChatContact(peer);
-      if (!record.outgoing && !this.desiredForeground) { void this.notifyReceivedChat(); }
+      if (!record.outgoing && !this.desiredForeground) { void this.notifyReceivedChat(peer, record); }
       if (!record.outgoing && !(this.desiredForeground && this.state.chatPeer?.info.fingerprint === peer) &&
         !this.unreadChats.has(peer)) {
         this.unreadChats.add(peer);

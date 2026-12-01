@@ -46,7 +46,7 @@ public final class Home extends Activity {
         draw();
     }
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);if(exporting!=null)b.putString("export",exporting.getName());}
-    @Override protected void onStart(){super.onStart();web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
+    @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
     @Override protected void onStop(){super.onStop();web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
     @Override protected void onDestroy(){web.close();super.onDestroy();}
