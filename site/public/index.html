@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Arcus · 在设备之间直接传文件</title>
+<meta name="description" content="Arcus 在同一 Wi-Fi 下的 Mac、Windows、Android 与华为设备之间直接传文件、同步剪贴板和聊天。">
+<link rel="icon" href="/img/arcus.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#top"><img src="/img/arcus.svg" width="32" height="32" alt=""><span>Arcus</span><em data-i18n="beta">Beta</em></a>
+  <nav>
+    <a href="#download" data-i18n="nav_download">下载</a>
+    <a href="#features" data-i18n="nav_features">功能</a>
+    <a href="#faq" data-i18n="nav_faq">常见问题</a>
+    <select id="lang" aria-label="Language">
+      <option value="zh">中文</option><option value="es">Español</option><option value="en">English</option>
+    </select>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="copy">
+      <h1 data-i18n="hero_title">在你的设备之间，<br>直接传文件。</h1>
+      <p data-i18n="hero_text">同一个 Wi-Fi 下自动发现彼此，不用账号、不用数据线，也不经过云端。</p>
+      <div class="cta">
+        <a class="primary" id="smart" href="#download" data-i18n="cta_download">免费下载</a>
+        <a class="ghost" href="https://arcus-transfer.arcus-lqme.workers.dev" data-i18n="cta_web">打开网页版</a>
+      </div>
+      <p class="meta" data-i18n="hero_meta">0.6.0 测试版 · macOS · Android · HarmonyOS · Web</p>
+    </div>
+    <div class="scene" aria-hidden="true">
+      <svg viewBox="0 0 520 360">
+        <defs>
+          <linearGradient id="or" x1="0" x2="1"><stop offset="0" stop-color="#FFC08A"/><stop offset="1" stop-color="#FF7A1A"/></linearGradient>
+          <linearGradient id="pu" x1="1" x2="0"><stop offset="0" stop-color="#C9B0FF"/><stop offset="1" stop-color="#7C3AED"/></linearGradient>
+        </defs>
+        <g class="device">
+          <rect x="22" y="96" width="210" height="136" rx="14"/>
+          <rect x="6" y="236" width="242" height="14" rx="7"/>
+          <rect x="42" y="116" width="170" height="96" rx="6" class="screen"/>
+        </g>
+        <g class="device">
+          <rect x="388" y="70" width="110" height="214" rx="22"/>
+          <rect x="402" y="92" width="82" height="170" rx="10" class="screen"/>
+        </g>
+        <path class="arc" d="M200 120 C 280 30, 340 30, 400 110" stroke="url(#or)"/>
+        <path class="arc back" d="M400 230 C 330 320, 270 320, 200 220" stroke="url(#pu)"/>
+        <g class="file f1"><rect x="-14" y="-18" width="28" height="36" rx="5" fill="url(#or)"/></g>
+        <g class="file f2"><rect x="-14" y="-18" width="28" height="36" rx="5" fill="url(#pu)"/></g>
+      </svg>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2 data-i18n="dl_title">下载 Arcus</h2>
+    <p class="lead" data-i18n="dl_lead">测试版本，欢迎试用并反馈问题。</p>
+    <div class="grid downloads">
+      <article class="card" data-os="mac">
+        <svg class="os" viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.8zM14.1 5.8c.6-.8 1.1-1.8 1-2.8-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.7-1 2.7 1 .1 2.1-.5 2.7-1.3z"/></svg>
+        <h3>macOS</h3>
+        <p data-i18n="req_mac">Apple 芯片 · macOS 26 或更高</p>
+        <div class="actions">
+          <a class="primary" href="/downloads/Arcus-macOS.dmg" download>DMG</a>
+          <a class="ghost" href="/downloads/Arcus-macOS.zip" download>ZIP</a>
+        </div>
+        <small data-i18n="note_mac">首次打开如被拦截：系统设置 → 隐私与安全性 → 仍要打开。</small>
+      </article>
+      <article class="card" data-os="android">
+        <svg class="os" viewBox="0 0 24 24"><path d="M17.5 9.2l1.6-2.8a.4.4 0 00-.7-.4l-1.6 2.8A9.6 9.6 0 0012 7.9c-1.7 0-3.3.3-4.8.9L5.6 6a.4.4 0 00-.7.4l1.6 2.8A9 9 0 002 16.3h20a9 9 0 00-4.5-7.1zM7.5 13.6a1 1 0 110-2 1 1 0 010 2zm9 0a1 1 0 110-2 1 1 0 010 2z"/></svg>
+        <h3>Android</h3>
+        <p data-i18n="req_android">Android 10 或更高</p>
+        <div class="actions"><a class="primary" href="/downloads/Arcus-Android.apk" download>APK</a></div>
+        <small data-i18n="note_android">安装时允许「来自此来源的应用」。</small>
+      </article>
+      <article class="card" data-os="harmony">
+        <svg class="os" viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 2.2a6.8 6.8 0 016.6 5.2H5.4A6.8 6.8 0 0112 5.2zm0 13.6a6.8 6.8 0 01-6.6-5.2h13.2a6.8 6.8 0 01-6.6 5.2z"/></svg>
+        <h3>HarmonyOS</h3>
+        <p data-i18n="req_harmony">HarmonyOS 6.0 或更高</p>
+        <div class="actions"><span class="soon" data-i18n="soon_appgallery">即将上架华为应用市场</span></div>
+        <small data-i18n="note_harmony">国内版只使用局域网功能。</small>
+      </article>
+      <article class="card" data-os="windows">
+        <svg class="os" viewBox="0 0 24 24"><path d="M3 5.5l7.4-1v7H3zm8.4-1.2L21 3v8.5h-9.6zM3 12.5h7.4v7L3 18.5zm8.4 0H21V21l-9.6-1.3z"/></svg>
+        <h3>Windows</h3>
+        <p data-i18n="req_windows">Windows 10 或更高</p>
+        <div class="actions"><span class="soon" data-i18n="soon">即将推出</span></div>
+        <small data-i18n="note_windows">正在开发中。</small>
+      </article>
+      <article class="card" data-os="web">
+        <svg class="os" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6h-3a15.6 15.6 0 00-1.4-3.6A8 8 0 0118.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 010-4h3.4a16.5 16.5 0 000 4zm.8 2h3c.3 1.3.8 2.5 1.4 3.6A8 8 0 015.1 16zm3-8h-3a8 8 0 014.4-3.6C8.9 5.5 8.4 6.7 8.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 010-4h4.6a14.7 14.7 0 010 4zm.2 5.6c.6-1.1 1.1-2.3 1.4-3.6h3a8 8 0 01-4.4 3.6zm1.8-5.6a16.5 16.5 0 000-4h3.4a8.2 8.2 0 010 4z"/></svg>
+        <h3 data-i18n="web">网页版</h3>
+        <p data-i18n="req_web">Chrome、Edge、Safari 及国内主流浏览器</p>
+        <div class="actions"><a class="primary" href="https://arcus-transfer.arcus-lqme.workers.dev" data-i18n="open">打开</a></div>
+        <small data-i18n="note_web">用 Mac 或手机上的 Arcus 配对后使用。</small>
+      </article>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2 data-i18n="ft_title">简单、快速、留在本地</h2>
+    <div class="grid features">
+      <div class="feature"><span class="dot or"></span><h3 data-i18n="f1_t">自动发现</h3><p data-i18n="f1_d">打开 Arcus，同一网络里的设备会自动出现。</p></div>
+      <div class="feature"><span class="dot pu"></span><h3 data-i18n="f2_t">大文件、多文件</h3><p data-i18n="f2_d">一次最多 30 个文件，单个文件至少支持 1 GiB。</p></div>
+      <div class="feature"><span class="dot or"></span><h3 data-i18n="f3_t">剪贴板同步</h3><p data-i18n="f3_d">在一台设备上复制，在另一台上粘贴。可随时关闭。</p></div>
+      <div class="feature"><span class="dot pu"></span><h3 data-i18n="f4_t">设备聊天</h3><p data-i18n="f4_d">给自己的设备发文字和附件，历史记录保存在本机。</p></div>
+      <div class="feature"><span class="dot or"></span><h3 data-i18n="f5_t">离线也能排队</h3><p data-i18n="f5_d">对方不在线时先排队，重新连上后自动发送。</p></div>
+      <div class="feature"><span class="dot pu"></span><h3 data-i18n="f6_t">数据不出局域网</h3><p data-i18n="f6_d">设备之间直接传输，不需要注册账号。</p></div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2 data-i18n="faq_title">常见问题</h2>
+    <details><summary data-i18n="q1">Arcus 免费吗？</summary><p data-i18n="a1">免费。测试期间所有功能都可以使用。</p></details>
+    <details><summary data-i18n="q2">需要连接互联网吗？</summary><p data-i18n="a2">不需要。设备在同一个 Wi-Fi 下就能互相发现和传输。只有网页版需要联网。</p></details>
+    <details><summary data-i18n="q3">Mac 提示「无法打开」怎么办？</summary><p data-i18n="a3">测试版还没有经过 Apple 公证。打开「系统设置 → 隐私与安全性」，在下方点「仍要打开」即可。</p></details>
+    <details><summary data-i18n="q4">网页版的数据安全吗？</summary><p data-i18n="a4">测试版的网页消息会经过 Arcus 服务转发。后续版本会改为扫码配对和端到端加密。</p></details>
+  </section>
+</main>
+
+<footer>
+  <img src="/img/arcus.svg" width="22" height="22" alt="">
+  <span>Arcus 0.6.0 Beta</span>
+</footer>
+</body>
+</html>
