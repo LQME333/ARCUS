@@ -247,10 +247,12 @@ export struct ConversationPanel {
         .enterKeyType(EnterKeyType.Send)
         .onChange((value: string): void => { this.draft = value; })
         .onSubmit((): void => { void this.send(); })
-      Button({ type: ButtonType.Circle }) {
-        Image($r('app.media.arcus_action_send')).width(20).height(20)
-      }
-      .width(40).height(40).backgroundColor($r('app.color.symbol_well'))
+      // Shared design: the send button uses the orange-to-violet brand gradient on every platform.
+      Button($r('app.string.chat_send_short'), { type: ButtonType.Capsule })
+      .height(40).padding({ left: 16, right: 16 }).fontSize(15).fontWeight(FontWeight.Medium).fontColor(Color.White)
+      .backgroundColor(Color.Transparent)
+      .linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] })
+      .opacity(this.online && this.peer.info.arcusChat === true && !this.sending && this.draft.trim() !== '' ? 1 : 0.45)
       .accessibilityText($r('app.string.chat_send'))
       .enabled(this.online && this.peer.info.arcusChat === true && !this.sending && this.draft.trim() !== '')
       .onClick((): void => { void this.send(); })

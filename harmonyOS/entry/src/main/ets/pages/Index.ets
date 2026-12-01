@@ -391,7 +391,7 @@ struct Index {
         .width(this.narrowSplit ? 30 : 38).aspectRatio(1)
         .borderRadius(this.narrowSplit ? 9 : 13).backgroundColor($r('app.color.symbol_well'))
         .accessibilityLevel('no-hide-descendants')
-        .onClick((): void => this.selectPeer(peer))
+        .onClick((): void => this.openPeer(peer))
         Column({ space: 5 }) {
           Text(peer.info.alias).fontSize(this.narrowSplit ? 15 : 17).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.ink')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -403,7 +403,7 @@ struct Index {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        .onClick((): void => this.selectPeer(peer))
+        .onClick((): void => this.openPeer(peer))
 
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.arcus_action_send')).width(this.narrowSplit ? 18 : 22).aspectRatio(1)
@@ -432,6 +432,13 @@ struct Index {
     .attributeModifier(this.peerMaterial)
     .border({ width: 0.8, color: this.view.chatPeer?.info.fingerprint === peer.info.fingerprint ?
       $r('app.color.warm_ink') : $r('app.color.surface_edge') })
+  }
+
+  /** Tapping the device itself opens its conversation; sharing from another app still picks a target. */
+  private openPeer(peer: Peer): void {
+    if (this.view.shared) { this.selectPeer(peer); return; }
+    this.activePeer = undefined;
+    if (this.view.chatPeer?.info.fingerprint !== peer.info.fingerprint) { this.service?.openChat(peer); }
   }
 
   private selectPeer(peer: Peer): void {

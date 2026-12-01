@@ -494,6 +494,7 @@
     {"name": "device_rename_failed", "value": "No se pudo cambiar el nombre. Usa entre 1 y 64 caracteres y comprueba la conexión."},
     {"name": "notification_attachment", "value": "Adjunto: %s"},
     {"name": "notification_file_received", "value": "Archivo recibido"},
-    {"name": "notification_files_received", "value": "%s archivos recibidos"}
+    {"name": "notification_files_received", "value": "%s archivos recibidos"},
+    {"name": "chat_send_short", "value": "Enviar"}
   ]
 }
