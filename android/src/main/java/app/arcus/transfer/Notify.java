@@ -24,7 +24,7 @@ final class Notify {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         n.notify(2, new Notification.Builder(c, "events")
             .setContentTitle(l.tr("File received", "Archivo recibido", "已收到文件")).setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(open).setAutoCancel(true).build());
+            .setSmallIcon(R.drawable.arcus_notification).setContentIntent(open).setAutoCancel(true).build());
     }
 
     static void reset(Context c) {

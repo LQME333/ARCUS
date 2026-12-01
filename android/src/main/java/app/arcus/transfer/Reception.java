@@ -17,7 +17,7 @@ public final class Reception extends Service {
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,Reception.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
         String title=l.tr("Background reception","Recepción en segundo plano","后台接收");
         startForeground(1,new Notification.Builder(this,"receive").setContentTitle("Arcus").setContentText(title)
-            .setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(home).setOngoing(true)
+            .setSmallIcon(R.drawable.arcus_notification).setContentIntent(home).setOngoing(true)
             .addAction(new Notification.Action.Builder(null,l.tr("Stop","Finalizar","提前结束"),stop).build()).build());
         if(min>0)handler.postDelayed(finish,min*60000L);
         l.background=true;l.start();l.changed();return START_NOT_STICKY;
