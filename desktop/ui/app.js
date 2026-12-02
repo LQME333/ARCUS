@@ -5,14 +5,16 @@ const L = {
     received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.', decline: 'Rechazar', accept: 'Aceptar',
     settings: 'Ajustes', device_name: 'Nombre del dispositivo', save: 'Guardar', auto_save: 'Aceptar archivos automáticamente', change: 'Cambiar', done: 'Listo',
     send: 'Enviar archivos', wants: '%s quiere enviarte %s archivo(s)', sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
+    port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.',
     sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó' },
   en: { remote: 'Remote (Beta)', nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', activity: 'Transfer',
     received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.', decline: 'Decline', accept: 'Accept',
     settings: 'Settings', device_name: 'Device name', save: 'Save', auto_save: 'Accept files automatically', change: 'Change', done: 'Done',
     send: 'Send files', wants: '%s wants to send you %s file(s)', sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
+    port_moved: 'Another app (for example LocalSend) uses port 53317, so Arcus now uses %s.', network_issue: 'Local network unavailable (%s). Check the firewall or close the app using the port.',
     sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined' }
 };
-const ZH = { send: '发送文件', wants: '%s 想发送 %s 个文件给你', sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
+const ZH = { port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。', send: '发送文件', wants: '%s 想发送 %s 个文件给你', sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
   sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了' };
 const lang = (window.arcus.language || 'zh').slice(0, 2);
 const table = L[lang] || {};
@@ -76,7 +78,11 @@ window.arcus.onOffer(o => {
   $('#offer').showModal();
 });
 window.arcus.onOfferClosed(id => { if (id === offerId) $('#offer').close(); });
-window.arcus.onIssue(code => { $('#issue').hidden = false; $('#issue').textContent = 'Network: ' + code; });
+window.arcus.onIssue(code => {
+  $('#issue').hidden = false;
+  const port = /^port:(\d+)$/.exec(code);
+  $('#issue').textContent = port ? t('port_moved', port[1]) : t('network_issue', code);
+});
 $('#accept').onclick = () => { window.arcus.answer(offerId, true); $('#offer').close(); };
 $('#decline').onclick = () => { window.arcus.answer(offerId, false); $('#offer').close(); };
 $('#remote').onclick = () => window.arcus.remote();

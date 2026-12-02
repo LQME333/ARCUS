@@ -67,8 +67,20 @@ class Lan extends EventEmitter {
   }
 
   async start() {
-    this.server = http.createServer((req, res) => this.handle(req, res).catch(() => { if (!res.headersSent) reply(res, 400); else res.destroy(); }));
-    await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.port, '0.0.0.0', resolve); });
+    // Another app (often LocalSend) may already use 53317. Peers connect to the port we announce,
+    // so fall back to the next free port instead of failing silently. Each attempt uses a fresh
+    // server: Node re-emits the earlier EADDRINUSE when the same server listens again.
+    const listen = port => new Promise((resolve, reject) => {
+      const server = http.createServer((req, res) => this.handle(req, res).catch(() => { if (!res.headersSent) reply(res, 400); else res.destroy(); }));
+      server.once('error', e => { server.close(); reject(e); });
+      server.listen(port, '0.0.0.0', () => resolve(server));
+    });
+    const wanted = this.port;
+    for (let port = wanted; ; port = port === wanted ? 53319 : port + 1) {
+      try { this.server = await listen(port); this.port = port; break; }
+      catch (e) { if (e.code !== 'EADDRINUSE' || (port !== wanted && port >= 53339)) throw e; }
+    }
+    if (this.port !== wanted) this.emit('issue', 'port:' + this.port);
     this.udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
     this.udp.on('message', (msg, rinfo) => this.discovered(msg, rinfo));
     this.udp.on('error', e => this.emit('issue', e));
