@@ -7,6 +7,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
 const { EventEmitter } = require('node:events');
 
 const PORT = 53317;
@@ -14,6 +15,11 @@ const GROUP = '224.0.0.167';
 const ROOT = '/api/localsend/v2/';
 const MAX_FILES = 30;
 const ONLINE_MS = 15000;
+
+// Every IPv4 address of a real network card. PCs often have virtual adapters (VPN, Hyper-V, VMware),
+// and the system default for multicast can be one of those instead of the Wi-Fi or Ethernet card.
+const ipv4Addresses = () => Object.values(os.networkInterfaces()).flat()
+  .filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 
 const validName = name => typeof name === 'string' && name.length > 0 && Buffer.byteLength(name) <= 255 &&
   name !== '.' && name !== '..' && !/[\\/\u0000-\u001f]/.test(name);
@@ -68,21 +74,48 @@ class Lan extends EventEmitter {
     this.udp.on('error', e => this.emit('issue', e));
     try {
       await new Promise((resolve, reject) => { this.udp.once('error', reject); this.udp.bind(PORT, () => { this.udp.off('error', reject); resolve(); }); });
-      this.udp.addMembership(GROUP); this.udp.setMulticastTTL(1); this.udp.setMulticastLoopback(true);
+      this.udp.setMulticastTTL(1); this.udp.setMulticastLoopback(true);
+      this.joined = new Set();
+      this.joinGroups();
     } catch (e) { this.emit('issue', e); } // transfers still work with peers that find us
+    this.senders = new Map();
     this.announce();
-    this.timer = setInterval(() => { this.announce(); this.prune(); }, 5000);
+    this.timer = setInterval(() => { this.joinGroups(); this.announce(); this.prune(); }, 5000);
+  }
+
+  /** Joins the discovery group on every network card, including ones that appear later. */
+  joinGroups() {
+    if (!this.udp || !this.joined) return;
+    for (const address of ipv4Addresses()) {
+      if (this.joined.has(address)) continue;
+      try { this.udp.addMembership(GROUP, address); this.joined.add(address); } catch {}
+    }
+    if (this.joined.size === 0) { try { this.udp.addMembership(GROUP); this.joined.add('default'); } catch {} }
+  }
+
+  /** A sending socket per network card, so announcements leave through each of them. */
+  sender(address) {
+    let socket = this.senders.get(address);
+    if (socket) return socket;
+    socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    socket.on('error', () => { try { socket.close(); } catch {} this.senders.delete(address); });
+    socket.bind(0, address, () => { try { socket.setMulticastInterface(address); socket.setMulticastTTL(1); } catch {} });
+    this.senders.set(address, socket);
+    return socket;
   }
 
   stop() {
     clearInterval(this.timer);
+    for (const socket of this.senders?.values() ?? []) { try { socket.close(); } catch {} }
     try { this.udp?.close(); } catch {}
     this.server?.close();
   }
 
-  announce() {
-    const data = Buffer.from(JSON.stringify(this.identity(true)));
-    this.udp?.send(data, PORT, GROUP, () => {});
+  announce(request = true) {
+    const data = Buffer.from(JSON.stringify(this.identity(request)));
+    const addresses = ipv4Addresses();
+    if (addresses.length === 0) { this.udp?.send(data, PORT, GROUP, () => {}); return; }
+    for (const address of addresses) this.sender(address).send(data, PORT, GROUP, () => {});
   }
 
   prune() {
@@ -108,7 +141,7 @@ class Lan extends EventEmitter {
       // Answer over HTTP like LocalSend; fall back to a multicast reply.
       this.post({ info, host: rinfo.address }, 'register', this.identity(), 3000)
         .then(body => { try { this.remember(JSON.parse(body), rinfo.address); } catch {} })
-        .catch(() => this.udp?.send(Buffer.from(JSON.stringify(this.identity(false))), PORT, GROUP, () => {}));
+        .catch(() => this.announce(false));
     }
   }
 
