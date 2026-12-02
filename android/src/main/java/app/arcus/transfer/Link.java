@@ -121,10 +121,41 @@ final class Link {
             new Thread(()->accept(ss),"Arcus HTTP").start();
             WifiManager wifi=(WifiManager)context.getSystemService(Context.WIFI_SERVICE);
             lock=wifi.createMulticastLock("Arcus discovery");lock.acquire();
-            MulticastSocket ms=new MulticastSocket(PORT);udp=ms;ms.setTimeToLive(1);ms.joinGroup(InetAddress.getByName("224.0.0.167"));
-            new Thread(()->discover(ms),"Arcus discovery").start();
+            openUdp();
             timer.execute(()->{try{announce(true);}catch(Exception ignored){}});
         }catch(Exception e){stop();report(e.toString());}
+    }
+    /** Discovery socket on 53317, shared with other apps there (LocalSend sets address reuse too).
+     *  Without it Arcus still receives and sends files and finds peers that announce themselves; tick() retries. */
+    private synchronized void openUdp(){
+        if(udp!=null||server==null)return;
+        try{
+            MulticastSocket ms=new MulticastSocket(null);ms.setReuseAddress(true);ms.bind(new InetSocketAddress(PORT));ms.setTimeToLive(1);
+            udp=ms;synchronized(joined){joined.clear();}joinGroups(ms);
+            new Thread(()->discover(ms),"Arcus discovery").start();
+        }catch(IOException e){udp=null;}
+    }
+    private final Set<String> joined=new HashSet<>();
+    /** Network cards on the local network: up, multicast-capable, with a private IPv4 (VPNs and mobile data excluded). */
+    static List<NetworkInterface> cards(){
+        List<NetworkInterface> out=new ArrayList<>();
+        try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){
+            if(!n.isUp()||n.isLoopback()||!n.supportsMulticast())continue;
+            for(InetAddress a:Collections.list(n.getInetAddresses()))if(a instanceof Inet4Address&&(a.isSiteLocalAddress()||a.isLinkLocalAddress())){out.add(n);break;}
+        }}catch(Exception ignored){}
+        return out;
+    }
+    /** Joins the group on every card, so a VPN holding the default route does not hide the Wi-Fi. */
+    private void joinGroups(MulticastSocket ms){
+        InetSocketAddress group=new InetSocketAddress("224.0.0.167",PORT);Set<String> now=new HashSet<>();
+        synchronized(joined){
+            for(NetworkInterface n:cards()){
+                now.add(n.getName());if(joined.contains(n.getName()))continue;
+                try{ms.joinGroup(group,n);joined.add(n.getName());}catch(IOException ignored){}
+            }
+            joined.retainAll(now);
+            if(joined.isEmpty())try{ms.joinGroup(InetAddress.getByName("224.0.0.167"));joined.add("");}catch(IOException ignored){}
+        }
     }
     /** HTTP port in use; peers connect to the port we announce, so it may move off 53317. */
     volatile int httpPort=PORT;
@@ -167,7 +198,12 @@ final class Link {
     void announce(boolean request)throws Exception{
         MulticastSocket ms=udp;if(ms==null)return;
         byte[] data=identity().put("announce",request).toString().getBytes(StandardCharsets.UTF_8);
-        ms.send(new DatagramPacket(data,data.length,InetAddress.getByName("224.0.0.167"),PORT));
+        DatagramPacket packet=new DatagramPacket(data,data.length,InetAddress.getByName("224.0.0.167"),PORT);
+        synchronized(ms){
+            boolean sent=false;
+            for(NetworkInterface n:cards())try{ms.setNetworkInterface(n);ms.send(packet);sent=true;}catch(IOException ignored){}
+            if(!sent)ms.send(packet);
+        }
     }
     void discover(MulticastSocket ms){
         while(!ms.isClosed())try{
@@ -182,6 +218,7 @@ final class Link {
         if(offer!=null&&!offer.busy&&now-offer.last>65000){discardOffer();idle();}
         receipts.values().removeIf(o -> now-o.last>90000);
         if(peers.values().removeIf(p->now-p.seen>25000))changed();
+        MulticastSocket ms=udp;if(ms==null)openUdp();else joinGroups(ms);
         announce(true);
         clipboard.update();
     }

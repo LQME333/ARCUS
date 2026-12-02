@@ -103,13 +103,21 @@ export class Discovery {
     if (!ipv4(host)) { throw new HttpError(400); }
     const identity = this.identity();
     const payload = JSON.stringify(identity);
-    const endpointInfo = this.identity();
-    endpointInfo.port = PORT;
-    const endpoint: Peer = { info: endpointInfo, host: host, lastSeen: Date.now(), online: true };
-    const data = await HttpClient.post(endpoint, 'register', payload, 3000);
-    const remote = JSON.parse(text(data)) as DeviceInfo;
-    if (!validDevice(remote) || remote.fingerprint === identity.fingerprint) { throw new HttpError(400); }
-    this.remember(remote, host);
+    // 53317 first; Arcus moves to 53319… when another app (often LocalSend) holds it.
+    const ports: number[] = [PORT, 53319, 53320, 53321];
+    for (const port of ports) {
+      const endpointInfo = this.identity();
+      endpointInfo.port = port;
+      const endpoint: Peer = { info: endpointInfo, host: host, lastSeen: Date.now(), online: true };
+      try {
+        const remote = JSON.parse(text(await HttpClient.post(endpoint, 'register', payload, 3000))) as DeviceInfo;
+        if (!validDevice(remote) || remote.fingerprint === identity.fingerprint) { throw new HttpError(400); }
+        this.remember(remote, host);
+        return;
+      } catch (e) {
+        if (port === ports[ports.length - 1]) { throw e as Error; }
+      }
+    }
   }
 
   private async register(peer: Peer): Promise<void> {
