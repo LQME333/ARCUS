@@ -1475,6 +1475,28 @@
         }
       }
     },
+    "port_moved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已自动改用其他端口。"
+          }
+        }
+      }
+    },
     "settings_auto_save": {
       "localizations": {
         "en": {

@@ -107,14 +107,17 @@ final class Link {
         String l=prefs.getString("lang","");if(l.isEmpty())l=Locale.getDefault().getLanguage();
         return l.equals("zh")?zh:l.equals("es")?es:en;
     }
-    JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("arcusFormFactor",context.getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone").put("arcusChat",true).put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",PORT).put("download",false);}
+    JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("arcusFormFactor",context.getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone").put("arcusChat",true).put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",httpPort).put("download",false);}
     void changed(){Home h=ui;if(h!=null)h.refresh();}
     void report(String s){status=s;changed();}
     synchronized void start(){
         clipboard.update();
         if(server!=null)return;
         try{
-            ServerSocket ss=new ServerSocket();ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));server=ss;
+            ServerSocket ss=listen();server=ss;
+            if(httpPort!=PORT)report(tr("Another app (for example LocalSend) uses port 53317, so Arcus switched to port "+httpPort+".",
+                "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el "+httpPort+".",
+                "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已改用 "+httpPort+" 端口。"));
             new Thread(()->accept(ss),"Arcus HTTP").start();
             WifiManager wifi=(WifiManager)context.getSystemService(Context.WIFI_SERVICE);
             lock=wifi.createMulticastLock("Arcus discovery");lock.acquire();
@@ -122,6 +125,18 @@ final class Link {
             new Thread(()->discover(ms),"Arcus discovery").start();
             timer.execute(()->{try{announce(true);}catch(Exception ignored){}});
         }catch(Exception e){stop();report(e.toString());}
+    }
+    /** HTTP port in use; peers connect to the port we announce, so it may move off 53317. */
+    volatile int httpPort=PORT;
+    /** Binds 53317, or 53319… when another app (often LocalSend) already holds it. */
+    private ServerSocket listen()throws IOException{
+        IOException last=null;
+        for(int port=PORT;port<=53339;port=port==PORT?53319:port+1){
+            ServerSocket ss=new ServerSocket();
+            try{ss.setReuseAddress(true);ss.bind(new InetSocketAddress(port));httpPort=port;return ss;}
+            catch(IOException e){last=e;try{ss.close();}catch(IOException ignored){}}
+        }
+        throw last;
     }
     synchronized void idle(){if(ui==null)clipboard.stop();if(ui==null&&!background&&!sending&&offer==null)stop();}
     private synchronized void stop(){

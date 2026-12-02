@@ -152,9 +152,39 @@ final class AppState {
         return "Mac desktop"
     }()
 
+    /// HTTP port this Mac listens on; it moves off 53317 when another app (often LocalSend) holds it.
+    private var httpPort: UInt16 = LocalSend.port
+
     private var info: LocalSend.Device {
         LocalSend.Device(alias: alias, deviceModel: Self.modelFamily, deviceType: "desktop",
-                         fingerprint: fingerprint, arcusChat: true)
+                         fingerprint: fingerprint, port: Int(httpPort), arcusChat: true)
+    }
+
+    /// Listens on 53317, or on 53319… when that port is taken. Peers use the port we announce.
+    private func listen(_ receiver: LocalSendReceiver, port: UInt16 = LocalSend.port) {
+        do {
+            let server = try MiniHTTPServer(port: port) { request, stream in try await receiver.handle(request, stream: stream) }
+            server.start { [weak self] state in
+                Task { @MainActor in
+                    guard let self, self.server === server else { return }
+                    switch state {
+                    case .ready:
+                        self.networkListenerFailed = false
+                        self.httpPort = port
+                        if port != LocalSend.port { self.notice = "port_moved" }
+                        await self.discovery?.announce()
+                    case .failed(let error):
+                        if case .posix(.EADDRINUSE) = error, port < 53339 {
+                            server.stop()
+                            self.listen(receiver, port: port == LocalSend.port ? 53319 : port + 1)
+                        } else { self.networkListenerFailed = true }
+                    case .waiting: self.networkListenerFailed = true
+                    default: break
+                    }
+                }
+            }
+            self.server = server
+        } catch { networkListenerFailed = true }
     }
 
     func start() {
@@ -190,19 +220,7 @@ final class AppState {
         Task { await outbox.recover(); await reloadOutbox() }
         notifications.decision = { [weak self] id, accept in self?.decide(id, accept: accept) }
         notifications.configure(using: localization)
-        do {
-            let server = try MiniHTTPServer { request, stream in try await receiver.handle(request, stream: stream) }
-            server.start { [weak self] state in
-                Task { @MainActor in
-                    switch state {
-                    case .ready: self?.networkListenerFailed = false
-                    case .waiting, .failed: self?.networkListenerFailed = true
-                    default: break
-                    }
-                }
-            }
-            self.server = server
-        } catch { networkListenerFailed = true }
+        listen(receiver)
 
         let discovery = LocalSendDiscovery(device: identity, onPeer: discovered) { [weak self] failed in
             await self?.setDiscoveryIssue(failed)

@@ -124,6 +124,8 @@ export class Runtime {
   // HarmonyOS suspends background apps; a continuous task keeps Arcus reachable while a transfer runs
   // or while the user chose to keep receiving in the background.
   private transferRunning: boolean = false;
+  /** HTTP port in use; it moves off 53317 when another app (often LocalSend) already holds it. */
+  private httpPort: number = PORT;
   private receiveRunning: boolean = false;
 
   constructor(context: common.UIAbilityContext) {
@@ -274,7 +276,7 @@ export class Runtime {
       alias: this.state.alias, version: '2.0', deviceModel: deviceInfo.marketName,
       deviceType: deviceInfo.deviceType === '2in1' ? 'desktop' : 'mobile',
       arcusFormFactor: this.formFactor,
-      fingerprint: this.fingerprint, port: this.emulator ? 53319 : PORT, protocol: 'http', download: false, arcusChat: true
+      fingerprint: this.fingerprint, port: this.emulator ? 53319 : this.httpPort, protocol: 'http', download: false, arcusChat: true
     };
   }
 
@@ -366,7 +368,7 @@ export class Runtime {
         this.receiveRunning = false;
         await this.syncContinuousTask();
         this.foreground = true;
-        try { await this.http.resume(PORT); } catch (_) { this.notice('device_network_issue'); }
+        try { await this.openHttp(true); } catch (_) { this.notice('device_network_issue'); }
         try { await this.clipboard.start(); } catch (_) { this.notice('clipboard_unavailable'); }
         try { await this.discovery.start(); } catch (_) { this.notice('device_network_issue'); }
         this.startDiscoveryTick();
@@ -375,8 +377,7 @@ export class Runtime {
         if (this.receiveInBackground()) {
           this.receiveRunning = true;
           await this.syncContinuousTask();
-          if (this.desktopReceiveEnabled()) { await this.http.resume(PORT); }
-          else { await this.http.start(PORT); }
+          await this.openHttp(this.desktopReceiveEnabled());
           await this.discovery.start();
           this.startDiscoveryTick();
           return;
@@ -432,6 +433,28 @@ export class Runtime {
     this.enqueueLifecycle(async (): Promise<void> => {
       if (!this.desiredForeground && !this.receiveInBackground() && !this.files.active) { await this.http.stop(); }
     });
+  }
+
+  /** Listens on the current port, or on 53317 and then 53319… when that port is taken. */
+  private async openHttp(resume: boolean): Promise<void> {
+    const ports: number[] = [this.httpPort];
+    if (!this.emulator) {
+      if (this.httpPort !== PORT) { ports.push(PORT); }
+      for (let port = 53319; port <= 53339; port++) { if (port !== this.httpPort) { ports.push(port); } }
+    }
+    let failure: Error | undefined = undefined;
+    for (const port of ports) {
+      try {
+        if (resume) { await this.http.resume(port); } else { await this.http.start(port); }
+        if (port !== this.httpPort) {
+          this.httpPort = port;
+          if (port !== PORT) { this.notice('port_moved'); }
+          this.discovery.announce().catch((): void => {});
+        }
+        return;
+      } catch (error) { failure = error as Error; }
+    }
+    throw failure ?? new Error('listen');
   }
 
   private syncContinuousTask(): Promise<void> {

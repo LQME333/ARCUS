@@ -505,6 +505,7 @@
     {"name": "web_pair_new", "value": "换一个码"},
     {"name": "web_pair_show", "value": "显示配对码"},
     {"name": "web_pair_expired", "value": "配对码已过期"},
-    {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"}
+    {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"},
+    {"name": "port_moved", "value": "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已自动改用其他端口。"}
   ]
 }

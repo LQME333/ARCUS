@@ -505,6 +505,7 @@
     {"name": "web_pair_new", "value": "Otro código"},
     {"name": "web_pair_show", "value": "Mostrar código"},
     {"name": "web_pair_expired", "value": "El código ha caducado"},
-    {"name": "web_pair_hint", "value": "Escríbelo en la web antes de 5 minutos. Solo sirve una vez."}
+    {"name": "web_pair_hint", "value": "Escríbelo en la web antes de 5 minutos. Solo sirve una vez."},
+    {"name": "port_moved", "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."}
   ]
 }
