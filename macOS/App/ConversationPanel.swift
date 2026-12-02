@@ -82,7 +82,9 @@ struct ConversationPanel<WindowPin: View>: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         if visibleMessages.isEmpty {
-                            Text("chat_empty").font(.callout).foregroundStyle(.secondary)
+                            // Empty because nothing was said yet, or because the filters hide every message.
+                            Text(transcript.records.isEmpty ? "chat_no_messages" : "chat_empty")
+                                .font(.callout).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity).padding(.top, 28)
                         }
                         ForEach(visibleMessages) { message in

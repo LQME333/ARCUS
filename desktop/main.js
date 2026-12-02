@@ -1,14 +1,30 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Tray, Menu, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const { Lan } = require('./lan');
+const { Chats, kind } = require('./chats');
+const { Web } = require('./web');
+const { ClipboardSync } = require('./clipboard');
 
-const BETA = 'https://arcus-beta.arcus-lqme.workers.dev';
-let win, lan, settings, pending = new Map();
+let win, tray, lan, chats, web, sync, settings, openChat = null, quitting = false;
+if (process.env.ARCUS_DATA) app.setPath('userData', process.env.ARCUS_DATA); // tests: keep data apart
+const pending = new Map();
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+const TEXT = {
+  zh: { open: '打开 Arcus', quit: '退出', files: '个文件', background: 'Arcus 仍在后台接收文件和消息。' },
+  es: { open: 'Abrir Arcus', quit: 'Salir', files: 'archivo(s)', background: 'Arcus sigue recibiendo archivos y mensajes en segundo plano.' },
+  en: { open: 'Open Arcus', quit: 'Quit', files: 'file(s)', background: 'Arcus keeps receiving files and messages in the background.' }
+};
+const language = () => {
+  const chosen = settings.language && settings.language !== 'system' ? settings.language : app.getLocale();
+  return chosen.startsWith('zh') ? 'zh' : chosen.startsWith('es') ? 'es' : chosen.startsWith('en') ? 'en' : 'zh';
+};
+const tr = key => TEXT[language()][key];
 
 function loadSettings() {
   try { settings = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { settings = {}; }
@@ -16,42 +32,135 @@ function loadSettings() {
   settings.alias ||= os.hostname().replace(/\.local$/, '') || 'Arcus';
   settings.saveDir ||= process.env.ARCUS_SAVE_DIR || path.join(app.getPath('downloads'), 'Arcus');
   settings.autoSave ??= false;
+  settings.language ||= 'system';
+  settings.theme ||= 'system';
+  settings.background ??= false;
+  settings.clipboard ??= false;
+  if (!Array.isArray(settings.received)) settings.received = [];
   saveSettings();
 }
 function saveSettings() {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  const tmp = settingsFile() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
+  fs.renameSync(tmp, settingsFile());
 }
+
 const send = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
-const state = () => ({ alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, peers: lan?.list() || [] });
+
+/** Nearby devices, paired web devices and offline devices with a conversation, in one list. */
+function devices() {
+  const out = [], seen = new Set();
+  for (const p of lan?.list() || []) {
+    seen.add(p.id);
+    if (chats.list(p.id).length && chats.types[p.id] !== p.type) { chats.types[p.id] = p.type; chats.save(); }
+    out.push({ id: p.id, name: p.alias, type: p.type, online: true, chat: p.chat, web: false });
+  }
+  for (const p of web?.peers || []) { seen.add(p.id); out.push({ id: p.id, name: p.name, type: 'web', online: true, chat: true, web: true }); }
+  for (const [id, name] of Object.entries(chats.contacts)) {
+    if (seen.has(id) || id.startsWith('web-') || !chats.list(id).length) continue;
+    out.push({ id, name, type: chats.types[id] || 'phone', online: false, chat: true, web: false });
+  }
+  for (const d of out) d.unread = chats.unread.has(d.id);
+  return out.sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+}
+let devicesTimer;
+const pushDevices = () => { clearTimeout(devicesTimer); devicesTimer = setTimeout(() => send('devices', devices()), 80); };
+
+const received = () => settings.received.filter(f => fs.existsSync(f.path));
+const state = () => ({
+  alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, language: settings.language, theme: settings.theme,
+  background: settings.background, clipboard: settings.clipboard, version: app.getVersion(), platform: process.platform,
+  web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received()
+});
+
+function view(peer, m) {
+  const exists = !!m.path && fs.existsSync(m.path);
+  return { id: m.id, out: m.out, kind: m.kind, body: m.body, size: m.size, date: m.date, available: exists || (peer.startsWith('web-') && !m.out),
+    url: exists && m.kind === 'image' ? pathToFileURL(m.path).href : null };
+}
+
+function chatChanged(peer) { send('chat-changed', peer); pushDevices(); }
+
+/** A new incoming message: unread dot unless its conversation is on screen, and a notification when Arcus is not in front. */
+function incoming(peer, alias, text) {
+  const visible = openChat === peer && win?.isVisible() && win.isFocused();
+  if (openChat !== peer || !win?.isVisible()) chats.markUnread(peer);
+  if (!visible) notify(alias, text, peer);
+  chatChanged(peer);
+}
+
+function notify(title, body, peer) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: path.join(__dirname, 'ui', 'arcus.png') });
+  n.on('click', () => { show(); if (peer) send('open-chat', peer); });
+  n.show();
+}
+
+function show() { if (!win || win.isDestroyed()) createWindow(); else { win.show(); win.focus(); } }
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 960, height: 660, minWidth: 380, minHeight: 520, title: 'Arcus',
+    width: 1000, height: 680, minWidth: 380, minHeight: 520, title: 'Arcus', show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#120c25' : '#fbf7ff',
     icon: path.join(__dirname, 'ui', 'arcus.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   win.removeMenu?.();
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.on('focus', () => { if (openChat) { chats.markRead(openChat); pushDevices(); } });
+  win.on('close', e => {
+    if (settings.background && !quitting) {
+      e.preventDefault();
+      win.hide();
+      if (!settings.backgroundTold) { settings.backgroundTold = true; saveSettings(); notify('Arcus', tr('background')); }
+    }
+  });
 }
 
-function notify(title, body) {
-  if (win?.isFocused() || !Notification.isSupported()) return;
-  const n = new Notification({ title, body, icon: path.join(__dirname, 'ui', 'arcus.png') });
-  n.on('click', () => { win?.show(); win?.focus(); });
-  n.show();
+function updateTray() {
+  if (!settings.background) { tray?.destroy(); tray = null; return; }
+  if (!tray) {
+    tray = new Tray(path.join(__dirname, 'ui', 'arcus.png'));
+    tray.setToolTip('Arcus');
+    tray.on('click', show);
+  }
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: tr('open'), click: show },
+    { type: 'separator' },
+    { label: tr('quit'), click: () => { quitting = true; app.quit(); } }
+  ]));
+}
+
+// Clipboard sync: watch the local clipboard while enabled and forward changes to connected devices.
+let clipTimer, lastClip = '', appliedClip = null;
+function updateClipboard() {
+  sync.setEnabled(settings.clipboard);
+  clearInterval(clipTimer);
+  if (!settings.clipboard) return;
+  lastClip = clipboard.readText();
+  clipTimer = setInterval(() => {
+    const text = clipboard.readText();
+    if (text === lastClip) return;
+    lastClip = text;
+    if (text && text !== appliedClip && !sync.send(text)) send('toast', 'clipboard_large');
+  }, 1000);
 }
 
 async function startLan() {
+  chats = new Chats(app.getPath('userData'));
   lan = new Lan({
     alias: settings.alias, fingerprint: settings.fingerprint, saveDir: settings.saveDir,
     port: Number(process.env.ARCUS_PORT) || undefined,
+    attachment: (peer, id, name) => chats.attachment(peer, id, name),
     approve: offer => {
       if (settings.autoSave) return Promise.resolve(true);
       const id = crypto.randomUUID();
-      notify('Arcus', `${offer.from} · ${offer.files.length} ${offer.files.length === 1 ? offer.files[0].name : 'files'}`);
+      if (!win?.isFocused()) notify('Arcus', `${offer.from} · ${offer.files.length === 1 ? offer.files[0].name : offer.files.length + ' ' + tr('files')}`);
+      show();
       send('offer', { id, ...offer });
       return new Promise(resolve => {
         pending.set(id, resolve);
@@ -59,44 +168,140 @@ async function startLan() {
       });
     }
   });
-  lan.on('peers', peers => send('peers', peers));
+  lan.on('peers', pushDevices);
   lan.on('progress', p => send('progress', p));
-  lan.on('received', file => { send('received', file); notify('Arcus', `${file.from}: ${file.name}`); });
-  lan.on('issue', e => send('issue', String(e.code || e.message)));
+  lan.on('received', file => {
+    settings.received.unshift({ ...file, date: Date.now() });
+    settings.received = settings.received.slice(0, 50);
+    saveSettings();
+    send('received', file);
+    if (!win?.isFocused()) notify('Arcus', `${file.from}: ${file.name}`);
+  });
+  lan.on('chat', m => { if (chats.add(m.peer, m.alias, { id: m.id, out: false, kind: 'text', body: m.text, size: m.text.length })) incoming(m.peer, m.alias, m.text); });
+  lan.on('chat-file', f => { if (chats.add(f.peer, f.alias, { id: f.id, out: false, kind: kind(f.name), body: f.name, size: f.size, path: f.path })) incoming(f.peer, f.alias, '📎 ' + f.name); });
+  lan.on('issue', e => send('issue', String(e.code || e.message || e)));
+
+  web = new Web({ settings, save: saveSettings, chats, fingerprint: settings.fingerprint, alias: settings.alias });
+  web.on('peers', pushDevices);
+  web.on('changed', peers => peers.forEach(chatChanged));
+  web.on('message', m => incoming(m.peer, m.alias, m.text));
+  web.on('unpaired', () => send('web-state', { enrolled: false, site: web.site }));
+  web.start();
+
+  sync = new ClipboardSync(lan, text => { appliedClip = text; lastClip = text; clipboard.writeText(text); });
   try { await lan.start(); } catch (e) { send('issue', String(e.code || e.message)); }
+  updateClipboard();
+}
+
+async function sendFiles(peerId, paths, conversation) {
+  paths = paths.filter(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }).slice(0, 30);
+  if (!paths.length) return { ok: false, canceled: true };
+  try {
+    if (peerId.startsWith('web-')) { await web.sendFiles(peerId, paths); return { ok: true, count: paths.length }; }
+    const peer = lan.list().find(p => p.id === peerId);
+    const sent = await lan.send(peerId, paths, p => send('progress', { direction: 'out', peer: peerId, ...p }), conversation);
+    if (conversation && peer?.chat) {
+      for (const f of sent) chats.add(peerId, peer.alias, { id: crypto.randomUUID(), out: true, kind: kind(f.name), body: f.name, size: f.size, path: f.path });
+      chatChanged(peerId);
+    }
+    return { ok: true, count: paths.length };
+  } catch (e) { return { ok: false, error: String(e.code || e.status || e.message) }; }
 }
 
 ipcMain.handle('state', () => state());
 ipcMain.handle('answer', (_e, id, yes) => { const r = pending.get(id); if (r) { pending.delete(id); r(!!yes); } });
-ipcMain.handle('send', async (_e, peerId) => {
+ipcMain.handle('pick-send', async (_e, peerId, conversation) => {
   const result = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
   if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
-  try {
-    await lan.send(peerId, result.filePaths.slice(0, 30), p => send('progress', { direction: 'out', ...p }));
-    return { ok: true, count: result.filePaths.length };
-  } catch (e) { return { ok: false, error: String(e.status || e.message) }; }
+  return sendFiles(String(peerId), result.filePaths, !!conversation);
 });
-ipcMain.handle('rename', (_e, name) => {
+ipcMain.handle('drop-send', (_e, peerId, paths, conversation) => sendFiles(String(peerId), Array.isArray(paths) ? paths.map(String) : [], !!conversation));
+ipcMain.handle('send-text', async (_e, peerId, text) => {
+  text = String(text || '').trim();
+  if (!text || Buffer.byteLength(text) > 4096) return { ok: false, error: 'length' };
+  try {
+    if (peerId.startsWith('web-')) await web.sendText(peerId, text);
+    else {
+      const peer = lan.list().find(p => p.id === peerId);
+      const id = await lan.sendChat(peerId, text);
+      chats.add(peerId, peer?.alias, { id, out: true, kind: 'text', body: text, size: text.length });
+      chatChanged(peerId);
+    }
+    return { ok: true };
+  } catch (e) { return { ok: false, error: String(e.code || e.status || e.message) }; }
+});
+ipcMain.handle('messages', (_e, peerId) => chats.list(String(peerId)).map(m => view(String(peerId), m)));
+ipcMain.handle('chat-open', (_e, peerId) => {
+  openChat = peerId ? String(peerId) : null;
+  if (openChat) chats.markRead(openChat);
+  pushDevices();
+});
+ipcMain.handle('chat-clear', (_e, peerId) => { chats.clear(String(peerId)); chatChanged(String(peerId)); });
+ipcMain.handle('device-delete', async (_e, peerId) => {
+  peerId = String(peerId);
+  try {
+    if (peerId.startsWith('web-')) await web.remove(peerId); else chats.clear(peerId, true);
+    chatChanged(peerId);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('attachment', async (_e, peerId, id, action) => {
+  peerId = String(peerId);
+  const m = chats.find(peerId, String(id));
+  if (!m) return { ok: false };
+  try {
+    const file = peerId.startsWith('web-') && !m.out ? await web.download(peerId, m) : m.path;
+    if (!file || !fs.existsSync(file)) return { ok: false, error: 'missing' };
+    if (action === 'open') { const error = await shell.openPath(file); if (error) shell.showItemInFolder(file); }
+    else shell.showItemInFolder(file);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('rename', async (_e, name) => {
   const value = String(name || '').trim().slice(0, 64);
   if (!value) return state();
-  settings.alias = value; saveSettings(); lan.alias = value; lan.announce();
+  settings.alias = value; saveSettings(); lan.alias = value; web.alias = value; lan.announce();
+  if (web.enrolled) web.request('rename', { name: value }).catch(() => {});
   return state();
 });
-ipcMain.handle('autosave', (_e, on) => { settings.autoSave = !!on; saveSettings(); return state(); });
+ipcMain.handle('set', (_e, key, value) => {
+  if (key === 'autoSave') settings.autoSave = !!value;
+  else if (key === 'background') { settings.background = !!value; updateTray(); }
+  else if (key === 'clipboard') { settings.clipboard = !!value; updateClipboard(); }
+  else if (key === 'language' && ['system', 'zh', 'es', 'en'].includes(value)) { settings.language = value; updateTray(); }
+  else if (key === 'theme' && ['system', 'dark', 'light'].includes(value)) { settings.theme = value; nativeTheme.themeSource = value; }
+  saveSettings();
+  return state();
+});
 ipcMain.handle('folder', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.saveDir });
   if (!result.canceled && result.filePaths[0]) { settings.saveDir = result.filePaths[0]; lan.saveDir = settings.saveDir; saveSettings(); }
   return state();
 });
 ipcMain.handle('open-folder', () => { fs.mkdirSync(settings.saveDir, { recursive: true }); shell.openPath(settings.saveDir); });
-ipcMain.handle('reveal', (_e, file) => { if (typeof file === 'string' && file.startsWith(settings.saveDir)) shell.showItemInFolder(file); });
-ipcMain.handle('remote', () => {
-  const remote = new BrowserWindow({ width: 1000, height: 700, title: 'Arcus Beta', parent: undefined,
-    webPreferences: { partition: 'persist:arcus-beta', contextIsolation: true, sandbox: true } });
-  remote.removeMenu?.();
-  remote.loadURL(BETA);
+ipcMain.handle('reveal', (_e, file) => { if (typeof file === 'string' && settings.received.some(f => f.path === file)) shell.showItemInFolder(file); });
+ipcMain.handle('web-enroll', async (_e, ticket) => {
+  try { await web.enroll(ticket); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
 });
+ipcMain.handle('web-code', async () => { try { return { ok: true, ...(await web.code()) }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('web-rename', async (_e, peerId, name) => {
+  try { await web.rename(String(peerId), String(name || '').trim().slice(0, 64)); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('web-site', () => shell.openExternal(web.site));
+ipcMain.handle('copy', (_e, text) => clipboard.writeText(String(text)));
 
-app.setAppUserModelId?.('app.arcus.desktop');
-app.whenReady().then(() => { loadSettings(); createWindow(); startLan(); });
-app.on('window-all-closed', () => { lan?.stop(); app.quit(); });
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', show);
+  app.setAppUserModelId?.('app.arcus.desktop');
+  app.whenReady().then(() => {
+    loadSettings();
+    nativeTheme.themeSource = settings.theme;
+    startLan().then(pushDevices);
+    createWindow();
+    updateTray();
+  });
+  app.on('before-quit', () => { quitting = true; chats?.flush(); });
+  app.on('window-all-closed', () => { if (!settings.background || quitting) { lan?.stop(); app.quit(); } });
+  app.on('activate', show);
+}

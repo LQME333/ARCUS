@@ -2,51 +2,112 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data: file:">
 <title>Arcus</title>
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
 </head>
 <body>
-<header class="bar">
-  <div class="brand"><img src="arcus.svg" width="28" height="28" alt=""><span id="alias">Arcus</span></div>
-  <div class="actions">
-    <button class="ghost" id="remote" data-t="remote">远程（Beta）</button>
-    <button class="icon" id="settingsBtn" aria-label="Settings">⚙</button>
-  </div>
-</header>
-<main>
-  <p id="issue" class="notice" hidden></p>
-  <section class="panel">
-    <h2 data-t="nearby">附近的设备</h2>
-    <div id="peers"></div>
-    <p class="muted" id="searching" data-t="searching">正在同一 Wi-Fi 中寻找设备…</p>
+<div id="app">
+  <!-- Device list: the whole window when narrow, the left pane when wide -->
+  <aside id="home">
+    <header class="bar">
+      <button class="round" id="settingsBtn" data-label="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <h1 id="alias">Arcus</h1>
+      <span class="grow"></span>
+      <button class="pill" id="webBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-t="web">远程</span></button>
+      <button class="round" id="themeBtn" data-label="theme"><svg viewBox="0 0 24 24" id="themeIcon"></svg></button>
+    </header>
+    <div class="scroll">
+      <p id="issue" class="notice" hidden><span></span><button class="x" id="issueClose" data-label="dismiss">×</button></p>
+      <h2 data-t="nearby">附近的设备</h2>
+      <div id="devices"></div>
+      <div id="empty" class="card empty">
+        <svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.6a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/></svg>
+        <p data-t="searching">正在同一 Wi-Fi 中寻找设备…</p>
+      </div>
+      <div id="transfer" class="card" hidden>
+        <div class="progress"><div></div></div><span id="progressLabel" class="muted small"></span>
+      </div>
+      <div class="head" id="receivedHead"><h2 data-t="received">收到的文件</h2><button class="ghost small" id="openFolder" data-t="open_folder">打开文件夹</button></div>
+      <ul id="files"></ul>
+      <p class="muted small" id="noFiles" data-t="no_files">收到的文件会保存在这里。</p>
+    </div>
+    <footer class="dock">
+      <label class="switch"><input type="checkbox" id="clipboardToggle"><span class="track"></span>
+        <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/></svg><span data-t="clipboard">同步剪贴板</span></label>
+    </footer>
+  </aside>
+
+  <!-- Conversation with one device -->
+  <section id="chat" class="pane" hidden>
+    <header class="chat-head">
+      <button class="round flat" id="back" data-label="back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="titles"><strong id="chatName"></strong><span id="chatStatus" class="status-line"></span></div>
+      <span class="grow"></span>
+      <button class="round" id="chatMenuBtn" data-label="more"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+    </header>
+    <ol id="messages"></ol>
+    <div id="chatProgress" class="progress slim" hidden><div></div></div>
+    <form id="composer">
+      <button type="button" class="round flat" id="attach" data-label="attach"><svg viewBox="0 0 24 24"><path d="M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.3-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></svg></button>
+      <input id="draft" autocomplete="off" maxlength="4000">
+      <button type="submit" class="send" id="sendText" data-t="send_short">发送</button>
+    </form>
   </section>
-  <section class="panel" id="activity" hidden>
-    <h2 data-t="activity">传输</h2>
-    <div class="progress"><div></div><span id="progressLabel"></span></div>
+  <section id="placeholder" class="pane">
+    <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg>
+    <p data-t="choose_device">选择一台设备，查看文件和聊天</p>
   </section>
-  <section class="panel">
-    <div class="head"><h2 data-t="received">收到的文件</h2><button class="ghost small" id="openFolder" data-t="open_folder">打开文件夹</button></div>
-    <ul id="files"></ul>
-    <p class="muted" id="noFiles" data-t="no_files">收到的文件会保存在这里。</p>
-  </section>
-</main>
+</div>
 
 <dialog id="offer">
   <h2 id="offerTitle"></h2>
   <ul id="offerFiles"></ul>
-  <div class="row"><button class="ghost" id="decline" data-t="decline">拒绝</button><button class="primary" id="accept" data-t="accept">接收</button></div>
+  <div class="row end"><button class="ghost" id="decline" data-t="decline">拒绝</button><button class="primary" id="accept" data-t="accept">接收</button></div>
 </dialog>
 
 <dialog id="settings">
-  <h2 data-t="settings">设置</h2>
+  <div class="dialog-head"><h2 data-t="settings">设置</h2><button class="round flat" id="closeSettings" data-label="close">×</button></div>
   <label for="nameInput" data-t="device_name">设备名称</label>
   <div class="row"><input id="nameInput" maxlength="64"><button class="primary" id="saveName" data-t="save">保存</button></div>
-  <label class="toggle"><input type="checkbox" id="autoSave"><span data-t="auto_save">自动接收文件（不再询问）</span></label>
-  <div class="row between"><span class="muted small" id="folder"></span><button class="ghost small" id="chooseFolder" data-t="change">更改</button></div>
-  <button class="ghost wide" id="closeSettings" data-t="done">完成</button>
+  <div class="setting"><span data-t="auto_save">自动接收文件（不再询问）</span><label class="switch"><input type="checkbox" id="autoSave"><span class="track"></span></label></div>
+  <div class="setting"><div><span data-t="save_folder">保存位置</span><span class="muted small block" id="folder"></span></div><button class="ghost small" id="chooseFolder" data-t="change">更改</button></div>
+  <div class="setting"><div><span data-t="background">关闭窗口后在后台接收</span><span class="muted small block" data-t="background_hint">在系统托盘保留 Arcus，继续接收文件和消息。</span></div><label class="switch"><input type="checkbox" id="background"><span class="track"></span></label></div>
+  <div class="setting"><span data-t="language">语言</span>
+    <select id="languageSelect"><option value="system" data-t="language_system">跟随系统</option><option value="zh">简体中文</option><option value="es">Español</option><option value="en">English</option></select></div>
+  <p class="muted small" id="version"></p>
 </dialog>
+
+<dialog id="webDialog">
+  <div class="dialog-head"><h2><svg viewBox="0 0 24 24" class="inline"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-t="web_title">远程 · 网页设备</span></h2><button class="round flat" id="closeWeb" data-label="close">×</button></div>
+  <p class="muted" data-t="web_intro">在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB）。</p>
+  <div id="enroll">
+    <label for="ticket" data-t="web_ticket">一次性设备注册凭据</label>
+    <div class="row"><input id="ticket" autocomplete="off" spellcheck="false"><button class="primary" id="enrollBtn" data-t="web_register">注册</button></div>
+    <p class="muted small" data-t="web_ticket_hint">每台电脑只需注册一次。凭据由 Arcus 服务的管理员签发，5 分钟内有效。</p>
+  </div>
+  <div id="pairing" hidden>
+    <p data-t="web_step">在浏览器打开下面的网址，输入配对码：</p>
+    <div class="site"><code id="siteUrl"></code><button class="ghost small" id="copySite" data-t="copy">复制</button><button class="ghost small" id="openSite" data-t="open">打开</button></div>
+    <div class="code" id="pairCode">···· ····</div>
+    <p class="muted small center" id="codeExpiry"></p>
+    <div class="row center"><button class="ghost" id="newCode" data-t="web_new_code">换一个码</button></div>
+    <h3 data-t="web_paired">已配对的网页设备</h3>
+    <ul id="webList"></ul>
+    <p class="muted small" id="webNone" data-t="web_none">还没有配对的网页设备。</p>
+  </div>
+  <p class="error" id="webError"></p>
+</dialog>
+
+<dialog id="ask">
+  <h2 id="askTitle"></h2>
+  <p id="askText"></p>
+  <input id="askInput" maxlength="64" hidden>
+  <div class="row end"><button class="ghost" id="askNo" data-t="cancel">取消</button><button class="primary" id="askYes"></button></div>
+</dialog>
+
+<div id="menu" class="menu" hidden></div>
 <p id="toast" role="status"></p>
 </body>
 </html>

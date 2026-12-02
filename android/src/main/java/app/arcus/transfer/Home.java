@@ -112,7 +112,8 @@ public final class Home extends Activity {
     }
     void homePage(){
         LinearLayout actions=row();iconAt(actions,icon(R.drawable.arcus_action_settings,t("Settings","Ajustes","设置"),()->{settings=true;draw();}));
-        grow(actions,new View(this));iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
+        grow(actions,new View(this));actions.addView(webButton(),new LinearLayout.LayoutParams(-2,dp(44)));gap(actions);
+        iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
         heading(t("Nearby devices","Dispositivos cercanos","附近的设备"));
         if(link.peers.isEmpty()&&web.isEmpty()&&link.chats.contacts().isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
         for(Map.Entry<String,Link.Peer> e:new TreeMap<>(link.peers).entrySet()){
@@ -162,7 +163,6 @@ public final class Home extends Activity {
     }
     void settingsPage(){
         add(action("‹  "+t("Back","Volver","返回"),()->{settings=false;draw();}),8);
-        add(action(t("Pair web browser","Vincular navegador","添加设备 · 配对网页版"),web::pair),8);
         LinearLayout c=card();add(c,6);c.addView(label(t("Device name","Nombre del dispositivo","设备名称"),14,muted));
         LinearLayout edit=row();EditText name=new EditText(this);name.setTextColor(ink);name.setTextSize(16);name.setSingleLine();name.setText(link.prefs.getString("alias",Build.MODEL));grow(edit,name);
         edit.addView(action(t("Save","Guardar","保存"),()->{String s=name.getText().toString().trim();if(!s.isEmpty()&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=256){link.prefs.edit().putString("alias",s).apply();toast(t("Saved","Guardado","已保存"));}}));c.addView(edit);
@@ -239,6 +239,14 @@ public final class Home extends Activity {
     String peerName(String id){
         if(id.startsWith("web-")){String n=web.name(id);return n==null?"Web":n;}
         Link.Peer p=link.peers.get(id);if(p!=null)return p.name;String n=link.chats.contacts().get(id);return n==null?id:n;
+    }
+    /** Globe button for web devices, same place and wording as on the Mac and Windows: 远程 / Web. */
+    TextView webButton(){
+        TextView b=label(t("Web","Web","远程"),15,ink);b.setTypeface(null,Typeface.BOLD);pad(b,14,0);
+        android.graphics.drawable.Drawable globe=getDrawable(R.drawable.arcus_action_web).mutate();globe.setTint(accent);
+        globe.setBounds(0,0,dp(20),dp(20));b.setCompoundDrawables(globe,null,null,null);b.setCompoundDrawablePadding(dp(7));
+        b.setBackground(shape(well,22));b.setContentDescription(t("Web devices","Dispositivos web","网页设备"));b.setOnClickListener(v->web.pair());
+        return b;
     }
     void gap(LinearLayout row){row.addView(new View(this),dp(8),1);}
     /** Round chat button like the send button, with a green dot while the conversation has unread messages. */

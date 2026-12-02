@@ -67,10 +67,10 @@ final class WebDevices {
     void pair(){
         if(!token().isEmpty()){issue();return;}
         EditText key=new EditText(home);
-        key.setHint("一次性设备注册凭据");
+        key.setHint(link.tr("One-time registration credential","Credencial de registro de un solo uso","一次性设备注册凭据"));
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(home).setTitle("配对网页版").setView(key).setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton("注册",(dialog,index)->{
+        new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(key).setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(link.tr("Register","Registrar","注册"),(dialog,index)->{
                 String ticket=key.getText().toString().trim();
                 submit(()->{
                     String secret=link.prefs.getString("webRegistrationSecret","");
@@ -90,7 +90,7 @@ final class WebDevices {
     private void issue(){submit(this::showCode);}
     private void showCode()throws Exception{
         String code=api("code",new JSONObject()).getString("code");
-        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle("配对网页版").setMessage(code+"\n\n5 分钟内有效，仅可使用一次。").setNeutralButton("换一个码",(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setMessage(link.tr("Open Arcus Web in a browser and enter this code:","Abre Arcus Web en un navegador e introduce este código:","在浏览器打开 Arcus 网页版，输入配对码：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;

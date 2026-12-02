@@ -123,6 +123,20 @@ struct MenuBarPanel: View {
         .environment(\.colorScheme, scheme)
     }
 
+    /// Same globe button as on the other platforms: pairs browsers and lists web devices.
+    private var webButton: some View {
+        Button { pairingWeb.toggle() } label: {
+            Label("web_button", systemImage: "globe")
+                .font(.callout.weight(.semibold))
+                .labelStyle(.titleAndIcon)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.thinMaterial, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .help(Text("web_button_help"))
+        .popover(isPresented: $pairingWeb) { RemoteTransferView(state: state) }
+    }
+
     private var pinButton: some View {
         PanelIconButton(presentation.pinned ? "window_unpin" : "window_pin",
                         symbol: presentation.pinned ? "pin.fill" : "pin", compact: true, action: togglePin)
@@ -198,6 +212,7 @@ struct MenuBarPanel: View {
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
+            if !settings { webButton }
             pinButton
             PanelIconButton(themeAction, symbol: scheme == .dark ? "sun.max" : "moon", action: toggleAppearance)
         }
@@ -331,8 +346,6 @@ struct MenuBarPanel: View {
                     }.buttonStyle(.plain).help(state.saveDirectory.path)
                 }
                 Divider()
-                Button("添加设备 · 配对网页版") { pairingWeb.toggle() }
-                    .popover(isPresented: $pairingWeb) { RemoteTransferView(state: state) }
                 settingRow("settings_login") {
                     Toggle("settings_login", isOn: Binding(get: { state.loginEnabled }, set: state.setLogin))
                         .labelsHidden().toggleStyle(.switch).controlSize(.mini)

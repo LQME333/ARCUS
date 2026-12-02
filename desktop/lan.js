@@ -15,6 +15,7 @@ const GROUP = '224.0.0.167';
 const ROOT = '/api/localsend/v2/';
 const MAX_FILES = 30;
 const ONLINE_MS = 15000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Every IPv4 address of a real network card. PCs often have virtual adapters (VPN, Hyper-V, VMware),
 // and the system default for multicast can be one of those instead of the Wi-Fi or Ethernet card.
@@ -55,6 +56,8 @@ class Lan extends EventEmitter {
     this.port = options.port || PORT;
     this.saveDir = options.saveDir;
     this.approve = options.approve || (async () => true);
+    // Where a file sent from a conversation is kept: (peerId, messageId, fileName) => absolute path.
+    this.attachment = options.attachment || null;
     this.peers = new Map();
     this.offer = null;
     this.sending = false;
@@ -62,8 +65,8 @@ class Lan extends EventEmitter {
 
   identity(announce) {
     return { alias: this.alias, version: '2.0', deviceModel: process.platform === 'win32' ? 'Windows' : process.platform,
-      deviceType: 'desktop', fingerprint: this.fingerprint, port: this.port, protocol: 'http', download: false,
-      ...(announce === undefined ? {} : { announce }) };
+      deviceType: 'desktop', arcusFormFactor: 'desktop', arcusChat: true, fingerprint: this.fingerprint, port: this.port,
+      protocol: 'http', download: false, ...(announce === undefined ? {} : { announce }) };
   }
 
   async start() {
@@ -136,7 +139,10 @@ class Lan extends EventEmitter {
     if (changed) this.emit('peers', this.list());
   }
 
-  list() { return [...this.peers.values()].map(p => ({ id: p.info.fingerprint, alias: p.info.alias, type: p.info.deviceType, host: p.host })); }
+  list() {
+    return [...this.peers.values()].map(p => ({ id: p.info.fingerprint, alias: p.info.alias, host: p.host,
+      type: p.info.arcusFormFactor || p.info.deviceType, chat: p.info.arcusChat === true }));
+  }
 
   remember(info, host) {
     if (!validDevice(info) || info.fingerprint === this.fingerprint) return;
@@ -170,6 +176,7 @@ class Lan extends EventEmitter {
       return reply(res, 200, this.identity());
     }
     if (route === 'prepare-upload') return this.prepare(res, JSON.parse(body.toString('utf8')), host);
+    if (route === 'arcus-chat') return reply(res, this.receiveChat(JSON.parse(body.toString('utf8')), host));
     if (route === 'cancel') {
       if (this.offer && this.offer.host === host && this.offer.session === url.searchParams.get('sessionId')) this.finish(false);
       return reply(res, 200);
@@ -183,11 +190,14 @@ class Lan extends EventEmitter {
       !files.every(f => f && typeof f.id === 'string' && validName(f.fileName) && Number.isSafeInteger(f.size) && f.size >= 0)) return reply(res, 400);
     if (this.offer || this.sending) return reply(res, 409);
     this.remember(data.info, host);
-    const offer = { session: crypto.randomUUID(), host, from: data.info.alias, files: new Map(), done: 0, total: files.length };
+    // Files sent from a conversation go straight into it, without a prompt, like on the other platforms.
+    const conversation = data.arcusChat === true && data.info.arcusChat === true && !!this.attachment;
+    const offer = { session: crypto.randomUUID(), host, from: data.info.alias, peer: data.info.fingerprint, conversation,
+      files: new Map(), done: 0, total: files.length };
     for (const f of files) offer.files.set(f.id, { ...f, token: crypto.randomBytes(16).toString('hex'), complete: false });
     this.offer = offer;
-    let accepted = false;
-    try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }),
+    let accepted = conversation;
+    if (!conversation) try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }),
       new Promise(resolve => setTimeout(() => resolve(false), 60000))]); } catch {}
     if (this.offer !== offer || !accepted) { if (this.offer === offer) this.offer = null; return reply(res, 403); }
     offer.last = Date.now();
@@ -214,10 +224,12 @@ class Lan extends EventEmitter {
         req.pipe(out);
       });
       if (written !== file.size || this.offer !== offer) throw new Error('incomplete');
-      const target = available(this.saveDir, file.fileName);
+      const message = crypto.randomUUID();
+      const target = offer.conversation ? this.attachment(offer.peer, message, file.fileName) : available(this.saveDir, file.fileName);
       fs.renameSync(partial, target);
       file.complete = true; offer.done++;
-      this.emit('received', { from: offer.from, path: target, name: path.basename(target), size: file.size });
+      if (offer.conversation) this.emit('chat-file', { peer: offer.peer, alias: offer.from, id: message, path: target, name: file.fileName, size: file.size });
+      else this.emit('received', { from: offer.from, path: target, name: path.basename(target), size: file.size });
       this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total });
       reply(res, 200);
       if (offer.done === offer.total) this.finish(true);
@@ -253,7 +265,28 @@ class Lan extends EventEmitter {
   }
   post(peer, route, data, timeout) { return this.request(peer, route, { body: JSON.stringify(data), timeout }); }
 
-  async send(peerId, paths, onProgress = () => {}) {
+  /** Arcus chat message from a nearby device; returns the HTTP status. */
+  receiveChat(m, host) {
+    if (!m || typeof m.id !== 'string' || !UUID.test(m.id) || typeof m.text !== 'string' || !m.text.trim() ||
+      Buffer.byteLength(m.text) > 4096 || typeof m.sender !== 'string') return 400;
+    const peer = this.peers.get(m.sender);
+    if (!peer || peer.info.arcusChat !== true || peer.host !== host) return 403;
+    this.emit('chat', { peer: m.sender, alias: peer.info.alias, id: m.id.toLowerCase(), text: m.text });
+    return 200;
+  }
+
+  /** Sends a chat message after confirming the peer is still the same device and speaks Arcus chat. */
+  async sendChat(peerId, text) {
+    const peer = this.peers.get(peerId);
+    if (!peer) throw new Error('offline');
+    const remote = JSON.parse(await this.post(peer, 'register', this.identity(), 5000));
+    if (remote.fingerprint !== peerId || remote.arcusChat !== true) throw new Error('chat');
+    const id = crypto.randomUUID();
+    await this.post(peer, 'arcus-chat', { id, sender: this.fingerprint, text }, 10000);
+    return id;
+  }
+
+  async send(peerId, paths, onProgress = () => {}, conversation = false) {
     const peer = this.peers.get(peerId);
     if (!peer) throw new Error('offline');
     if (paths.length === 0 || paths.length > MAX_FILES) throw new Error('files');
@@ -268,7 +301,8 @@ class Lan extends EventEmitter {
       });
       const files = Object.fromEntries(entries.map(({ path: _p, ...f }) => [f.id, f]));
       // The receiver may wait up to 60 s for the user to accept.
-      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files }, 75000));
+      const chat = conversation && peer.info.arcusChat === true;
+      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files, ...(chat ? { arcusChat: true } : {}) }, 75000));
       session = prepared.sessionId;
       const total = entries.reduce((n, e) => n + e.size, 0);
       let sent = 0;
@@ -280,6 +314,7 @@ class Lan extends EventEmitter {
         await this.request(peer, 'upload', { query: { sessionId: session, fileId: entry.id, token }, stream, length: entry.size, timeout: 120000 });
       }
       onProgress({ sent: total, total, done: true });
+      return entries.map(e => ({ name: e.fileName, size: e.size, path: e.path }));
     } catch (e) {
       if (session) this.request(peer, 'cancel', { query: { sessionId: session }, timeout: 3000 }).catch(() => {});
       throw e;

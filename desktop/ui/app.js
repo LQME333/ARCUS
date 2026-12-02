@@ -1,100 +1,423 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const L = {
-  es: { remote: 'Remoto (Beta)', nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', activity: 'Transferencia',
-    received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.', decline: 'Rechazar', accept: 'Aceptar',
-    settings: 'Ajustes', device_name: 'Nombre del dispositivo', save: 'Guardar', auto_save: 'Aceptar archivos automáticamente', change: 'Cambiar', done: 'Listo',
-    send: 'Enviar archivos', wants: '%s quiere enviarte %s archivo(s)', sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
-    port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.',
-    sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó' },
-  en: { remote: 'Remote (Beta)', nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', activity: 'Transfer',
-    received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.', decline: 'Decline', accept: 'Accept',
-    settings: 'Settings', device_name: 'Device name', save: 'Save', auto_save: 'Accept files automatically', change: 'Change', done: 'Done',
-    send: 'Send files', wants: '%s wants to send you %s file(s)', sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
-    port_moved: 'Another app (for example LocalSend) uses port 53317, so Arcus now uses %s.', network_issue: 'Local network unavailable (%s). Check the firewall or close the app using the port.',
-    sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined' }
-};
-const ZH = { port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。', send: '发送文件', wants: '%s 想发送 %s 个文件给你', sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
-  sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了' };
-const lang = (window.arcus.language || 'zh').slice(0, 2);
-const table = L[lang] || {};
-const t = (k, ...a) => { let s = table[k] ?? ZH[k] ?? k; for (const x of a) s = s.replace('%s', x); return s; };
-document.querySelectorAll('[data-t]').forEach(el => { if (table[el.dataset.t]) el.textContent = table[el.dataset.t]; });
-document.documentElement.lang = L[lang] ? lang : 'zh-CN';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-const ICONS = {
+// ---- Text in three languages, same wording as the Mac and Android apps ----
+const TEXT = {
+  zh: {
+    web: '远程', settings: '设置', theme: '切换主题', dismiss: '关闭', close: '关闭', back: '返回', more: '更多', attach: '发送文件',
+    nearby: '附近的设备', searching: '正在同一 Wi-Fi 中寻找设备…', received: '收到的文件', open_folder: '打开文件夹', no_files: '收到的文件会保存在这里。',
+    clipboard: '同步剪贴板', clipboard_title: '同步剪贴板', clipboard_explain: '开启后，你在这台电脑上复制的文字会发送给附近同样开启了同步的 Arcus 设备，它们复制的文字也会出现在这里的剪贴板中。只同步文字，单次最多 1 MiB。', turn_on: '开启',
+    clipboard_large: '剪贴板文本超过 1 MiB，未同步',
+    send_short: '发送', send_files: '发送文件', chat: '聊天', online: '在线', offline: '离线', web_device: '网页',
+    choose_device: '选择一台设备，查看文件和聊天', no_messages: '还没有消息，可以发送文字或文件', message: '输入消息', device_offline: '设备不在线',
+    no_chat: '这台设备不支持聊天，可以发送文件', clear_chat: '清空记录', clear_confirm: '删除本机上与它的消息和附件副本？', clear: '清空',
+    delete_device: '删除设备', delete_title: '删除这台设备？', delete_local: '将删除本机上与这台设备的聊天记录和附件副本。如果它就在附近并打开着 Arcus，被重新发现后会再次出现。',
+    delete_web: '这个网页设备会从所有电脑和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。',
+    delete_final_title: '确定永久删除？', delete_final: '此操作无法撤销。', rename: '改名', enter_name: '请输入名称', cancel: '取消',
+    decline: '拒绝', accept: '接收', wants: '%s 想发送 %s 个文件给你', show_in_folder: '在文件夹中显示', missing: '文件已不存在', open_file: '打开',
+    device_name: '设备名称', save: '保存', saved: '已保存', auto_save: '自动接收文件（不再询问）', save_folder: '保存位置', change: '更改',
+    background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
+    web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB）。',
+    web_ticket: '一次性设备注册凭据', web_register: '注册', web_ticket_hint: '每台电脑只需注册一次。凭据由 Arcus 服务的管理员签发，5 分钟内有效。',
+    web_step: '在浏览器打开下面的网址，输入配对码：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
+    web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
+    web_file_limit: '网页设备单个文件限 32 MB',
+    sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
+    sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
+    port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
+  },
+  es: {
+    web: 'Web', settings: 'Ajustes', theme: 'Cambiar tema', dismiss: 'Cerrar', close: 'Cerrar', back: 'Volver', more: 'Más', attach: 'Enviar archivos',
+    nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.',
+    clipboard: 'Sincronizar portapapeles', clipboard_title: 'Sincronizar portapapeles', clipboard_explain: 'El texto que copies en este ordenador se enviará a los dispositivos Arcus cercanos que también tengan la sincronización activada, y lo que copien ellos aparecerá en tu portapapeles. Solo texto, hasta 1 MiB.', turn_on: 'Activar',
+    clipboard_large: 'El texto del portapapeles supera 1 MiB y no se sincronizó',
+    send_short: 'Enviar', send_files: 'Enviar archivos', chat: 'Chat', online: 'En línea', offline: 'Sin conexión', web_device: 'Web',
+    choose_device: 'Elige un dispositivo para ver sus archivos y mensajes', no_messages: 'Aún no hay mensajes; envía un texto o un archivo', message: 'Mensaje', device_offline: 'El dispositivo no está conectado',
+    no_chat: 'Este dispositivo no admite mensajes; puedes enviarle archivos', clear_chat: 'Borrar conversación', clear_confirm: '¿Borrar los mensajes y las copias de archivos de este dispositivo?', clear: 'Borrar',
+    delete_device: 'Eliminar dispositivo', delete_title: '¿Eliminar este dispositivo?', delete_local: 'Se borrarán de este ordenador la conversación y las copias de archivos. Si está cerca con Arcus abierto, volverá a aparecer cuando se detecte.',
+    delete_web: 'Este dispositivo web se quitará de Arcus en todos los ordenadores y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este ordenador. El navegador tendrá que vincularse de nuevo para volver.',
+    delete_final_title: '¿Eliminar definitivamente?', delete_final: 'Esta acción no se puede deshacer.', rename: 'Cambiar nombre', enter_name: 'Escribe un nombre', cancel: 'Cancelar',
+    decline: 'Rechazar', accept: 'Aceptar', wants: '%s quiere enviarte %s archivo(s)', show_in_folder: 'Mostrar en la carpeta', missing: 'El archivo ya no está disponible', open_file: 'Abrir',
+    device_name: 'Nombre del dispositivo', save: 'Guardar', saved: 'Guardado', auto_save: 'Aceptar archivos automáticamente', save_folder: 'Carpeta de destino', change: 'Cambiar',
+    background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
+    web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno).',
+    web_ticket: 'Credencial de registro de un solo uso', web_register: 'Registrar', web_ticket_hint: 'Cada ordenador se registra una sola vez. El administrador del servicio Arcus emite la credencial, válida 5 minutos.',
+    web_step: 'Abre esta dirección en el navegador e introduce el código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
+    web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
+    web_file_limit: 'Los archivos para dispositivos web tienen un límite de 32 MB',
+    sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
+    sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
+    port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
+  },
+  en: {
+    web: 'Web', settings: 'Settings', theme: 'Change theme', dismiss: 'Dismiss', close: 'Close', back: 'Back', more: 'More', attach: 'Send files',
+    nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.',
+    clipboard: 'Sync clipboard', clipboard_title: 'Sync clipboard', clipboard_explain: 'Text you copy on this computer is sent to nearby Arcus devices that also sync, and text they copy appears on your clipboard. Text only, up to 1 MiB.', turn_on: 'Turn on',
+    clipboard_large: 'Clipboard text exceeds 1 MiB and was not synced',
+    send_short: 'Send', send_files: 'Send files', chat: 'Chat', online: 'Online', offline: 'Offline', web_device: 'Web',
+    choose_device: 'Choose a device to see its files and messages', no_messages: 'No messages yet — send a text or a file', message: 'Message', device_offline: 'Device is offline',
+    no_chat: 'This device can’t chat; you can send it files', clear_chat: 'Clear conversation', clear_confirm: 'Delete the messages and attachment copies on this computer?', clear: 'Clear',
+    delete_device: 'Delete device', delete_title: 'Delete this device?', delete_local: 'The conversation and attachment copies for this device are deleted from this computer. If it is nearby with Arcus open, it appears again when it is discovered.',
+    delete_web: 'This web device is removed from Arcus on every computer and phone, together with its messages and files on the Arcus service. The conversation on this computer is deleted too. The browser must pair again to return.',
+    delete_final_title: 'Delete permanently?', delete_final: 'This can’t be undone.', rename: 'Rename', enter_name: 'Enter a name', cancel: 'Cancel',
+    decline: 'Decline', accept: 'Accept', wants: '%s wants to send you %s file(s)', show_in_folder: 'Show in folder', missing: 'File no longer available', open_file: 'Open',
+    device_name: 'Device name', save: 'Save', saved: 'Saved', auto_save: 'Accept files automatically', save_folder: 'Save folder', change: 'Change',
+    background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
+    web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each).',
+    web_ticket: 'One-time registration credential', web_register: 'Register', web_ticket_hint: 'Each computer registers once. The Arcus service administrator issues the credential, valid for 5 minutes.',
+    web_step: 'Open this address in the browser and enter the code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
+    web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
+    web_file_limit: 'Files for web devices are limited to 32 MB',
+    sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
+    sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
+    port_moved: 'Another app (for example LocalSend) uses port 53317, so Arcus now uses %s.', network_issue: 'Local network unavailable (%s). Check the firewall or close the app using the port.'
+  }
+};
+let lang = 'zh';
+const t = (k, ...a) => { let s = TEXT[lang][k] ?? TEXT.zh[k] ?? k; for (const x of a) s = s.replace('%s', x); return s; };
+function applyLanguage(choice) {
+  const code = (choice && choice !== 'system' ? choice : window.arcus.language || 'zh').slice(0, 2);
+  lang = TEXT[code] ? code : 'zh';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  document.querySelectorAll('[data-label]').forEach(e => { e.title = t(e.dataset.label); e.setAttribute('aria-label', t(e.dataset.label)); });
+}
+
+// ---- Icons (1.8 stroke line icons, as in the design guide) ----
+const ICON = {
   desktop: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
   laptop: '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2 19h20"/></svg>',
-  mobile: '<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
-  web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>'
+  phone: '<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
+  widephone: '<svg viewBox="0 0 24 24"><rect x="5.5" y="3" width="13" height="18" rx="2.5"/><path d="M10.5 6h3"/></svg>',
+  tablet: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M18 12h.01"/></svg>',
+  web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
+  send: '<svg viewBox="0 0 24 24"><path d="M7 17L17 7M8 7h9v9"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'
 };
-const toast = text => { const el = $('#toast'); el.textContent = text; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3500); };
-let state = {}, offerId = null;
+const glyph = type => ICON[{ mobile: 'phone', desktop: 'desktop', pc: 'desktop', laptop: 'laptop', tablet: 'tablet', widephone: 'widephone', web: 'web', phone: 'phone' }[type] || 'phone'];
 
-function drawPeers(peers) {
-  const box = $('#peers'); box.replaceChildren();
-  for (const p of peers) {
-    const row = document.createElement('div'); row.className = 'peer';
-    row.innerHTML = `<span class="glyph">${ICONS[p.type] || ICONS.desktop}</span><div class="who"><strong></strong><span class="muted small"></span></div>`;
-    row.querySelector('strong').textContent = p.alias;
-    row.querySelector('.small').textContent = '● ' + p.host;
-    const b = document.createElement('button'); b.className = 'primary'; b.textContent = t('send');
-    b.onclick = async () => {
-      b.disabled = true;
-      const r = await window.arcus.send(p.id);
-      b.disabled = false;
-      if (r.ok) toast(t('sent'));
-      else if (!r.canceled) toast(r.error === 'busy' ? t('busy') : r.error === '403' ? t('declined') : t('failed', r.error));
-      $('#activity').hidden = true;
-    };
-    row.append(b); box.append(row);
-  }
-  $('#searching').hidden = peers.length > 0;
+const toast = text => { const e = $('#toast'); e.textContent = text; e.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => e.classList.remove('show'), 3200); };
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+const failure = e => e === 'busy' ? t('busy') : e === '403' ? t('declined') : e === 'offline' ? t('offline_toast') : e === 'web_file_limit' ? t('web_file_limit') : t('failed', e);
+const wide = () => matchMedia('(min-width: 820px)').matches;
+const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+
+let state = {}, devices = [], current = null, currentName = '', offerId = null;
+const shown = new Set(); // cards and bubbles already on screen: only new ones fade in
+
+// ---- Small dialogs: confirm and prompt ----
+function ask({ title, text = '', yes, danger = false, input = null }) {
+  const d = $('#ask');
+  $('#askTitle').textContent = title; $('#askText').textContent = text; $('#askText').hidden = !text;
+  $('#askYes').textContent = yes; $('#askYes').classList.toggle('danger-fill', danger);
+  $('#askInput').hidden = input === null; $('#askInput').value = input ?? '';
+  d.showModal();
+  if (input !== null) { $('#askInput').focus(); $('#askInput').select(); }
+  return new Promise(resolve => {
+    const done = value => { d.close(); $('#askYes').onclick = $('#askNo').onclick = null; d.oncancel = null; resolve(value); };
+    $('#askYes').onclick = () => done(input === null ? true : $('#askInput').value.trim());
+    $('#askNo').onclick = () => done(null);
+    d.oncancel = () => done(null);
+  });
 }
-const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-function progress(label, value) {
-  $('#activity').hidden = value >= 1;
-  $('#activity .progress div').style.width = (value * 100).toFixed(1) + '%';
+$('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#askYes').click(); });
+
+function menu(anchor, items) {
+  const m = $('#menu');
+  m.replaceChildren(...items.map(([label, fn, danger]) => { const b = el('button', danger ? 'danger' : '', label); b.onclick = () => { m.hidden = true; fn(); }; return b; }));
+  m.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+}
+document.addEventListener('mousedown', e => { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
+addEventListener('blur', () => { $('#menu').hidden = true; });
+
+// ---- Device list ----
+function dropTarget(node, peer, conversation) {
+  node.addEventListener('dragover', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); node.classList.add('drop'); });
+  node.addEventListener('dragleave', () => node.classList.remove('drop'));
+  node.addEventListener('drop', async e => {
+    e.preventDefault(); node.classList.remove('drop');
+    const id = typeof peer === 'function' ? peer() : peer;
+    const d = devices.find(x => x.id === id);
+    if (!d?.online) return toast(t('offline_toast'));
+    const paths = [...e.dataTransfer.files].map(f => window.arcus.pathOf(f)).filter(Boolean);
+    if (paths.length) report(await window.arcus.dropSend(id, paths, conversation || d.web));
+  });
+}
+function report(r) {
+  $('#transfer').hidden = true; $('#chatProgress').hidden = true;
+  if (r?.ok) toast(t('sent')); else if (r && !r.canceled) toast(failure(r.error));
+}
+
+function drawDevices(list) {
+  devices = list;
+  const box = $('#devices');
+  box.replaceChildren(...list.map(d => {
+    const card = el('div', 'card device' + (d.online ? '' : ' offline') + (d.id === current ? ' selected' : '') + (shown.has('d' + d.id) ? '' : ' new'));
+    shown.add('d' + d.id);
+    const icon = el('span', 'glyph'); icon.innerHTML = glyph(d.type);
+    const who = el('div', 'who'); who.append(el('strong', '', d.name),
+      el('span', 'status-line' + (d.online ? '' : ' off'), d.online ? (d.web ? t('web_device') : t('online')) : t('offline')));
+    const sendBtn = el('button', 'round accent'); sendBtn.innerHTML = ICON.send; sendBtn.title = t('send_files'); sendBtn.disabled = !d.online;
+    sendBtn.onclick = async e => { e.stopPropagation(); report(await window.arcus.pickSend(d.id, d.web)); };
+    const chatBtn = el('button', 'round'); chatBtn.innerHTML = ICON.chat; chatBtn.title = t('chat');
+    if (d.unread) chatBtn.append(el('span', 'dot'));
+    chatBtn.onclick = e => { e.stopPropagation(); openChat(d.id); };
+    card.append(icon, who, sendBtn, chatBtn);
+    card.onclick = () => openChat(d.id); // the rest of the card opens the conversation too
+    dropTarget(card, d.id, false);
+    return card;
+  }));
+  $('#empty').hidden = list.length > 0;
+  if (current) drawChatHead();
+  if ($('#webDialog').open) drawWebList();
+}
+
+// ---- Conversation ----
+async function openChat(id) {
+  current = id;
+  document.body.classList.add('chatting');
+  $('#chat').hidden = false;
+  await window.arcus.chatOpen(id);
+  drawDevices(devices);
+  await loadMessages();
+  if (!$('#draft').disabled) $('#draft').focus();
+}
+function closeChat() {
+  current = null;
+  document.body.classList.remove('chatting');
+  $('#chat').hidden = true;
+  window.arcus.chatOpen(null);
+  drawDevices(devices);
+}
+function drawChatHead() {
+  const d = devices.find(x => x.id === current);
+  if (!d && !currentName) return closeChat();
+  if (d) currentName = d.name;
+  const online = !!d?.online, canText = online && d.chat;
+  $('#chatName').textContent = d?.name || currentName;
+  $('#chatStatus').textContent = online ? (d.web ? t('web_device') : t('online')) : t('offline');
+  $('#chatStatus').classList.toggle('off', !online);
+  $('#attach').disabled = !online;
+  $('#draft').disabled = !canText; $('#sendText').disabled = !canText;
+  $('#draft').placeholder = canText ? t('message') : !online ? t('device_offline') : t('no_chat');
+}
+async function loadMessages() {
+  if (!current) return;
+  const peer = current;
+  drawChatHead();
+  const list = await window.arcus.messages(peer);
+  if (peer !== current) return;
+  const box = $('#messages');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  if (!list.length) { box.replaceChildren(el('li', 'none', t('no_messages'))); return; }
+  box.replaceChildren(...list.map(m => bubble(peer, m)));
+  if (nearBottom || loadMessages.peer !== peer) box.scrollTop = box.scrollHeight;
+  loadMessages.peer = peer;
+}
+const clock = ms => new Date(ms).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' });
+function bubble(peer, m) {
+  const li = el('li', 'bubble' + (m.out ? ' out' : '') + (shown.has('m' + m.id) ? '' : ' new'));
+  shown.add('m' + m.id);
+  li.title = new Date(m.date).toLocaleString(document.documentElement.lang);
+  if (m.kind === 'text') { li.append(document.createTextNode(m.body), el('time', '', clock(m.date))); return li; }
+  li.classList.add('attachment');
+  if (m.url) { const img = el('img'); img.src = m.url; img.alt = ''; li.append(img); }
+  li.append(el('strong', '', '📎 ' + m.body), el('span', 'meta', (m.size ? size(m.size) + ' · ' : '') + (m.available ? clock(m.date) : t('missing'))));
+  if (!m.available) { li.classList.add('missing'); return li; }
+  li.onclick = async () => { const r = await window.arcus.attachment(peer, m.id, 'open'); if (!r.ok) toast(t('missing')); };
+  li.oncontextmenu = e => { e.preventDefault(); menu(li, [[t('open_file'), () => li.onclick()], [t('show_in_folder'), () => window.arcus.attachment(peer, m.id, 'show')]]); };
+  return li;
+}
+$('#composer').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('#draft').value.trim();
+  if (!text || !current) return;
+  $('#draft').value = ''; $('#sendText').disabled = true;
+  const r = await window.arcus.sendText(current, text);
+  $('#sendText').disabled = false;
+  if (!r.ok) { $('#draft').value = text; toast(r.error === 'length' ? t('send_failed') : failure(r.error)); }
+  $('#draft').focus();
+};
+$('#attach').onclick = async () => { if (current) report(await window.arcus.pickSend(current, true)); };
+$('#back').onclick = closeChat;
+dropTarget($('#chat'), () => current, true);
+$('#chatMenuBtn').onclick = () => {
+  const d = devices.find(x => x.id === current), peer = current, name = d?.name || currentName;
+  const items = [];
+  if (d?.web) items.push([t('rename'), async () => {
+    const value = await ask({ title: t('rename'), yes: t('save'), input: name });
+    if (value === null) return; if (!value) return toast(t('enter_name'));
+    const r = await window.arcus.webRename(peer, value); if (!r.ok) toast(r.error);
+  }]);
+  items.push([t('clear_chat'), async () => {
+    if (await ask({ title: t('clear_chat'), text: t('clear_confirm'), yes: t('clear'), danger: true })) { await window.arcus.chatClear(peer); loadMessages(); }
+  }]);
+  items.push([t('delete_device'), () => deleteDevice(peer, name, !!d?.web), true]);
+  menu($('#chatMenuBtn'), items);
+};
+/** Asks twice before deleting, like on the Mac and Android. */
+async function deleteDevice(peer, name, isWeb) {
+  if (!await ask({ title: t('delete_title'), text: name + '\n\n' + (isWeb ? t('delete_web') : t('delete_local')), yes: t('delete_device'), danger: true })) return;
+  if (!await ask({ title: t('delete_final_title'), text: t('delete_final'), yes: t('delete_device'), danger: true })) return;
+  const r = await window.arcus.deleteDevice(peer);
+  if (!r.ok) return toast(r.error);
+  if (current === peer) { currentName = ''; closeChat(); }
+}
+
+// ---- Transfers, offers and received files ----
+function progress(label, value, peer) {
+  const inChat = peer && peer === current;
+  $('#transfer').hidden = value >= 1 || inChat;
+  $('#transfer .progress div').style.width = (value * 100).toFixed(1) + '%';
   $('#progressLabel').textContent = label;
+  $('#chatProgress').hidden = value >= 1 || !inChat;
+  $('#chatProgress div').style.width = (value * 100).toFixed(1) + '%';
 }
-
-window.arcus.onPeers(drawPeers);
+function addFile(f, top = true) {
+  const li = el('li'), b = el('button', 'file');
+  b.append(el('strong', '', f.name), el('span', 'muted small', `${f.from} · ${size(f.size)}`));
+  b.onclick = () => window.arcus.reveal(f.path);
+  li.append(b);
+  if (top) $('#files').prepend(li); else $('#files').append(li);
+  $('#noFiles').hidden = true;
+}
 window.arcus.onProgress(p => {
-  if (p.direction === 'out') progress(t('sending', p.name || ''), p.done ? 1 : p.sent / Math.max(1, p.total));
+  if (p.direction === 'out') progress(t('sending', p.name || ''), p.done ? 1 : p.sent / Math.max(1, p.total), p.peer);
   else progress(t('receiving', p.from, p.done, p.total), p.finished ? 1 : p.done / Math.max(1, p.total));
 });
-window.arcus.onReceived(f => {
-  const li = document.createElement('li');
-  li.innerHTML = '<button class="file"><strong></strong><span class="muted small"></span></button>';
-  li.querySelector('strong').textContent = f.name;
-  li.querySelector('.small').textContent = `${f.from} · ${size(f.size)}`;
-  li.querySelector('button').onclick = () => window.arcus.reveal(f.path);
-  $('#files').prepend(li); $('#noFiles').hidden = true;
-});
+window.arcus.onReceived(f => addFile(f));
 window.arcus.onOffer(o => {
   offerId = o.id;
   $('#offerTitle').textContent = t('wants', o.from, o.files.length);
-  $('#offerFiles').replaceChildren(...o.files.slice(0, 8).map(f => { const li = document.createElement('li'); li.textContent = `${f.name} · ${size(f.size)}`; return li; }));
-  $('#offer').showModal();
+  $('#offerFiles').replaceChildren(...o.files.slice(0, 8).map(f => el('li', '', `${f.name} · ${size(f.size)}`)));
+  if (!$('#offer').open) $('#offer').showModal();
 });
 window.arcus.onOfferClosed(id => { if (id === offerId) $('#offer').close(); });
-window.arcus.onIssue(code => {
-  $('#issue').hidden = false;
-  const port = /^port:(\d+)$/.exec(code);
-  $('#issue').textContent = port ? t('port_moved', port[1]) : t('network_issue', code);
-});
 $('#accept').onclick = () => { window.arcus.answer(offerId, true); $('#offer').close(); };
 $('#decline').onclick = () => { window.arcus.answer(offerId, false); $('#offer').close(); };
-$('#remote').onclick = () => window.arcus.remote();
+$('#offer').oncancel = () => window.arcus.answer(offerId, false);
 $('#openFolder').onclick = () => window.arcus.openFolder();
 
+window.arcus.onIssue(code => {
+  const port = /^port:(\d+)$/.exec(code);
+  $('#issue span').textContent = port ? t('port_moved', port[1]) : t('network_issue', code);
+  $('#issue').hidden = false;
+});
+$('#issueClose').onclick = () => { $('#issue').hidden = true; };
+window.arcus.onDevices(drawDevices);
+window.arcus.onChatChanged(peer => { if (peer === current) loadMessages(); });
+window.arcus.onOpenChat(peer => openChat(peer));
+window.arcus.onToast(key => toast(t(key)));
+
+// ---- Header: settings, web (globe) and theme ----
 function apply(s) {
-  state = s; $('#alias').textContent = s.alias; $('#nameInput').value = s.alias;
-  $('#autoSave').checked = s.autoSave; $('#folder').textContent = s.saveDir;
+  state = s;
+  $('#alias').textContent = s.alias; $('#alias').title = s.alias;
+  $('#nameInput').value = s.alias; $('#autoSave').checked = s.autoSave; $('#background').checked = s.background;
+  $('#clipboardToggle').checked = s.clipboard; $('#folder').textContent = s.saveDir; $('#languageSelect').value = s.language;
+  $('#version').textContent = t('version', s.version);
+  drawTheme();
 }
-$('#settingsBtn').onclick = () => $('#settings').showModal();
+function drawTheme() { $('#themeIcon').innerHTML = dark() ? ICON.sun : ICON.moon; }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTheme);
+$('#themeBtn').onclick = async () => apply(await window.arcus.set('theme', dark() ? 'light' : 'dark'));
+$('#settingsBtn').onclick = () => { $('#nameInput').value = state.alias; $('#settings').showModal(); };
 $('#closeSettings').onclick = () => $('#settings').close();
-$('#saveName').onclick = async () => apply(await window.arcus.rename($('#nameInput').value));
-$('#autoSave').onchange = async () => apply(await window.arcus.autoSave($('#autoSave').checked));
+$('#saveName').onclick = async () => { apply(await window.arcus.rename($('#nameInput').value)); toast(t('saved')); };
+$('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#saveName').click(); });
+$('#autoSave').onchange = async () => apply(await window.arcus.set('autoSave', $('#autoSave').checked));
+$('#background').onchange = async () => apply(await window.arcus.set('background', $('#background').checked));
 $('#chooseFolder').onclick = async () => apply(await window.arcus.chooseFolder());
-window.arcus.state().then(s => { apply(s); drawPeers(s.peers); });
+$('#languageSelect').onchange = async () => { const s = await window.arcus.set('language', $('#languageSelect').value); applyLanguage(s.language); apply(s); drawDevices(devices); loadMessages(); };
+$('#clipboardToggle').onchange = async () => {
+  const on = $('#clipboardToggle').checked;
+  if (on && !localStorage.getItem('clipboardExplained')) {
+    $('#clipboardToggle').checked = false;
+    if (!await ask({ title: t('clipboard_title'), text: t('clipboard_explain'), yes: t('turn_on') })) return;
+    localStorage.setItem('clipboardExplained', '1');
+  }
+  apply(await window.arcus.set('clipboard', on));
+};
+
+// Web devices: pair browsers through the Arcus service (globe button).
+let codeTimer = null, codeExpires = 0;
+async function openWeb() {
+  $('#webError').textContent = '';
+  $('#webDialog').showModal();
+  drawWeb();
+}
+function drawWeb() {
+  const enrolled = !!state.web?.enrolled;
+  $('#enroll').hidden = enrolled; $('#pairing').hidden = !enrolled;
+  $('#siteUrl').textContent = state.web?.site || '';
+  if (enrolled) { drawWebList(); if (Date.now() >= codeExpires) newCode(); }
+  else setTimeout(() => $('#ticket').focus(), 50);
+}
+let webCount = -1;
+function drawWebList() {
+  const list = devices.filter(d => d.web);
+  // A new browser just used the code on screen: show a fresh one for the next pairing.
+  if (webCount >= 0 && list.length > webCount && $('#webDialog').open && state.web?.enrolled) newCode();
+  webCount = list.length;
+  $('#webNone').hidden = list.length > 0;
+  $('#webList').replaceChildren(...list.map(d => {
+    const li = el('li'); li.append(el('span', '', d.name));
+    const rename = el('button', 'ghost small', t('rename'));
+    rename.onclick = async () => {
+      const value = await ask({ title: t('rename'), yes: t('save'), input: d.name });
+      if (value === null) return; if (!value) return toast(t('enter_name'));
+      const r = await window.arcus.webRename(d.id, value); if (!r.ok) toast(r.error);
+    };
+    const del = el('button', 'ghost small danger', t('delete_device'));
+    del.onclick = () => deleteDevice(d.id, d.name, true);
+    li.append(rename, del);
+    return li;
+  }));
+}
+async function newCode() {
+  $('#pairCode').textContent = '···· ····'; $('#codeExpiry').textContent = '';
+  const r = await window.arcus.webCode();
+  if (!r.ok) { $('#webError').textContent = r.error; return; }
+  $('#webError').textContent = '';
+  $('#pairCode').textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
+  codeExpires = r.expires || Date.now() + 300000;
+  clearInterval(codeTimer);
+  const tick = () => {
+    const left = Math.max(0, codeExpires - Date.now());
+    if (!left) { clearInterval(codeTimer); $('#codeExpiry').textContent = t('web_expired'); $('#pairCode').textContent = '···· ····'; return; }
+    const s = Math.ceil(left / 1000);
+    $('#codeExpiry').textContent = t('web_expires', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  };
+  tick(); codeTimer = setInterval(tick, 1000);
+}
+$('#webBtn').onclick = openWeb;
+$('#closeWeb').onclick = () => $('#webDialog').close();
+$('#webDialog').addEventListener('close', () => clearInterval(codeTimer));
+$('#newCode').onclick = newCode;
+$('#copySite').onclick = () => { window.arcus.copy(state.web.site); toast(t('copied')); };
+$('#openSite').onclick = () => window.arcus.webSite();
+$('#enrollBtn').onclick = async () => {
+  $('#enrollBtn').disabled = true; $('#webError').textContent = '';
+  const r = await window.arcus.webEnroll($('#ticket').value);
+  $('#enrollBtn').disabled = false;
+  if (!r.ok) { $('#webError').textContent = r.error === 'ticket' ? t('web_ticket') : r.error; return; }
+  $('#ticket').value = ''; state.web.enrolled = true; codeExpires = 0; drawWeb();
+};
+$('#ticket').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enrollBtn').click(); });
+window.arcus.onWebState(w => { state.web = w; if ($('#webDialog').open) drawWeb(); });
+
+// Leaving wide layout with no open conversation shows the list; Escape closes the conversation on narrow windows.
+addEventListener('keydown', e => { if (e.key === 'Escape' && current && !wide() && !document.querySelector('dialog[open]')) closeChat(); });
+
+window.arcus.state().then(s => {
+  applyLanguage(s.language);
+  apply(s);
+  drawDevices(s.devices);
+  s.received.forEach(f => addFile(f, false));
+});
