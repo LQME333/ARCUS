@@ -12,6 +12,8 @@ struct WebMessage: Codable {
     let file: String?
 }
 struct WebSnapshot: Codable { let peers: [WebPeer]; let messages: [WebMessage] }
+/// A failed request to the Arcus service; `key` names its explanation in the string catalog.
+struct WebFailure: Error { let key: String }
 @MainActor @Observable
 final class WebConnection {
     var peers: [WebPeer] = []
@@ -19,32 +21,91 @@ final class WebConnection {
     var expires = Date.distantPast
     var notice = ""
     var busy = false
-    var base = UserDefaults.standard.string(forKey: "arcus.webBase") ?? "https://arcus-transfer.arcus-lqme.workers.dev"
+    var base = UserDefaults.standard.string(forKey: "arcus.webBase") ?? WebConnection.service
     private let defaults = UserDefaults.standard
     private var secret: String { defaults.string(forKey: "arcus.webSecret") ?? "" }
     var enrolled: Bool { !secret.isEmpty }
     var cursor: Int { get { defaults.integer(forKey: "arcus.webCursor") } set { defaults.set(newValue, forKey:"arcus.webCursor") } }
-    func request(_ route: String, _ body: [String:Any], key: String? = nil, address: String? = nil) async throws -> Data {
-        guard let url = URL(string: address ?? base), url.host != nil,
-              url.scheme == "https" || (url.scheme == "http" && ["127.0.0.1","localhost"].contains(url.host)) else {
-            throw NSError(domain:"Arcus",code:1,userInfo:[NSLocalizedDescriptionKey:"请输入 HTTPS 服务地址，或本机回环地址。"])
+    static let service = "https://arcus-transfer.arcus-lqme.workers.dev"
+    /// Cloudflare address that answered after the usual ones were intercepted (see EdgeFallback).
+    private var edge: String?
+
+    /// POSTs to the Arcus service. Failures are `WebFailure`, whose key is in the string catalog.
+    func request(_ route: String, _ body: [String:Any], key: String? = nil) async throws -> Data {
+        guard let url = URL(string: base), let host = url.host,
+              url.scheme == "https" || (url.scheme == "http" && ["127.0.0.1","localhost"].contains(host)) else {
+            throw WebFailure(key: "web_err_address")
         }
-        var req = URLRequest(url:url.appendingPathComponent("api").appendingPathComponent(route))
-        req.httpMethod = "POST"; req.timeoutInterval = 10
-        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        req.setValue("Bearer " + (key ?? secret),forHTTPHeaderField:"Authorization")
-        req.httpBody = try JSONSerialization.data(withJSONObject:body)
-        let (data,response) = try await URLSession.shared.data(for:req)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            let msg = (try? JSONDecoder().decode([String:String].self,from:data))?["error"] ?? "服务连接失败"
-            throw NSError(domain:"Arcus",code:2,userInfo:[NSLocalizedDescriptionKey:msg])
+        let endpoint = url.appendingPathComponent("api").appendingPathComponent(route)
+        let headers = ["Content-Type": "application/json", "Authorization": "Bearer " + (key ?? secret)]
+        let payload = try JSONSerialization.data(withJSONObject: body)
+        let timeout: TimeInterval = route == "send" || route == "file" ? 120 : 20
+        var reply: EdgeFallback.Reply?
+        if let edge, url.scheme == "https" {
+            reply = try? await EdgeFallback.post(ip: edge, url: endpoint, headers: headers, body: payload, timeout: timeout)
+            if reply == nil { self.edge = nil }
         }
-        return data
+        if reply == nil {
+            var req = URLRequest(url: endpoint)
+            req.httpMethod = "POST"; req.timeoutInterval = 20
+            for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
+            req.httpBody = payload
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                reply = .init(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+            } catch {
+                let code = (error as? URLError)?.code
+                let retry = url.scheme == "https" && ![.cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .cancelled].contains(code)
+                guard retry, let other = await viaOtherEdge(endpoint, headers: headers, body: payload, timeout: timeout) else {
+                    throw WebFailure(key: Self.networkKey(code))
+                }
+                reply = other
+            }
+        }
+        guard let reply, reply.status == 200 else { throw WebFailure(key: Self.statusKey(reply?.status ?? 0, route: route)) }
+        return reply.body
     }
-    func enroll(address: String, admin: String, id: String, name: String) async throws {
+
+    private func viaOtherEdge(_ url: URL, headers: [String: String], body: Data, timeout: TimeInterval) async -> EdgeFallback.Reply? {
+        guard let host = url.host else { return nil }
+        let candidates = await Task.detached { EdgeFallback.candidates(for: host, skipping: nil) }.value
+        for ip in candidates {
+            guard let reply = try? await EdgeFallback.post(ip: ip, url: url, headers: headers, body: body, timeout: timeout) else { continue }
+            // Cloudflare answers "error code: 10xx" from addresses that do not serve this hostname.
+            if String(decoding: reply.body.prefix(16), as: UTF8.self).hasPrefix("error code: 10") { continue }
+            edge = ip
+            return reply
+        }
+        return nil
+    }
+
+    private static func networkKey(_ code: URLError.Code?) -> String {
+        switch code {
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid, .secureConnectionFailed: "web_err_cert"
+        case .cannotFindHost, .dnsLookupFailed: "web_err_dns"
+        case .timedOut: "web_err_timeout"
+        default: "web_err_offline"
+        }
+    }
+
+    private static func statusKey(_ status: Int, route: String) -> String {
+        switch status {
+        case 401: "web_err_unpaired"
+        case 403: route == "enroll" ? "web_err_ticket" : "web_err_rejected"
+        case 404: "web_err_gone"
+        case 409: "web_err_conflict"
+        case 413: "web_err_file_limit"
+        case 429: "web_err_too_many"
+        default: "web_err_server"
+        }
+    }
+
+    func enroll(admin: String, id: String, name: String) async throws {
         let token = SymmetricKey(size:.bits256).withUnsafeBytes { Data($0).map { String(format:"%02x",$0) }.joined() }
-        _ = try await request("enroll",["id":id,"name":name,"secret":token],key:admin,address:address)
-        base = address; defaults.set(address,forKey:"arcus.webBase");defaults.set(token,forKey:"arcus.webSecret");cursor = 0
+        base = Self.service
+        _ = try await request("enroll",["id":id,"name":name,"secret":token],key:admin)
+        defaults.set(base,forKey:"arcus.webBase");defaults.set(token,forKey:"arcus.webSecret");cursor = 0
     }
     init() {
         struct Registration: Decodable { let id, address, secret: String }
@@ -102,7 +163,6 @@ private struct DeviceDeletion: ViewModifier {
 
 struct RemoteTransferView: View {
     let state: AppState
-    @RemoteViewState private var address = "https://arcus-transfer.arcus-lqme.workers.dev"
     @RemoteViewState private var admin = ""
     @RemoteViewState private var target: WebPeer?
     @RemoteViewState private var deleting = false
@@ -111,26 +171,28 @@ struct RemoteTransferView: View {
     var body: some View {
         let web = state.web
         VStack(alignment:.leading,spacing:14) {
-            Text("配对网页版").font(.title2.bold())
+            Text("web_pair_title").font(.title2.bold())
             if !web.enrolled {
-                TextField("独立站地址",text:$address)
-                SecureField("一次性设备注册凭据",text:$admin)
-            } else { Text(web.base).textSelection(.enabled) }
-            Button(web.busy ? "正在生成…" : (web.code.isEmpty ? "显示配对码" : "换一个码")) {
+                SecureField("web_ticket",text:$admin)
+            } else {
+                Text("web_step").font(.callout)
+                Text(web.base).textSelection(.enabled).font(.callout.monospaced())
+            }
+            Button(web.busy ? "web_generating" : (web.code.isEmpty ? "web_show_code" : "web_new_code")) {
                 Task {
                     guard !web.busy else { return }; web.busy = true; defer { web.busy = false }
                     do {
-                        if !web.enrolled { try await web.enroll(address:address,admin:admin,id:state.fingerprint,name:state.alias); admin = "" }
+                        if !web.enrolled { try await web.enroll(admin:admin,id:state.fingerprint,name:state.alias); admin = "" }
                         try await web.issue(); web.notice = ""
-                    } catch { web.notice = error.localizedDescription }
+                    } catch { web.notice = state.webMessage(error) }
                 }
             }.disabled(web.busy)
             if !web.code.isEmpty {
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     if tick.date < web.expires {
                         Text(web.code).font(.largeTitle.monospacedDigit()).textSelection(.enabled)
-                        Text("在网页输入，5 分钟内有效，仅可使用一次。").font(.caption)
-                    } else { Text("配对码已过期") }
+                        Text("web_code_hint").font(.caption)
+                    } else { Text("web_code_expired") }
                 }
             }
             ForEach(web.peers) { peer in
@@ -161,7 +223,7 @@ struct RemoteTransferView: View {
                 web.busy = true
                 defer { web.busy = false }
                 do { try await web.issue(); web.notice = "" }
-                catch { web.notice = error.localizedDescription }
+                catch { web.notice = state.webMessage(error) }
             }
         }
     }

@@ -76,7 +76,12 @@ final class AppState {
                 }
                 web.cursor = m.seq
             }
-        } catch { web.notice = error.localizedDescription }
+        } catch { web.notice = webMessage(error) }
+    }
+
+    /// The explanation of a failed request to the Arcus service, in the app's language.
+    func webMessage(_ error: Error) -> String {
+        localization.string((error as? WebFailure)?.key ?? "web_err_offline")
     }
 
     let fingerprint: String
