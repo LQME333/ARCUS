@@ -15,6 +15,7 @@ const GROUP = '224.0.0.167';
 const ROOT = '/api/localsend/v2/';
 const MAX_FILES = 30;
 const ONLINE_MS = 15000;
+const CHUNK = 4 * 1024 * 1024; // chunked uploads (arcusChunked): same size as Android/HarmonyOS, the Mac's maximum
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Every IPv4 address of a real network card. PCs often have virtual adapters (VPN, Hyper-V, VMware),
@@ -70,6 +71,7 @@ class Lan extends EventEmitter {
     this.peers = new Map();
     this.offer = null;
     this.sending = false;
+    this.receipts = []; // finished offers, for upload-status after the last reply was lost
   }
 
   identity(announce) {
@@ -186,6 +188,7 @@ class Lan extends EventEmitter {
     }
     if (route === 'prepare-upload') return this.prepare(res, JSON.parse(body.toString('utf8')), host);
     if (route === 'arcus-chat') return reply(res, this.receiveChat(JSON.parse(body.toString('utf8')), host));
+    if (route === 'upload-status') return reply(res, ...this.receipt(url, host));
     if (route === 'cancel') {
       if (this.offer && this.offer.host === host && this.offer.session === url.searchParams.get('sessionId')) this.finish(false);
       return reply(res, 200);
@@ -202,7 +205,7 @@ class Lan extends EventEmitter {
     // Files sent from a conversation go straight into it, without a prompt, like on the other platforms.
     const conversation = data.arcusChat === true && data.info.arcusChat === true && !!this.attachment;
     const offer = { session: crypto.randomUUID(), host, from: data.info.alias, peer: data.info.fingerprint, conversation,
-      files: new Map(), done: 0, total: files.length };
+      files: new Map(), done: 0, total: files.length, chunked: data.arcusChunked === true };
     for (const f of files) offer.files.set(f.id, { ...f, token: crypto.randomBytes(16).toString('hex'), complete: false });
     this.offer = offer;
     let accepted = conversation;
@@ -210,7 +213,9 @@ class Lan extends EventEmitter {
       new Promise(resolve => setTimeout(() => resolve(false), 60000))]); } catch {}
     if (this.offer !== offer || !accepted) { if (this.offer === offer) this.offer = null; return reply(res, 403); }
     offer.last = Date.now();
-    reply(res, 200, { sessionId: offer.session, files: Object.fromEntries([...offer.files].map(([id, f]) => [id, f.token])) });
+    // Chunks let a sender confirm each 4 MiB step; receipts let it check a file that arrived though the reply was lost.
+    reply(res, 200, { sessionId: offer.session, files: Object.fromEntries([...offer.files].map(([id, f]) => [id, f.token])),
+      arcusReceipts: true, ...(offer.chunked ? { arcusChunkSize: CHUNK } : {}) });
     this.emit('progress', { direction: 'in', from: offer.from, done: 0, total: offer.total });
   }
 
@@ -219,23 +224,34 @@ class Lan extends EventEmitter {
     const file = offer?.files.get(url.searchParams.get('fileId') || '');
     if (!offer || offer.host !== host || offer.session !== url.searchParams.get('sessionId') || !file ||
       file.token !== url.searchParams.get('token') || file.complete || file.busy) { req.resume(); return reply(res, 403); }
-    if (url.searchParams.has('arcusOffset')) { req.resume(); return reply(res, 400); } // we never offer chunked uploads
+    // Whole file, or (chunked) the next chunk at exactly the offset received so far.
+    const given = url.searchParams.get('arcusOffset');
+    file.written ||= 0;
+    const expected = offer.chunked ? Math.min(CHUNK, file.size - file.written) : file.size;
+    const length = Number(req.headers['content-length']);
+    if ((offer.chunked ? given !== String(file.written) : given !== null) || (Number.isFinite(length) && length !== expected) ||
+      (!offer.chunked && file.partial)) { req.resume(); return reply(res, 400); }
     file.busy = true;
     fs.mkdirSync(this.saveDir, { recursive: true });
-    const partial = path.join(this.saveDir, `.arcus-${offer.session}-${crypto.randomBytes(4).toString('hex')}.part`);
+    file.partial ||= path.join(this.saveDir, `.arcus-${offer.session}-${crypto.randomBytes(4).toString('hex')}.part`);
+    const partial = file.partial;
     let written = 0;
     try {
       await new Promise((resolve, reject) => {
-        const out = fs.createWriteStream(partial, { flags: 'wx' });
-        req.on('data', chunk => { written += chunk.length; if (written > file.size) { req.destroy(); reject(new Error('size')); } });
+        const out = fs.createWriteStream(partial, { flags: file.written ? 'a' : 'w' });
+        req.on('data', chunk => { written += chunk.length; if (written > expected) { req.destroy(); reject(new Error('size')); } });
         req.on('error', reject); out.on('error', reject);
         out.on('finish', resolve);
         req.pipe(out);
       });
-      if (written !== file.size || this.offer !== offer) throw new Error('incomplete');
+      if (written !== expected || this.offer !== offer) throw new Error('incomplete');
+      file.written += written;
+      this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total });
+      if (file.written < file.size) return reply(res, 200); // more chunks to come
       const message = crypto.randomUUID();
       const target = offer.conversation ? this.attachment(offer.peer, message, file.fileName) : available(this.saveDir, file.fileName);
       move(partial, target);
+      file.partial = null;
       file.complete = true; offer.done++;
       if (offer.conversation) this.emit('chat-file', { peer: offer.peer, alias: offer.from, id: message, path: target, name: file.fileName, size: file.size });
       else this.emit('received', { from: offer.from, path: target, name: path.basename(target), size: file.size });
@@ -243,22 +259,36 @@ class Lan extends EventEmitter {
       reply(res, 200);
       if (offer.done === offer.total) this.finish(true);
     } catch (e) {
-      try { fs.unlinkSync(partial); } catch {}
+      // A failed chunk is dropped; the bytes confirmed before it stay, so the sender can check and go on.
+      try { if (file.written) fs.truncateSync(partial, file.written); else { fs.unlinkSync(partial); file.partial = null; } } catch {}
       if (!res.headersSent) reply(res, 400);
     } finally { file.busy = false; }
+  }
+
+  /** upload-status: how much of a file arrived, also shortly after the transfer ended (the reply may have been lost). */
+  receipt(url, host) {
+    const session = url.searchParams.get('sessionId');
+    const offer = [this.offer, ...this.receipts].find(o => o && o.session === session);
+    const file = offer?.files.get(url.searchParams.get('fileId') || '');
+    if (!offer || offer.host !== host || !file || file.token !== url.searchParams.get('token')) return [404];
+    return [200, { offset: file.complete ? file.size : file.written || 0, complete: !!file.complete }];
   }
 
   finish(completed) {
     const offer = this.offer;
     this.offer = null;
+    if (offer) {
+      for (const f of offer.files.values()) if (f.partial && !f.complete) { try { fs.unlinkSync(f.partial); } catch {} f.partial = null; }
+      this.receipts = [offer, ...this.receipts].slice(0, 4);
+    }
     if (offer) this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total, finished: true, completed });
   }
 
-  request(peer, route, { body, query, timeout = 10000, stream, length } = {}) {
+  request(peer, route, { body, query, timeout = 10000, stream, length, data } = {}) {
     const qs = query ? '?' + new URLSearchParams(query) : '';
     return new Promise((resolve, reject) => {
       const req = http.request({ host: peer.host, port: peer.info.port || PORT, method: 'POST', path: ROOT + route + qs, timeout,
-        headers: stream ? { 'Content-Type': 'application/octet-stream', 'Content-Length': length } :
+        headers: stream || data ? { 'Content-Type': 'application/octet-stream', 'Content-Length': data ? data.length : length } :
           { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body || '') } }, res => {
         const chunks = [];
         res.on('data', c => chunks.push(c));
@@ -269,10 +299,22 @@ class Lan extends EventEmitter {
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
       req.on('error', reject);
-      if (stream) stream.pipe(req); else req.end(body || '');
+      if (stream) stream.pipe(req); else req.end(data || body || '');
     });
   }
   post(peer, route, data, timeout) { return this.request(peer, route, { body: JSON.stringify(data), timeout }); }
+
+  /** Asks the receiver whether `offset` bytes (and completion) arrived; the first check may race its commit. */
+  async hasReceipt(peer, query, offset, complete) {
+    for (const delay of [0, 250, 750, 1500]) {
+      await new Promise(r => setTimeout(r, delay));
+      try {
+        const r = JSON.parse(await this.request(peer, 'upload-status', { query, timeout: 2000 }));
+        if (r.offset === offset && r.complete === complete) return true;
+      } catch {}
+    }
+    return false;
+  }
 
   /** Arcus chat message from a nearby device; returns the HTTP status. */
   receiveChat(m, host) {
@@ -311,16 +353,39 @@ class Lan extends EventEmitter {
       const files = Object.fromEntries(entries.map(({ path: _p, ...f }) => [f.id, f]));
       // The receiver may wait up to 60 s for the user to accept.
       const chat = conversation && peer.info.arcusChat === true;
-      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files, ...(chat ? { arcusChat: true } : {}) }, 75000));
+      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files, arcusChunked: true, ...(chat ? { arcusChat: true } : {}) }, 75000));
       session = prepared.sessionId;
+      const chunk = Number.isInteger(prepared.arcusChunkSize) && prepared.arcusChunkSize > 0 && prepared.arcusChunkSize <= CHUNK ? prepared.arcusChunkSize : 0;
+      const receipts = prepared.arcusReceipts === true;
       const total = entries.reduce((n, e) => n + e.size, 0);
       let sent = 0;
       for (const entry of entries) {
         const token = prepared.files?.[entry.id];
         if (!token) continue;
-        const stream = fs.createReadStream(entry.path);
-        stream.on('data', c => { sent += c.length; onProgress({ sent, total, name: entry.fileName }); });
-        await this.request(peer, 'upload', { query: { sessionId: session, fileId: entry.id, token }, stream, length: entry.size, timeout: 120000 });
+        const query = { sessionId: session, fileId: entry.id, token };
+        // If a reply is lost, ask the receiver how much arrived before giving up (receipts).
+        const confirm = async (step, end) => {
+          try { await step(); }
+          catch (e) { if (!receipts || !(await this.hasReceipt(peer, query, end, end === entry.size))) throw e; }
+        };
+        if (chunk) {
+          const fd = fs.openSync(entry.path, 'r');
+          try {
+            let offset = 0;
+            do {
+              const data = Buffer.alloc(Math.min(chunk, entry.size - offset));
+              if (data.length && fs.readSync(fd, data, 0, data.length, offset) !== data.length) throw new Error('file');
+              const end = offset + data.length;
+              await confirm(() => this.request(peer, 'upload', { query: { ...query, arcusOffset: offset }, data, timeout: 60000 }), end);
+              offset = end; sent += data.length;
+              onProgress({ sent, total, name: entry.fileName });
+            } while (offset < entry.size);
+          } finally { fs.closeSync(fd); }
+        } else {
+          const stream = fs.createReadStream(entry.path);
+          stream.on('data', c => { sent += c.length; onProgress({ sent, total, name: entry.fileName }); });
+          await confirm(() => this.request(peer, 'upload', { query, stream, length: entry.size, timeout: 120000 }), entry.size);
+        }
       }
       onProgress({ sent: total, total, done: true });
       return entries.map(e => ({ name: e.fileName, size: e.size, path: e.path }));
