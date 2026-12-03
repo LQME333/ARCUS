@@ -169,7 +169,7 @@ public final class Home extends Activity {
         add(action("‹  "+t("Back","Volver","返回"),()->{settings=false;draw();}),8);
         LinearLayout c=card();add(c,6);c.addView(label(t("Device name","Nombre del dispositivo","设备名称"),14,muted));
         LinearLayout edit=row();EditText name=new EditText(this);name.setTextColor(ink);name.setTextSize(16);name.setSingleLine();name.setText(link.prefs.getString("alias",Build.MODEL));grow(edit,name);
-        edit.addView(action(t("Save","Guardar","保存"),()->{String s=name.getText().toString().trim();if(!s.isEmpty()&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=256){link.prefs.edit().putString("alias",s).apply();toast(t("Saved","Guardado","已保存"));}}));c.addView(edit);
+        edit.addView(action(t("Save","Guardar","保存"),()->{String s=name.getText().toString().trim();if(!s.isEmpty()&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=256){link.prefs.edit().putString("alias",s).apply();web.renameSelf(s);toast(t("Saved","Guardado","已保存"));}}));c.addView(edit);
         Switch sw=new Switch(this);sw.setChecked(link.prefs.getBoolean("auto",false));setting(c,t("Auto-save incoming files","Guardar automáticamente","自动保存收到的文件"),sw);sw.setOnCheckedChangeListener((v,b)->{link.prefs.edit().putBoolean("auto",b).apply();if(!b)stopService(new Intent(this,Reception.class));draw();});
         String tree=link.prefs.getString("tree",""),dir="Download/Arcus";
         if(!tree.isEmpty()){String path=DocumentsContract.getTreeDocumentId(Uri.parse(tree));dir=path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf(':'))+1);}

@@ -93,6 +93,11 @@ final class WebDevices {
             default:return link.tr("The Arcus service is not available right now. Try again later.","El servicio Arcus no está disponible ahora. Inténtalo más tarde.","Arcus 服务暂时不可用，请稍后重试。");
         }
     }
+    /** Shows this device's new name on the web devices too (same as the Mac and desktop apps). */
+    void renameSelf(String name){
+        if(token().isEmpty())return;
+        io.execute(()->{try{api("rename",new JSONObject().put("name",name));}catch(Exception ignored){}});
+    }
     private String token(){return link.prefs.getString("webSecret","");}
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
     interface Work {void run()throws Exception;}
