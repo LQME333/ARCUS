@@ -150,6 +150,20 @@ public final class Home extends Activity {
         clipboardToggle.setChecked(link.prefs.getBoolean("clipboard", false));
         setting(clipboardCard, t("Sync clipboard", "Sincronizar portapapeles", "同步剪贴板"), clipboardToggle);
         clipboardToggle.setOnCheckedChangeListener((button, enabled) -> {
+            // The first time, explain what is shared before turning it on (same as the other apps).
+            if (enabled && !link.prefs.getBoolean("clipboardExplained", false)) {
+                button.setChecked(false);
+                new AlertDialog.Builder(this).setTitle(t("Sync clipboard", "Sincronizar portapapeles", "同步剪贴板"))
+                    .setMessage(t("Text you copy on this device is sent to nearby Arcus devices that also sync, and text they copy appears here. Only text is shared, up to 1 MiB at a time.",
+                        "El texto que copies en este dispositivo se envía a los dispositivos Arcus cercanos que también sincronizan, y lo que ellos copien aparecerá aquí. Solo se comparte texto, hasta 1 MiB cada vez.",
+                        "开启后，你在这台设备上复制的文字会发送给附近同样开启了同步的 Arcus 设备，它们复制的文字也会出现在这里的剪贴板中。只同步文字，单次最多 1 MiB。"))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(t("Turn on", "Activar", "开启"), (d, k) -> {
+                        link.prefs.edit().putBoolean("clipboardExplained", true).apply();
+                        button.setChecked(true);
+                    }).show();
+                return;
+            }
             link.prefs.edit().putBoolean("clipboard", enabled).apply();
             link.jobs.execute(link.clipboard::update);
         });
