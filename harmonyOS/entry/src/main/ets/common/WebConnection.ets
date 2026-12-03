@@ -1,4 +1,5 @@
-import { http } from '@kit.NetworkKit';
+import { http, connection } from '@kit.NetworkKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
 import { Peer } from '../model/Protocol';
@@ -12,6 +13,33 @@ export interface Ticket { code: string; expires: number; }
 
 export interface WebRequest { id?:string; name?:string; secret?:string; after?:number; seq?:number; to?:string; body?:string; file?:string; data?:string; peer?:string; }
 
+export const WEB_SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
+const EDGE_FALLBACK: string[] = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
+interface WebReply { status: number; body: string; }
+
+function neighbours(ip: string): string[] {
+  const p = ip.split('.').map((x: string): number => Number(x));
+  return [1, -1, 2].map((d: number): string => `${p[0]}.${p[1]}.${p[2]}.${(p[3] - 1 + d + 254) % 254 + 1}`);
+}
+/** Keys of the explanations in string.json (same wording as the other apps). */
+function networkKey(code: number): string {
+  if (code === 2300035 || code === 2300058 || code === 2300059 || code === 2300060 || code === 2300077) { return 'web_err_cert'; }
+  if (code === 2300006) { return 'web_err_dns'; }
+  if (code === 2300028) { return 'web_err_timeout'; }
+  return 'web_err_offline';
+}
+function statusKey(status: number, route: string): string {
+  switch (status) {
+    case 401: return 'web_err_unpaired';
+    case 403: return route === 'enroll' ? 'web_err_ticket' : 'web_err_rejected';
+    case 404: return 'web_err_gone';
+    case 409: return 'web_err_conflict';
+    case 413: return 'web_err_file_limit';
+    case 429: return 'web_err_too_many';
+    default: return 'web_err_server';
+  }
+}
+
 export class WebConnection {
   peers: Peer[] = [];
   base: string;
@@ -20,25 +48,72 @@ export class WebConnection {
   private prefs: preferences.Preferences;
   constructor(prefs: preferences.Preferences) {
     this.prefs=prefs;
-    this.base = prefs.getSync('webBase','https://arcus-transfer.arcus-lqme.workers.dev') as string;
+    this.base = prefs.getSync('webBase',WEB_SERVICE) as string;
     this.secret = prefs.getSync('webSecret','') as string;
     this.cursor = prefs.getSync('webCursor',0) as number;
   }
   get enrolled(): boolean { return this.secret.length > 0; }
   async request(route: string, body: WebRequest, key: string = this.secret, base: string = this.base): Promise<string> {
     if (!/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+$/.test(base)) {
-      throw new Error('请输入 HTTPS 服务地址，或本机回环地址');
+      throw new Error('web_err_offline');
     }
+    let reply: WebReply;
+    try {
+      reply = await this.post(base, route, body, key);
+    } catch (e) {
+      const code = (e as BusinessError).code;
+      // 2300006: name not resolved; the other network failures may be an intercepted Cloudflare address.
+      if (code === 2300006 || !base.startsWith('https://')) { throw new Error(networkKey(code)); }
+      const other = await this.viaOtherEdge(base, route, body, key);
+      if (!other) { throw new Error(networkKey(code)); }
+      reply = other;
+    }
+    if (reply.status !== 200) { throw new Error(statusKey(reply.status, route)); }
+    return reply.body;
+  }
+  private async post(base: string, route: string, body: WebRequest, key: string): Promise<WebReply> {
     const client = http.createHttp();
     try {
       const result = await client.request(base+'/api/'+route, { method: http.RequestMethod.POST,
         header: { 'Content-Type':'application/json', 'Authorization':'Bearer '+key },
         extraData: JSON.stringify(body), expectDataType: http.HttpDataType.STRING,
         maxLimit:route==='file-json'?46*1024*1024:5*1024*1024, readTimeout:60000, connectTimeout:10000 });
-      const value = result.result as string;
-      if (result.responseCode !== 200) { throw new Error((JSON.parse(value) as Record<string,string>).error); }
-      return value;
+      return { status: result.responseCode as number, body: result.result as string };
     } finally { client.destroy(); }
+  }
+  /**
+   * Some home broadband in China hijacks the exact Cloudflare addresses DNS returns for workers.dev and answers
+   * with a forged certificate. Other addresses in Cloudflare's ranges serve the same hostname, so the app points
+   * the hostname at a neighbouring or fixed address (a DNS rule for this app only) and tries again. TLS still
+   * checks the certificate against the hostname, so an intercepted connection is never accepted.
+   */
+  private async viaOtherEdge(base: string, route: string, body: WebRequest, key: string): Promise<WebReply | undefined> {
+    const host = base.replace(/^https:\/\//, '').replace(/:.*$/, '');
+    const tried = new Set<string>();
+    const candidates: string[] = [];
+    try { await connection.removeCustomDnsRule(host); } catch (_) {}
+    try {
+      for (const address of await connection.getAddressesByName(host)) {
+        const ip = address.address;
+        if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) { continue; }
+        tried.add(ip);
+        candidates.push(...neighbours(ip));
+      }
+    } catch (_) {}
+    candidates.push(...EDGE_FALLBACK);
+    for (const ip of candidates) {
+      if (tried.has(ip)) { continue; }
+      tried.add(ip);
+      try {
+        await connection.addCustomDnsRule(host, [ip]);
+        const reply = await this.post(base, route, body, key);
+        if (reply.body.startsWith('error code: 10')) { await connection.removeCustomDnsRule(host); continue; }
+        return reply;
+      } catch (_) {
+        try { await connection.removeCustomDnsRule(host); } catch (_) {}
+      }
+    }
+    return undefined;
   }
   async enroll(base: string, admin: string, id: string, alias: string): Promise<void> {
     const secret = (util.generateRandomUUID()+util.generateRandomUUID()).replace(/-/g,'');

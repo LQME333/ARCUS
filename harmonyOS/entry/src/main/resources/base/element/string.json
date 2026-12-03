@@ -506,6 +506,20 @@
     {"name": "web_pair_show", "value": "Show pairing code"},
     {"name": "web_pair_expired", "value": "The code has expired"},
     {"name": "web_pair_hint", "value": "Enter it on the web page within 5 minutes. It works once."},
+    {"name": "web_button", "value": "Web"},
+    {"name": "web_pair_step", "value": "Open this address in a browser and enter the code:"},
+    {"name": "web_err_cert", "value": "Could not connect securely to the Arcus service: the certificate is not trusted. This network may be intercepting traffic."},
+    {"name": "web_err_dns", "value": "The Arcus service could not be found. Check the network or DNS."},
+    {"name": "web_err_timeout", "value": "The Arcus service took too long to answer. Try again later."},
+    {"name": "web_err_offline", "value": "Could not connect to the Arcus service. Check the network."},
+    {"name": "web_err_unpaired", "value": "This device is no longer registered. Register it again."},
+    {"name": "web_err_ticket", "value": "The registration credential is wrong or has expired."},
+    {"name": "web_err_rejected", "value": "The Arcus service refused the request."},
+    {"name": "web_err_gone", "value": "That web device has been removed."},
+    {"name": "web_err_conflict", "value": "This device identity is already registered."},
+    {"name": "web_err_file_limit", "value": "Web devices accept files up to 32 MB."},
+    {"name": "web_err_too_many", "value": "Too many attempts. Try again in 5 minutes."},
+    {"name": "web_err_server", "value": "The Arcus service is not available right now. Try again later."},
     {"name": "port_moved", "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."}
   ]
 }

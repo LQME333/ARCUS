@@ -126,14 +126,15 @@ struct Index {
     Column({ space: this.shortWindow ? 8 : 14 }) {
       if (this.workspaceHeaderVisible()) {
         Row({ space: 10 }) {
-          // Same title as the single-column layout and the other platforms: this device's name.
+          // Same order as the other platforms: settings and this device's name on the left; web, pin and theme on the right.
+          this.settingsButton()
           Text(this.view.alias !== '' ? this.view.alias : $r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.ink')).layoutWeight(1)
+            .fontColor($r('app.color.ink')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          this.webButton()
           if (this.view.windowPinAvailable) {
             this.pinButton()
           }
           this.themeButton()
-          this.settingsButton()
         }
         .width('100%').padding({
           left: this.wideWorkspace ? 4 : this.horizontalInset + 4,
@@ -289,9 +290,27 @@ struct Index {
     Row({ space: 10 }) {
       this.settingsButton()
       Blank()
+      this.webButton()
       this.themeButton()
     }
     .width('100%')
+  }
+
+  /** Globe pill that opens web pairing: "远程" in Chinese, "Web" otherwise (same as the other platforms). */
+  @Builder
+  private webButton() {
+    Button({ type: ButtonType.Capsule }) {
+      Row({ space: 6 }) {
+        Image($r('app.media.arcus_action_web')).width(20).height(20).accessibilityLevel('no')
+        Text($r('app.string.web_button')).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink')).maxLines(1)
+      }
+    }
+    .height(44).padding({ left: 14, right: 16 }).backgroundColor($r('app.color.card_background'))
+    .accessibilityText($r('app.string.web_pair_title'))
+    .onClick((): void => {
+      if (this.view.chatPeer) { this.service?.closeChat(); }
+      this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' });
+    })
   }
 
   @Builder
@@ -561,12 +580,6 @@ struct Index {
         .buttonStyle(ButtonStyleMode.TEXTUAL)
         .fontColor($r('app.color.accent'))
         .onClick((): void => { this.languageExpanded = false; this.options = false; })
-      Button($r('app.string.web_pair_button'), { type: ButtonType.Capsule })
-        .fontColor(Color.White).backgroundColor(Color.Transparent)
-        .linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] })
-        .onClick((): void => {
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' });
-      })
       if (this.service?.emulator) {
         Text($r('app.string.lan_ip')).fontSize(14).fontColor($r('app.color.muted'))
         Row({ space: 8 }) {

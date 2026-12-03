@@ -506,6 +506,20 @@
     {"name": "web_pair_show", "value": "显示配对码"},
     {"name": "web_pair_expired", "value": "配对码已过期"},
     {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"},
+    {"name": "web_button", "value": "远程"},
+    {"name": "web_pair_step", "value": "在浏览器打开下面的网址，输入配对码："},
+    {"name": "web_err_cert", "value": "无法安全连接到 Arcus 服务：收到的证书不受信任。网络可能被拦截（代理、抓包或安全软件）。"},
+    {"name": "web_err_dns", "value": "找不到 Arcus 服务，请检查网络或 DNS。"},
+    {"name": "web_err_timeout", "value": "连接 Arcus 服务超时，请稍后重试。"},
+    {"name": "web_err_offline", "value": "无法连接 Arcus 服务，请检查网络。"},
+    {"name": "web_err_unpaired", "value": "这台设备已解除注册，请重新注册。"},
+    {"name": "web_err_ticket", "value": "注册凭据错误或已过期。"},
+    {"name": "web_err_rejected", "value": "Arcus 服务拒绝了请求。"},
+    {"name": "web_err_gone", "value": "该网页设备已被移除。"},
+    {"name": "web_err_conflict", "value": "设备身份冲突，已被注册。"},
+    {"name": "web_err_file_limit", "value": "网页设备单个文件限 32 MB。"},
+    {"name": "web_err_too_many", "value": "尝试过多，请在 5 分钟后重试。"},
+    {"name": "web_err_server", "value": "Arcus 服务暂时不可用，请稍后重试。"},
     {"name": "port_moved", "value": "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已自动改用其他端口。"}
   ]
 }

@@ -1,4 +1,5 @@
 import { runtime, Runtime } from '../common/Runtime';
+import { WEB_SERVICE } from '../common/WebConnection';
 import { Peer } from '../model/Protocol';
 import { confirmDeviceDeletion } from '../common/DeviceActions';
 
@@ -27,10 +28,13 @@ struct RemoteTransfer {
     if(!this.service||this.busy){return;}
     this.busy=true;
     try {
-      if(!this.enrolled){await this.service.enrollWeb(this.address.trim(),this.keyText.trim());this.enrolled=true;this.keyText='';}
+      if(!this.enrolled){await this.service.enrollWeb(WEB_SERVICE,this.keyText.trim());this.address=WEB_SERVICE;this.enrolled=true;this.keyText='';}
       const ticket=await this.service.web.issue();
       this.code=ticket.code;this.expires=ticket.expires;this.now=Date.now();this.problem='';
-    }catch(e){this.problem=(e as Error).message;}finally{this.busy=false;}
+    }catch(e){this.problem=this.explain(e as Error);}finally{this.busy=false;}
+  }
+  private explain(e: Error): string {
+    return e.message.startsWith('web_err_') ? (this.service?.string(e.message) ?? e.message) : e.message;
   }
   private async remove(id: string): Promise<void> {
     const removed = await this.service?.deleteDevice(id);
@@ -48,9 +52,9 @@ struct RemoteTransfer {
       Row(){Button($r('app.string.settings_back')).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent')).onClick((): void => { this.getUIContext().getRouter().back(); })
         Text($r('app.string.web_pair_title')).fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))}
       if(!this.enrolled){
-        TextInput({text:this.address,placeholder:$r('app.string.web_pair_address')}).onChange((s:string):void=>{this.address=s;})
         TextInput({text:this.keyText,placeholder:$r('app.string.web_pair_ticket')}).type(InputType.Password).onChange((s:string):void=>{this.keyText=s;})
-      }else{Text(this.address)}
+      }else{Text($r('app.string.web_pair_step')).fontSize(14).fontColor($r('app.color.muted'))
+        Text(this.address).fontFamily('monospace').copyOption(CopyOptions.LocalDevice)}
       Button(this.busy ? $r('app.string.web_pair_busy') : (this.code ? $r('app.string.web_pair_new') : $r('app.string.web_pair_show')), { type: ButtonType.Capsule })
         .fontColor(Color.White).backgroundColor(Color.Transparent).linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] }).opacity(this.busy ? 0.6 : 1).enabled(!this.busy).onClick(():void=>{void this.generate();})
       if(this.code){Text(this.now<this.expires?this.code:(this.service?.string('web_pair_expired') ?? '')).fontSize(32).fontColor($r('app.color.ink'))

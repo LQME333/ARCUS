@@ -733,7 +733,7 @@ export class Runtime {
 
   private send(uris: string[], peer: Peer, shared?: SharedItem, conversation: boolean = false): void {
     if(peer.info.deviceType==='web'){
-      this.sendWebFiles(uris,peer.info.fingerprint).catch(():void=>this.notice('transfer_failed'));return;
+      this.sendWebFiles(uris,peer.info.fingerprint).catch((e: Error):void=>this.notice(e.message.startsWith('web_err_')?e.message:'transfer_failed'));return;
     }
     if (this.files.active) { this.notice('transfer_busy'); return; }
     if (uris.length > MAX_FILES) { this.notice('transfer_file_limit'); return; }
@@ -751,9 +751,9 @@ export class Runtime {
       const f=await fs.open(uri,fs.OpenMode.READ_ONLY);
       try{
         const size=(await fs.stat(f.fd)).size;
-        if(size>33554432){throw new Error('单文件限 32 MiB');}
+        if(size>33554432){throw new Error('web_err_file_limit');}
         const bytes=size?await readWebFile(f.fd,0,size):new Uint8Array(0);
-        if(bytes.length!==size){throw new Error('读取不完整');}
+        if(bytes.length!==size){throw new Error('Incomplete read');}
         await this.web.request('send',{id:util.generateRandomUUID(),to:id,body:'',file:new fileUri.FileUri(uri).name,data:new util.Base64Helper().encodeToStringSync(bytes)});
       }finally{await fs.close(f);}
     }
