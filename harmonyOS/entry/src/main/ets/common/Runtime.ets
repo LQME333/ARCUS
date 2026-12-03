@@ -494,6 +494,8 @@ export class Runtime {
     this.set('alias', value);
     this.publish();
     this.discovery.announce().catch((): void => {});
+    // Web devices show the new name too (same as the other apps).
+    if (this.web.enrolled) { this.web.request('rename', { name: value }).catch((): void => {}); }
   }
 
   setLanguage(value: string): void {
