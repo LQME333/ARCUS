@@ -16,6 +16,7 @@
       <h1 id="alias">Arcus</h1>
       <span class="grow"></span>
       <button class="pill" id="webBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-t="web">远程</span></button>
+      <button class="round" id="pinBtn"><svg viewBox="0 0 24 24"><path d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
       <button class="round" id="themeBtn" data-label="theme"><svg viewBox="0 0 24 24" id="themeIcon"></svg></button>
     </header>
     <div class="scroll">
@@ -74,6 +75,7 @@
   <div class="setting"><span data-t="auto_save">自动接收文件（不再询问）</span><label class="switch"><input type="checkbox" id="autoSave"><span class="track"></span></label></div>
   <div class="setting"><div><span data-t="save_folder">保存位置</span><span class="muted small block" id="folder"></span></div><button class="ghost small" id="chooseFolder" data-t="change">更改</button></div>
   <div class="setting"><div><span data-t="background">关闭窗口后在后台接收</span><span class="muted small block" data-t="background_hint">在系统托盘保留 Arcus，继续接收文件和消息。</span></div><label class="switch"><input type="checkbox" id="background"><span class="track"></span></label></div>
+  <div class="setting"><span data-t="login">开机启动</span><label class="switch"><input type="checkbox" id="login"><span class="track"></span></label></div>
   <div class="setting"><span data-t="language">语言</span>
     <select id="languageSelect"><option value="system" data-t="language_system">跟随系统</option><option value="zh">简体中文</option><option value="es">Español</option><option value="en">English</option></select></div>
   <p class="muted small" id="version"></p>

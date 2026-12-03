@@ -5,7 +5,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // ---- Text in three languages, same wording as the Mac and Android apps ----
 const TEXT = {
   zh: {
-    web: '远程', settings: '设置', theme: '切换主题', dismiss: '关闭', close: '关闭', back: '返回', more: '更多', attach: '发送文件',
+    pin: '固定窗口', unpin: '取消固定窗口', login: '开机启动', login_error: '无法更改开机启动设置', web: '远程', settings: '设置', theme: '切换主题', dismiss: '关闭', close: '关闭', back: '返回', more: '更多', attach: '发送文件',
     nearby: '附近的设备', searching: '正在同一 Wi-Fi 中寻找设备…', received: '收到的文件', open_folder: '打开文件夹', no_files: '收到的文件会保存在这里。',
     clipboard: '同步剪贴板', clipboard_title: '同步剪贴板', clipboard_explain: '开启后，你在这台电脑上复制的文字会发送给附近同样开启了同步的 Arcus 设备，它们复制的文字也会出现在这里的剪贴板中。只同步文字，单次最多 1 MiB。', turn_on: '开启',
     clipboard_large: '剪贴板文本超过 1 MiB，未同步',
@@ -30,7 +30,7 @@ const TEXT = {
     port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
   },
   es: {
-    web: 'Web', settings: 'Ajustes', theme: 'Cambiar tema', dismiss: 'Cerrar', close: 'Cerrar', back: 'Volver', more: 'Más', attach: 'Enviar archivos',
+    pin: 'Fijar ventana', unpin: 'Desfijar ventana', login: 'Abrir al iniciar sesión', login_error: 'No se pudo cambiar el inicio automático', web: 'Web', settings: 'Ajustes', theme: 'Cambiar tema', dismiss: 'Cerrar', close: 'Cerrar', back: 'Volver', more: 'Más', attach: 'Enviar archivos',
     nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.',
     clipboard: 'Sincronizar portapapeles', clipboard_title: 'Sincronizar portapapeles', clipboard_explain: 'El texto que copies en este ordenador se enviará a los dispositivos Arcus cercanos que también tengan la sincronización activada, y lo que copien ellos aparecerá en tu portapapeles. Solo texto, hasta 1 MiB.', turn_on: 'Activar',
     clipboard_large: 'El texto del portapapeles supera 1 MiB y no se sincronizó',
@@ -55,7 +55,7 @@ const TEXT = {
     port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
   },
   en: {
-    web: 'Web', settings: 'Settings', theme: 'Change theme', dismiss: 'Dismiss', close: 'Close', back: 'Back', more: 'More', attach: 'Send files',
+    pin: 'Pin window', unpin: 'Unpin window', login: 'Open at login', login_error: 'Could not change open at login', web: 'Web', settings: 'Settings', theme: 'Change theme', dismiss: 'Dismiss', close: 'Close', back: 'Back', more: 'More', attach: 'Send files',
     nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.',
     clipboard: 'Sync clipboard', clipboard_title: 'Sync clipboard', clipboard_explain: 'Text you copy on this computer is sent to nearby Arcus devices that also sync, and text they copy appears on your clipboard. Text only, up to 1 MiB.', turn_on: 'Turn on',
     clipboard_large: 'Clipboard text exceeds 1 MiB and was not synced',
@@ -169,9 +169,9 @@ function drawDevices(list) {
     const icon = el('span', 'glyph'); icon.innerHTML = glyph(d.type);
     const who = el('div', 'who'); who.append(el('strong', '', d.name),
       el('span', 'status-line' + (d.online ? '' : ' off'), d.online ? (d.web ? t('web_device') : t('online')) : t('offline')));
-    const sendBtn = el('button', 'round accent'); sendBtn.innerHTML = ICON.send; sendBtn.title = t('send_files'); sendBtn.disabled = !d.online;
+    const sendBtn = el('button', 'round accent'); sendBtn.innerHTML = ICON.send; sendBtn.title = t('send_files'); sendBtn.setAttribute('aria-label', d.name + ' · ' + t('send_files')); sendBtn.disabled = !d.online;
     sendBtn.onclick = async e => { e.stopPropagation(); report(await window.arcus.pickSend(d.id, d.web)); };
-    const chatBtn = el('button', 'round'); chatBtn.innerHTML = ICON.chat; chatBtn.title = t('chat');
+    const chatBtn = el('button', 'round'); chatBtn.innerHTML = ICON.chat; chatBtn.title = t('chat'); chatBtn.setAttribute('aria-label', d.name + ' · ' + t('chat'));
     if (d.unread) chatBtn.append(el('span', 'dot'));
     chatBtn.onclick = e => { e.stopPropagation(); openChat(d.id); };
     card.append(icon, who, sendBtn, chatBtn);
@@ -329,6 +329,8 @@ function apply(s) {
   $('#nameInput').value = s.alias; $('#autoSave').checked = s.autoSave; $('#background').checked = s.background;
   $('#clipboardToggle').checked = s.clipboard; $('#folder').textContent = s.saveDir; $('#languageSelect').value = s.language;
   $('#version').textContent = t('version', s.version);
+  $('#login').checked = s.login;
+  $('#pinBtn').classList.toggle('on', !!s.pinned); $('#pinBtn').title = t(s.pinned ? 'unpin' : 'pin'); $('#pinBtn').setAttribute('aria-label', $('#pinBtn').title);
   drawTheme();
 }
 function drawTheme() { $('#themeIcon').innerHTML = dark() ? ICON.sun : ICON.moon; }
@@ -339,6 +341,8 @@ $('#closeSettings').onclick = () => $('#settings').close();
 $('#saveName').onclick = async () => { apply(await window.arcus.rename($('#nameInput').value)); toast(t('saved')); };
 $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#saveName').click(); });
 $('#autoSave').onchange = async () => apply(await window.arcus.set('autoSave', $('#autoSave').checked));
+$('#login').onchange = async () => apply(await window.arcus.set('login', $('#login').checked));
+$('#pinBtn').onclick = async () => apply(await window.arcus.set('pinned', !state.pinned));
 $('#background').onchange = async () => apply(await window.arcus.set('background', $('#background').checked));
 $('#chooseFolder').onclick = async () => apply(await window.arcus.chooseFolder());
 $('#languageSelect').onchange = async () => { const s = await window.arcus.set('language', $('#languageSelect').value); applyLanguage(s.language); apply(s); drawDevices(devices); loadMessages(); };

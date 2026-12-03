@@ -14,6 +14,24 @@ let win, tray, lan, chats, web, sync, settings, openChat = null, quitting = fals
 if (process.env.ARCUS_DATA) app.setPath('userData', process.env.ARCUS_DATA); // tests: keep data apart
 const pending = new Map();
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let startHidden = process.argv.includes('--hidden'); // started at login: stay in the tray if background receiving is on
+
+// Open at login: the system's login items on Windows, an autostart entry on Linux.
+const autostartFile = () => path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'arcus.desktop');
+function loginEnabled() {
+  try {
+    if (process.platform === 'linux') return fs.existsSync(autostartFile());
+    return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  } catch { return false; }
+}
+function setLogin(on) {
+  if (process.platform !== 'linux') return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+  const file = autostartFile();
+  if (!on) return fs.rmSync(file, { force: true });
+  const exec = (process.env.APPIMAGE || process.execPath).replace(/(["`$\\])/g, '\\$1');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Arcus\nExec="${exec}" --hidden\nIcon=arcus\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+}
 
 const TEXT = {
   zh: { open: '打开 Arcus', quit: '退出', files: '个文件', background: 'Arcus 仍在后台接收文件和消息。' },
@@ -36,6 +54,7 @@ function loadSettings() {
   settings.theme ||= 'system';
   settings.background ??= false;
   settings.clipboard ??= false;
+  settings.pinned ??= false;
   if (!Array.isArray(settings.received)) settings.received = [];
   saveSettings();
 }
@@ -70,7 +89,7 @@ const pushDevices = () => { clearTimeout(devicesTimer); devicesTimer = setTimeou
 const received = () => settings.received.filter(f => fs.existsSync(f.path));
 const state = () => ({
   alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, language: settings.language, theme: settings.theme,
-  background: settings.background, clipboard: settings.clipboard, version: app.getVersion(), platform: process.platform,
+  background: settings.background, clipboard: settings.clipboard, pinned: settings.pinned, login: loginEnabled(), version: app.getVersion(), platform: process.platform,
   web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received(), issue
 });
 
@@ -101,14 +120,14 @@ function show() { if (!win || win.isDestroyed()) createWindow(); else { win.show
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1000, height: 680, minWidth: 380, minHeight: 520, title: 'Arcus', show: false,
+    width: 1000, height: 680, minWidth: 380, minHeight: 520, title: 'Arcus', show: false, alwaysOnTop: settings.pinned,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#120c25' : '#fbf7ff',
     icon: path.join(__dirname, 'ui', 'arcus.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   win.removeMenu?.();
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (!(startHidden && settings.background)) win.show(); startHidden = false; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('focus', () => { if (openChat) { chats.markRead(openChat); pushDevices(); } });
@@ -269,6 +288,8 @@ ipcMain.handle('set', (_e, key, value) => {
   if (key === 'autoSave') settings.autoSave = !!value;
   else if (key === 'background') { settings.background = !!value; updateTray(); }
   else if (key === 'clipboard') { settings.clipboard = !!value; updateClipboard(); }
+  else if (key === 'pinned') { settings.pinned = !!value; win?.setAlwaysOnTop(settings.pinned); }
+  else if (key === 'login') { try { setLogin(!!value); } catch { send('toast', 'login_error'); } }
   else if (key === 'language' && ['system', 'zh', 'es', 'en'].includes(value)) { settings.language = value; updateTray(); }
   else if (key === 'theme' && ['system', 'dark', 'light'].includes(value)) { settings.theme = value; nativeTheme.themeSource = value; }
   saveSettings();

@@ -63,6 +63,8 @@ button:disabled { opacity: .4; cursor: default; transform: none; }
 .round:hover:not(:disabled) { transform: translateY(-1px); background: var(--well); }
 .round.flat { background: transparent; border-color: transparent; }
 .round.accent { color: var(--accent-text); }
+.round.on { color: var(--accent-text); background: var(--well); border-color: var(--accent-text); }
+.round.on svg path { fill: currentColor; }
 .pill {
   display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px 0 12px; border-radius: 20px; white-space: nowrap; flex: none;
   background: var(--card); border: 1px solid var(--edge); font-weight: 600; color: var(--ink);
