@@ -39,24 +39,59 @@ final class WebDevices {
         db.execSQL("CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,peer TEXT,body TEXT,file TEXT,outgoing INTEGER)");
     }
     private JSONObject request(String operation, JSONObject payload, String token) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection)new URL(SERVICE + "/api/" + operation).openConnection();
+        URL url=new URL(SERVICE + "/api/" + operation);
+        byte[] body=payload.toString().getBytes(StandardCharsets.UTF_8);
+        int timeout=60000;
+        EdgeFallback.Reply reply=null;
+        String edge=EdgeFallback.edge;
+        if(edge!=null){try{reply=EdgeFallback.post(edge,url,token,body,timeout);}catch(IOException e){EdgeFallback.edge=null;}}
+        if(reply==null){
+            try{reply=direct(url,token,body,timeout);}
+            catch(UnknownHostException e){throw new IOException(networkText(e));}
+            catch(IOException e){
+                reply=EdgeFallback.retry(url,token,body,timeout);
+                if(reply==null)throw new IOException(networkText(e));
+            }
+        }
+        JSONObject json;
+        try{json=new JSONObject(reply.body);}catch(JSONException e){json=new JSONObject();}
+        if(reply.status!=200)throw new IOException(statusText(reply.status,operation));
+        return json;
+    }
+    private static EdgeFallback.Reply direct(URL url,String token,byte[] body,int timeout)throws IOException{
+        HttpURLConnection conn=(HttpURLConnection)url.openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(60000);
+            conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(timeout);
             conn.setRequestProperty("Content-Type","application/json");
             conn.setRequestProperty("Authorization","Bearer " + token); conn.setDoOutput(true);
-            try(OutputStream out=conn.getOutputStream()) {out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+            try(OutputStream out=conn.getOutputStream()) {out.write(body);}
             int status=conn.getResponseCode();
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             try(InputStream in=status==200?conn.getInputStream():conn.getErrorStream()) {
-                if(in==null)throw new IOException("HTTP "+status);
-                java.io.BufferedReader reader=new java.io.BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));
-                StringBuilder value=new StringBuilder(); String line;
-                while((line=reader.readLine())!=null)value.append(line);
-                JSONObject json=new JSONObject(value.toString());
-                if(status!=200)throw new IOException(json.optString("error","HTTP "+status));
-                return json;
+                if(in!=null){byte[] buffer=new byte[65536];for(int n;(n=in.read(buffer))>0;)bytes.write(buffer,0,n);}
             }
+            return new EdgeFallback.Reply(status,bytes.toString("UTF-8"));
         }finally{conn.disconnect();}
+    }
+    /** Why the service could not be reached, in the app's language (same wording as the other apps). */
+    private String networkText(IOException e){
+        if(e instanceof javax.net.ssl.SSLException)return link.tr("Could not connect securely to the Arcus service: the certificate is not trusted. This network may be intercepting traffic.","No se pudo conectar de forma segura al servicio Arcus: el certificado no es de confianza. Esta red puede estar interceptando el tráfico.","无法安全连接到 Arcus 服务：收到的证书不受信任。网络可能被拦截（代理、抓包或安全软件）。");
+        if(e instanceof UnknownHostException)return link.tr("The Arcus service could not be found. Check the network or DNS.","No se encuentra el servicio Arcus. Revisa la red o el DNS.","找不到 Arcus 服务，请检查网络或 DNS。");
+        if(e instanceof SocketTimeoutException)return link.tr("The Arcus service took too long to answer. Try again later.","El servicio Arcus tardó demasiado en responder. Inténtalo más tarde.","连接 Arcus 服务超时，请稍后重试。");
+        return link.tr("Could not connect to the Arcus service. Check the network.","No se pudo conectar al servicio Arcus. Revisa la red.","无法连接 Arcus 服务，请检查网络。");
+    }
+    private String statusText(int status,String operation){
+        switch(status){
+            case 401:return link.tr("This device is no longer registered. Register it again.","Este dispositivo ya no está registrado. Vuelve a registrarlo.","这台设备已解除注册，请重新注册。");
+            case 403:return operation.equals("enroll")?link.tr("The registration credential is wrong or has expired.","La credencial de registro es incorrecta o ha caducado.","注册凭据错误或已过期。")
+                :link.tr("The Arcus service refused the request.","El servicio Arcus rechazó la solicitud.","Arcus 服务拒绝了请求。");
+            case 404:return link.tr("That web device has been removed.","Ese dispositivo web se ha eliminado.","该网页设备已被移除。");
+            case 409:return link.tr("This device identity is already registered.","Esta identidad de dispositivo ya está registrada.","设备身份冲突，已被注册。");
+            case 413:return link.tr("Web devices accept files up to 32 MB.","Los dispositivos web aceptan archivos de hasta 32 MB.","网页设备单个文件限 32 MB。");
+            case 429:return link.tr("Too many attempts. Try again in 5 minutes.","Demasiados intentos. Vuelve a intentarlo en 5 minutos.","尝试过多，请在 5 分钟后重试。");
+            default:return link.tr("The Arcus service is not available right now. Try again later.","El servicio Arcus no está disponible ahora. Inténtalo más tarde.","Arcus 服务暂时不可用，请稍后重试。");
+        }
     }
     private String token(){return link.prefs.getString("webSecret","");}
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
