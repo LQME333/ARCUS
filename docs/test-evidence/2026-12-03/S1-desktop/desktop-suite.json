@@ -1,0 +1,157 @@
+[
+ {
+  "id": "D-01",
+  "ok": true,
+  "note": "found in 13 ms"
+ },
+ {
+  "id": "U-02",
+  "ok": true,
+  "note": "status=在线"
+ },
+ {
+  "id": "U-03",
+  "ok": true,
+  "note": "[\"Arcus 测试节点 · 发送文件\",\"Arcus 测试节点 · 聊天\"]"
+ },
+ {
+  "id": "U-04 dot",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-02",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "U-04 cleared",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-01",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-01 4095B",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-01 4097B refused",
+  "ok": true,
+  "note": "draft kept=true"
+ },
+ {
+  "id": "C-03/U-18",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-03 no offer dialog",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "U-05",
+  "ok": true,
+  "note": "{\"out\":\"linear-gradient(135deg, rgb(255, 138, 61), rgb(139, 92, 246))\",\"outColor\":\"rgb(255, 255, 255)\",\"in\":\"rgba(124, 58, 237, 0.07)\",\"outRadius\":\"6px\",\"inRadius\":\"6px\"}"
+ },
+ {
+  "id": "C-03 out",
+  "ok": true,
+  "note": "{\"ok\":true,\"count\":1}"
+ },
+ {
+  "id": "T-03/T-07",
+  "ok": true,
+  "note": "Arcus 测试节点 想发送 3 个文件给你 files=empty.txt,random-3MB.bin,中文 名字 测试.txt"
+ },
+ {
+  "id": "T-04",
+  "ok": true,
+  "note": "HTTP 403"
+ },
+ {
+  "id": "T-06 31 refused",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "T-06 30 / A-01",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "T-12 list",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "R-01",
+  "ok": true,
+  "note": "0 ms"
+ },
+ {
+  "id": "N-02 es",
+  "ok": false,
+  "note": "mixed Chinese"
+ },
+ {
+  "id": "N-02 en",
+  "ok": false,
+  "note": "mixed Chinese"
+ },
+ {
+  "id": "N-02 zh",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-07",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "U-07",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "U-10",
+  "ok": true,
+  "note": "dark=false"
+ },
+ {
+  "id": "A-02/S-02 settings kept",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "C-08",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "X-01",
+  "ok": true,
+  "note": "删除这台设备？ → 确定永久删除？"
+ },
+ {
+  "id": "X-03 reappears",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D-02",
+  "ok": false,
+  "note": "cards: MacBook Air de LQME在线"
+ },
+ {
+  "id": "errors",
+  "ok": true,
+  "note": ""
+ }
+]
