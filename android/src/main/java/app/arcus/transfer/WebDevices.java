@@ -149,7 +149,8 @@ final class WebDevices {
     void stop(){running=false;main.removeCallbacks(tick);}
     void close(){stop();io.execute(db::close);io.shutdown();}
     private void poll()throws Exception{
-        long after=android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null);
+        // The cursor is kept apart from the rows: clearing or deleting a conversation must not fetch it again.
+        long after=Math.max(link.prefs.getLong("webCursor",0),android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null));
         JSONObject state=api("state",new JSONObject().put("after",after));
         JSONArray next=state.getJSONArray("peers"), rows=state.getJSONArray("messages");
         db.beginTransaction();
@@ -171,6 +172,8 @@ final class WebDevices {
             }
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+        long last=after;for(int i=0;i<rows.length();i++)last=Math.max(last,rows.getJSONObject(i).getLong("seq"));
+        if(last!=link.prefs.getLong("webCursor",0))link.prefs.edit().putLong("webCursor",last).apply();
         main.post(()->{
             if(!running)return;
             boolean changed=!peers.toString().equals(next.toString());
