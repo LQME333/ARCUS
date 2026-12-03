@@ -215,7 +215,15 @@ final class Link {
             DatagramPacket pkt=new DatagramPacket(new byte[4096],4096);ms.receive(pkt);
             JSONObject j=new JSONObject(new String(pkt.getData(),0,pkt.getLength(),StandardCharsets.UTF_8));
             remember(pkt.getAddress(),j);
-            if(!fingerprint.equals(j.optString("fingerprint"))&&j.optBoolean("announce")&&local(pkt.getAddress()))announce(false);
+            if(!fingerprint.equals(j.optString("fingerprint"))&&j.optBoolean("announce")&&local(pkt.getAddress())){
+                announce(false);
+                // Also answer over HTTP like LocalSend: multicast replies get lost on some Wi-Fi and in virtual machines.
+                Peer p=peers.get(j.optString("fingerprint"));InetAddress from=pkt.getAddress();
+                if(p!=null)jobs.execute(()->{try{
+                    byte[] me=identity().toString().getBytes(StandardCharsets.UTF_8);
+                    remember(from,post(p,"register",me.length,new ByteArrayInputStream(me)));
+                }catch(Exception ignored){}});
+            }
         }catch(Exception ignored){}
     }
     synchronized void tick()throws Exception{
