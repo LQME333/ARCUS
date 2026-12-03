@@ -41,6 +41,15 @@ function readBody(req, limit) {
     req.on('error', reject);
   });
 }
+/** Moves a finished file into place; across drives (D: downloads, C: app data) rename fails with EXDEV. */
+function move(from, to) {
+  try { fs.renameSync(from, to); }
+  catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+    fs.unlinkSync(from);
+  }
+}
 function available(dir, name) {
   const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
   let candidate = path.join(dir, name);
@@ -226,7 +235,7 @@ class Lan extends EventEmitter {
       if (written !== file.size || this.offer !== offer) throw new Error('incomplete');
       const message = crypto.randomUUID();
       const target = offer.conversation ? this.attachment(offer.peer, message, file.fileName) : available(this.saveDir, file.fileName);
-      fs.renameSync(partial, target);
+      move(partial, target);
       file.complete = true; offer.done++;
       if (offer.conversation) this.emit('chat-file', { peer: offer.peer, alias: offer.from, id: message, path: target, name: file.fileName, size: file.size });
       else this.emit('received', { from: offer.from, path: target, name: path.basename(target), size: file.size });

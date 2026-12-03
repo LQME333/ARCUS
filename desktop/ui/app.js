@@ -22,6 +22,8 @@ const TEXT = {
     web_ticket: '一次性设备注册凭据', web_register: '注册', web_ticket_hint: '每台电脑只需注册一次。凭据由 Arcus 服务的管理员签发，5 分钟内有效。',
     web_step: '在浏览器打开下面的网址，输入配对码：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
     web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
+    web_cert: '无法安全连接到 Arcus 服务：收到的证书不受信任。这台电脑的网络可能被拦截（代理、抓包或安全软件）。',
+    web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
     web_file_limit: '网页设备单个文件限 32 MB',
     sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
     sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
@@ -45,6 +47,8 @@ const TEXT = {
     web_ticket: 'Credencial de registro de un solo uso', web_register: 'Registrar', web_ticket_hint: 'Cada ordenador se registra una sola vez. El administrador del servicio Arcus emite la credencial, válida 5 minutos.',
     web_step: 'Abre esta dirección en el navegador e introduce el código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
     web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
+    web_cert: 'No se pudo conectar de forma segura al servicio Arcus: el certificado recibido no es de confianza. La red de este ordenador podría estar interceptada (proxy, captura de tráfico o software de seguridad).',
+    web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
     web_file_limit: 'Los archivos para dispositivos web tienen un límite de 32 MB',
     sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
     sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
@@ -68,6 +72,8 @@ const TEXT = {
     web_ticket: 'One-time registration credential', web_register: 'Register', web_ticket_hint: 'Each computer registers once. The Arcus service administrator issues the credential, valid for 5 minutes.',
     web_step: 'Open this address in the browser and enter the code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
     web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
+    web_cert: 'Couldn’t connect securely to the Arcus service: the certificate received isn’t trusted. This computer’s network may be intercepted (proxy, traffic capture or security software).',
+    web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
     web_file_limit: 'Files for web devices are limited to 32 MB',
     sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
     sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
@@ -304,11 +310,12 @@ $('#decline').onclick = () => { window.arcus.answer(offerId, false); $('#offer')
 $('#offer').oncancel = () => window.arcus.answer(offerId, false);
 $('#openFolder').onclick = () => window.arcus.openFolder();
 
-window.arcus.onIssue(code => {
+function showIssue(code) {
   const port = /^port:(\d+)$/.exec(code);
   $('#issue span').textContent = port ? t('port_moved', port[1]) : t('network_issue', code);
   $('#issue').hidden = false;
-});
+}
+window.arcus.onIssue(showIssue);
 $('#issueClose').onclick = () => { $('#issue').hidden = true; };
 window.arcus.onDevices(drawDevices);
 window.arcus.onChatChanged(peer => { if (peer === current) loadMessages(); });
@@ -383,7 +390,7 @@ function drawWebList() {
 async function newCode() {
   $('#pairCode').textContent = '···· ····'; $('#codeExpiry').textContent = '';
   const r = await window.arcus.webCode();
-  if (!r.ok) { $('#webError').textContent = r.error; return; }
+  if (!r.ok) { $('#webError').textContent = /^web_/.test(r.error) ? t(r.error) : r.error; return; }
   $('#webError').textContent = '';
   $('#pairCode').textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
   codeExpires = r.expires || Date.now() + 300000;
@@ -406,7 +413,7 @@ $('#enrollBtn').onclick = async () => {
   $('#enrollBtn').disabled = true; $('#webError').textContent = '';
   const r = await window.arcus.webEnroll($('#ticket').value);
   $('#enrollBtn').disabled = false;
-  if (!r.ok) { $('#webError').textContent = r.error === 'ticket' ? t('web_ticket') : r.error; return; }
+  if (!r.ok) { $('#webError').textContent = r.error === 'ticket' ? t('web_ticket') : /^web_/.test(r.error) ? t(r.error) : r.error; return; }
   $('#ticket').value = ''; state.web.enrolled = true; codeExpires = 0; drawWeb();
 };
 $('#ticket').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enrollBtn').click(); });
@@ -420,4 +427,5 @@ window.arcus.state().then(s => {
   apply(s);
   drawDevices(s.devices);
   s.received.forEach(f => addFile(f, false));
+  if (s.issue) showIssue(s.issue);
 });

@@ -4,17 +4,56 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const https = require('node:https');
+const dns = require('node:dns').promises;
 const { EventEmitter } = require('node:events');
 const { kind } = require('./chats');
 
 const SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
 const FILE_LIMIT = 32 * 1024 * 1024;
+// Some home broadband in China hijacks the exact Cloudflare addresses DNS returns for workers.dev (it answers
+// with a forged certificate). The rest of Cloudflare's 104.21.0.0/16 and 172.67.0.0/16 ranges serves the same
+// hostname, so on such a failure we retry through neighbouring addresses, then a few fixed ones. The
+// certificate is still verified against our hostname, so an intercepted connection is never accepted.
+const EDGE_FALLBACK = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
+const neighbours = ip => { const p = ip.split('.').map(Number); return [1, -1, 2].map(d => [p[0], p[1], p[2], (p[3] - 1 + d + 254) % 254 + 1].join('.')); };
+
+/** Turns a connection failure into a code the interface explains (Node and Chromium word them differently). */
+function networkError(e) {
+  const text = [e?.message, e?.cause?.code, e?.cause?.message, e?.name].filter(Boolean).join(' ');
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME/i.test(text)) return 'web_cert';
+  if (/ENOTFOUND|NAME_NOT_RESOLVED|EAI_AGAIN/i.test(text)) return 'web_dns';
+  if (/TIMEOUT|TIMED_OUT|ETIMEDOUT|AbortError/i.test(text)) return 'web_timeout';
+  return 'web_offline';
+}
+
+/** POST through one specific address, keeping the hostname for SNI and certificate checks. Fetch-like reply. */
+function postVia(ip, url, { headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = https.request({
+      host: u.hostname, servername: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'POST', headers, signal,
+      lookup: (_host, options, done) => options?.all ? done(null, [{ address: ip, family: 4 }]) : done(null, ip, 4)
+    }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text, json: async () => JSON.parse(text) });
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 
 class Web extends EventEmitter {
   /** settings: persisted object with webSecret/webCursor; save(): persists it. */
-  constructor({ settings, save, chats, fingerprint, alias }) {
+  /** fetch: Electron's net.fetch in the app, so the system proxy applies; plain fetch in tests. */
+  constructor({ settings, save, chats, fingerprint, alias, fetch: fetcher = fetch }) {
     super();
-    Object.assign(this, { settings, saveSettings: save, chats, fingerprint, alias });
+    Object.assign(this, { settings, saveSettings: save, chats, fingerprint, alias, fetcher });
     // Tests may point at a local copy of the service; anything else must be HTTPS.
     const local = process.env.ARCUS_WEB_BASE;
     this.base = local && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(local) ? local : SERVICE;
@@ -24,12 +63,39 @@ class Web extends EventEmitter {
 
   get enrolled() { return !!this.settings.webSecret; }
 
+  /** Retries through other Cloudflare addresses and remembers the first that answers with a valid certificate. */
+  async viaOtherEdge(url, init) {
+    const tried = new Set([this.edge]);
+    const candidates = [];
+    try { for (const ip of await dns.resolve4(new URL(url).hostname)) { tried.add(ip); candidates.push(...neighbours(ip)); } } catch {}
+    candidates.push(...EDGE_FALLBACK);
+    for (const ip of candidates) {
+      if (tried.has(ip)) continue;
+      tried.add(ip);
+      try {
+        const response = await postVia(ip, url, init());
+        if (/^error code: 10\d\d/.test(response.text)) continue; // Cloudflare: address not serving this hostname
+        this.edge = ip;
+        return response;
+      } catch {}
+    }
+    this.edge = null;
+    return null;
+  }
+
   async request(route, body, token = this.settings.webSecret) {
-    const response = await fetch(`${this.base}/api/${route}`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(route === 'send' || route === 'file-json' ? 120000 : 20000),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') },
-      body: JSON.stringify(body)
-    });
+    const url = `${this.base}/api/${route}`;
+    const timeout = route === 'send' || route === 'file-json' ? 120000 : 20000;
+    const init = () => ({ method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') }, body: JSON.stringify(body) });
+    let response;
+    try {
+      response = this.edge ? await postVia(this.edge, url, init()) : await this.fetcher(url, init());
+    } catch (e) {
+      const code = networkError(e);
+      response = code === 'web_dns' || !this.base.startsWith('https://') ? null : await this.viaOtherEdge(url, init);
+      if (!response) throw Object.assign(new Error(code), { code });
+    }
     let data = {};
     try { data = await response.json(); } catch {}
     if (!response.ok) {

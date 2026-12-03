@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Tray, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Tray, Menu, clipboard, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,7 +10,7 @@ const { Chats, kind } = require('./chats');
 const { Web } = require('./web');
 const { ClipboardSync } = require('./clipboard');
 
-let win, tray, lan, chats, web, sync, settings, openChat = null, quitting = false;
+let win, tray, lan, chats, web, sync, settings, openChat = null, quitting = false, issue = null;
 if (process.env.ARCUS_DATA) app.setPath('userData', process.env.ARCUS_DATA); // tests: keep data apart
 const pending = new Map();
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -71,7 +71,7 @@ const received = () => settings.received.filter(f => fs.existsSync(f.path));
 const state = () => ({
   alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, language: settings.language, theme: settings.theme,
   background: settings.background, clipboard: settings.clipboard, version: app.getVersion(), platform: process.platform,
-  web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received()
+  web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received(), issue
 });
 
 function view(peer, m) {
@@ -179,9 +179,10 @@ async function startLan() {
   });
   lan.on('chat', m => { if (chats.add(m.peer, m.alias, { id: m.id, out: false, kind: 'text', body: m.text, size: m.text.length })) incoming(m.peer, m.alias, m.text); });
   lan.on('chat-file', f => { if (chats.add(f.peer, f.alias, { id: f.id, out: false, kind: kind(f.name), body: f.name, size: f.size, path: f.path })) incoming(f.peer, f.alias, '📎 ' + f.name); });
-  lan.on('issue', e => send('issue', String(e.code || e.message || e)));
+  // Kept for the window: the port notice can come before the page has loaded.
+  lan.on('issue', e => { issue = String(e.code || e.message || e); send('issue', issue); });
 
-  web = new Web({ settings, save: saveSettings, chats, fingerprint: settings.fingerprint, alias: settings.alias });
+  web = new Web({ settings, save: saveSettings, chats, fingerprint: settings.fingerprint, alias: settings.alias, fetch: (url, options) => net.fetch(url, options) });
   web.on('peers', pushDevices);
   web.on('changed', peers => peers.forEach(chatChanged));
   web.on('message', m => incoming(m.peer, m.alias, m.text));
@@ -189,7 +190,7 @@ async function startLan() {
   web.start();
 
   sync = new ClipboardSync(lan, text => { appliedClip = text; lastClip = text; clipboard.writeText(text); });
-  try { await lan.start(); } catch (e) { send('issue', String(e.code || e.message)); }
+  try { await lan.start(); } catch (e) { issue = String(e.code || e.message); send('issue', issue); }
   updateClipboard();
 }
 
@@ -281,9 +282,9 @@ ipcMain.handle('folder', async () => {
 ipcMain.handle('open-folder', () => { fs.mkdirSync(settings.saveDir, { recursive: true }); shell.openPath(settings.saveDir); });
 ipcMain.handle('reveal', (_e, file) => { if (typeof file === 'string' && settings.received.some(f => f.path === file)) shell.showItemInFolder(file); });
 ipcMain.handle('web-enroll', async (_e, ticket) => {
-  try { await web.enroll(ticket); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  try { await web.enroll(ticket); return { ok: true }; } catch (e) { return { ok: false, error: e.code || e.message }; }
 });
-ipcMain.handle('web-code', async () => { try { return { ok: true, ...(await web.code()) }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('web-code', async () => { try { return { ok: true, ...(await web.code()) }; } catch (e) { return { ok: false, error: e.code || e.message }; } });
 ipcMain.handle('web-rename', async (_e, peerId, name) => {
   try { await web.rename(String(peerId), String(name || '').trim().slice(0, 64)); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
 });
