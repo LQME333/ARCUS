@@ -135,7 +135,7 @@ public final class Home extends Activity {
         for(Map.Entry<String,String> e:link.chats.contacts().entrySet()){
             if(link.peers.containsKey(e.getKey())||e.getKey().startsWith("web-"))continue;
             LinearLayout c=card(),r=row();c.addView(r);c.setAlpha(0.75f);
-            ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_phone);glyph.setColorFilter(muted);r.addView(glyph,dp(32),dp(32));
+            ImageView glyph=new ImageView(this);glyph.setImageResource(Link.Peer.iconFor(link.prefs.getString("kind:"+e.getKey(),"")));glyph.setColorFilter(muted);r.addView(glyph,dp(32),dp(32));
             LinearLayout name=column();pad(name,10,0);name.addView(label(e.getValue(),17,ink));name.addView(status(false,t("Offline","Sin conexión","离线")));grow(r,name);
             ImageButton send=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->{});send.setEnabled(false);send.setAlpha(.4f);iconAt(r,send);
             gap(r);iconAt(r,chatButton(e.getKey()));
@@ -179,7 +179,9 @@ public final class Home extends Activity {
         }).show());duration.setEnabled(sw.isChecked());duration.setAlpha(sw.isChecked()?1f:0.5f);setting(c,t("Background reception","Recepción en segundo plano","后台接收"),duration);
         if(Reception.deadline!=0)c.addView(action(t("End now","Finalizar","提前结束"),()->stopService(new Intent(this,Reception.class))));
         String[] langs={t("System","Sistema","跟随系统"),"简体中文","Español","English"},codes={"","zh","es","en"};
-        setting(c,t("Language","Idioma","语言"),action(langs[Math.max(0,Arrays.asList(codes).indexOf(link.prefs.getString("lang","")))]+"  ›",()->new AlertDialog.Builder(this).setItems(langs,(d,k)->{link.prefs.edit().putString("lang",codes[k]).apply();draw();}).show()));
+        setting(c,t("Language","Idioma","语言"),action(langs[Math.max(0,Arrays.asList(codes).indexOf(link.prefs.getString("lang","")))]+"  ›",()->new AlertDialog.Builder(this).setItems(langs,(d,k)->{link.prefs.edit().putString("lang",codes[k]).apply();link.status="";draw();}).show()));
+        String version="";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+        TextView about=label("Arcus "+version,13,muted);pad(about,0,10);c.addView(about);
     }
     void chooseFiles(String fingerprint){chooseFiles(fingerprint,false);}
     void chooseFiles(String fingerprint,boolean conversation){pickConversation=conversation;if(fingerprint.startsWith("web-")){target=fingerprint;

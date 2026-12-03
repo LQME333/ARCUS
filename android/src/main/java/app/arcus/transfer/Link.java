@@ -57,12 +57,16 @@ final class Link {
     static class Peer {
         final String host,name,id; final int port,icon; final boolean chat; final long seen=SystemClock.elapsedRealtime();
         Peer(String h,JSONObject j){host=h; name=j.optString("alias");port=j.optInt("port",PORT);id=j.optString("fingerprint");chat=j.optBoolean("arcusChat");
-            switch(j.optString("arcusFormFactor",j.optString("deviceType"))){
-                case "desktop":icon=R.drawable.arcus_desktop;break;
-                case "laptop":icon=R.drawable.arcus_laptop;break;
-                case "tablet":icon=R.drawable.arcus_tablet;break;
-                case "widephone":icon=R.drawable.arcus_widephone;break;
-                default:icon=R.drawable.arcus_phone;
+            icon=iconFor(j.optString("arcusFormFactor",j.optString("deviceType")));}
+        static String kind(JSONObject j){return j.optString("arcusFormFactor",j.optString("deviceType"));}
+        /** Same device icons on every platform; also used for offline devices from their remembered kind. */
+        static int iconFor(String kind){
+            switch(kind){
+                case "desktop":return R.drawable.arcus_desktop;
+                case "laptop":return R.drawable.arcus_laptop;
+                case "tablet":return R.drawable.arcus_tablet;
+                case "widephone":return R.drawable.arcus_widephone;
+                default:return R.drawable.arcus_phone;
             }}
     }
     static class Offer {
@@ -193,6 +197,7 @@ final class Link {
     void remember(InetAddress address,JSONObject j){
         String f=j.optString("fingerprint");int port=j.optInt("port");
         if(!local(address)||f.isEmpty()||f.equals(fingerprint)||!j.optString("protocol").equals("http")||!j.optString("version").equals("2.0")||port<1||port>65535)return;
+        String kind=Peer.kind(j);if(!kind.equals(prefs.getString("kind:"+f,"")))prefs.edit().putString("kind:"+f,kind).apply(); // icon while offline
         Peer old=peers.put(f,new Peer(address.getHostAddress(),j));if(old==null||!old.name.equals(j.optString("alias")))changed();
     }
     void announce(boolean request)throws Exception{
