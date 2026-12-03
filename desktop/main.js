@@ -114,7 +114,8 @@ function incoming(peer, alias, text) {
 function notify(title, body, peer) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: path.join(__dirname, 'ui', 'arcus.png') });
-  n.on('click', () => { show(); if (peer) send('open-chat', peer); });
+  if (peer) lastNotified = peer;
+  n.on('click', () => { lastNotified = null; show(); if (peer) openChatWhenReady(peer); });
   // Keep recent notifications alive: once collected, a click from the notification list does nothing (Linux).
   shownNotifications.push(n);
   if (shownNotifications.length > 20) shownNotifications.shift();
@@ -122,7 +123,18 @@ function notify(title, body, peer) {
 }
 const shownNotifications = [];
 
-function show() { if (!win || win.isDestroyed()) createWindow(); else { win.show(); win.focus(); } }
+function show() {
+  if (!win || win.isDestroyed()) createWindow(); else { win.show(); win.focus(); }
+  // Opening Arcus after a message notification goes to that conversation. Clicks on notifications in the
+  // GNOME notification list do not always reach the app, so the tray, dock and launcher do the same.
+  const peer = lastNotified; lastNotified = null;
+  if (peer && chats?.unread.has(peer)) openChatWhenReady(peer);
+}
+let lastNotified = null;
+function openChatWhenReady(peer) {
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => send('open-chat', peer));
+  else send('open-chat', peer);
+}
 
 function createWindow() {
   win = new BrowserWindow({
