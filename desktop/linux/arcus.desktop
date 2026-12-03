@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Arcus
+GenericName=File transfer and chat
+GenericName[zh_CN]=局域网传文件和聊天
+GenericName[es]=Transferencia de archivos y chat
+Comment=Send files and messages to nearby devices
+Comment[zh_CN]=给附近的设备发送文件和消息
+Comment[es]=Envía archivos y mensajes a dispositivos cercanos
+Exec=/opt/Arcus/Arcus %U
+Icon=arcus
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=Arcus
