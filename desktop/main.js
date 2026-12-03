@@ -28,7 +28,9 @@ function setLogin(on) {
   if (process.platform !== 'linux') return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
   const file = autostartFile();
   if (!on) return fs.rmSync(file, { force: true });
-  const exec = (process.env.APPIMAGE || process.execPath).replace(/(["`$\\])/g, '\\$1');
+  // The installed launcher adds the X11 switch the window needs on Wayland desktops (see linux/arcus.sh).
+  const launcher = path.join(path.dirname(process.execPath), 'arcus.sh');
+  const exec = (process.env.APPIMAGE || (fs.existsSync(launcher) ? launcher : process.execPath)).replace(/(["`$\\])/g, '\\$1');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Arcus\nExec="${exec}" --hidden\nIcon=arcus\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
 }
@@ -113,8 +115,12 @@ function notify(title, body, peer) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: path.join(__dirname, 'ui', 'arcus.png') });
   n.on('click', () => { show(); if (peer) send('open-chat', peer); });
+  // Keep recent notifications alive: once collected, a click from the notification list does nothing (Linux).
+  shownNotifications.push(n);
+  if (shownNotifications.length > 20) shownNotifications.shift();
   n.show();
 }
+const shownNotifications = [];
 
 function show() { if (!win || win.isDestroyed()) createWindow(); else { win.show(); win.focus(); } }
 

@@ -10,8 +10,8 @@
     "test": "node test-lan.mjs",
     "package:win": "electron-packager . Arcus --platform=win32 --arch=x64,arm64 --out=dist --overwrite --asar --ignore='^/(dist|linux|test-.*|node_modules/.cache)'",
     "zip:win": "cd dist && rm -f Arcus-Windows-x64.zip Arcus-Windows-arm64.zip && COPYFILE_DISABLE=1 zip -qrX Arcus-Windows-x64.zip Arcus-win32-x64 && COPYFILE_DISABLE=1 zip -qrX Arcus-Windows-arm64.zip Arcus-win32-arm64",
-    "package:linux": "electron-packager . Arcus --platform=linux --arch=x64,arm64 --out=dist --overwrite --asar --ignore='^/(dist|linux|test-.*|node_modules/.cache)' && for a in x64 arm64; do cp linux/install.sh linux/uninstall.sh linux/arcus.desktop ui/arcus.png dist/Arcus-linux-$a/; done",
-    "tar:linux": "cd dist && rm -f Arcus-Linux-x64.tar.gz Arcus-Linux-arm64.tar.gz && COPYFILE_DISABLE=1 tar -czf Arcus-Linux-x64.tar.gz Arcus-linux-x64 && COPYFILE_DISABLE=1 tar -czf Arcus-Linux-arm64.tar.gz Arcus-linux-arm64"
+    "package:linux": "electron-packager . Arcus --platform=linux --arch=x64,arm64 --out=dist --overwrite --asar --ignore='^/(dist|linux|test-.*|node_modules/.cache)' && for a in x64 arm64; do cp linux/install.sh linux/uninstall.sh linux/arcus.sh linux/arcus.desktop ui/arcus.png dist/Arcus-linux-$a/; done",
+    "tar:linux": "cd dist && rm -f Arcus-Linux-x64.tar.gz Arcus-Linux-arm64.tar.gz && COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf Arcus-Linux-x64.tar.gz Arcus-linux-x64 && COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf Arcus-Linux-arm64.tar.gz Arcus-linux-arm64"
   },
   "devDependencies": {
     "@electron/packager": "^18.3.6",
