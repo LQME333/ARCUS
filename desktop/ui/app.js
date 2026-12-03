@@ -191,6 +191,7 @@ function drawDevices(list) {
 // ---- Conversation ----
 async function openChat(id) {
   current = id;
+  for (const d of devices) if (d.id === id) d.unread = false; // the dot goes away at once, not on the next refresh
   document.body.classList.add('chatting');
   $('#chat').hidden = false;
   await window.arcus.chatOpen(id);
