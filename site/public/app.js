@@ -2,17 +2,18 @@
 // Download page: language switch, suggested platform and reveal-on-scroll.
 const strings = {
   es: {
-    beta: 'Beta', nav_download: 'Descargar', nav_features: 'Funciones', nav_faq: 'Preguntas',
+    nav_download: 'Descargar', nav_features: 'Funciones', nav_faq: 'Preguntas',
     hero_title: 'Pasa archivos entre<br>tus dispositivos, directo.',
     hero_text: 'Se encuentran solos en la misma Wi‑Fi. Sin cuentas, sin cables y sin pasar por la nube.',
     cta_download: 'Descargar gratis', cta_web: 'Abrir la versión web',
-    hero_meta: 'Beta 0.6.0 · macOS · Android · HarmonyOS · Web',
-    dl_title: 'Descarga Arcus', dl_lead: 'Versión de prueba. Pruébala y cuéntanos qué falla.',
+    hero_meta: '1.0.0 · macOS · Windows · Linux · Android · HarmonyOS · Web',
+    dl_title: 'Descarga Arcus', dl_lead: 'Versión 1.0.0, gratis. Todas las plataformas se envían archivos y chatean entre sí.',
     req_mac: 'Chip de Apple · macOS 26 o posterior', note_mac: 'Si macOS la bloquea: Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente.',
     req_android: 'Android 10 o posterior', note_android: 'Permite instalar apps de esta fuente cuando Android lo pida.',
-    req_harmony: 'HarmonyOS 6.0 o posterior', soon_appgallery: 'Pronto en AppGallery', note_harmony: 'La versión para China solo usa la red local.',
-    req_windows: 'Windows 10 o posterior', soon: 'Próximamente', note_windows: 'En desarrollo.',
-    web: 'Versión web', req_web: 'Chrome, Edge, Safari y navegadores habituales', open: 'Abrir', note_web: 'Vincúlala desde Arcus en tu Mac o teléfono.',
+    req_harmony: 'HarmonyOS 6.0 o posterior', soon_appgallery: 'Pronto en AppGallery', note_harmony: 'Funciona con Mac, Windows, Linux y Android.',
+    req_windows: 'Windows 10 o posterior · x64 / ARM64', note_windows: 'Descomprime y abre Arcus.exe. Si aparece «Windows protegió tu PC», pulsa «Más información → Ejecutar de todas formas».',
+    req_linux: 'Ubuntu, Debian, Fedora y otras · x64 / ARM64', note_linux: 'Descomprime y ejecuta sudo ./install.sh en la carpeta; después abre Arcus desde el menú de aplicaciones.',
+    web: 'Versión web', req_web: 'Chrome, Edge, Safari y navegadores habituales', open: 'Abrir', note_web: 'Vincúlala desde Arcus en tu ordenador o teléfono.',
     ft_title: 'Simple, rápido y en local',
     f1_t: 'Descubrimiento automático', f1_d: 'Abre Arcus y los dispositivos de tu red aparecen solos.',
     f2_t: 'Archivos grandes y muchos', f2_d: 'Hasta 30 archivos por envío y al menos 1 GiB por archivo.',
@@ -21,23 +22,24 @@ const strings = {
     f5_t: 'Cola sin conexión', f5_d: 'Si el otro equipo no está, el envío espera y sale al reconectar.',
     f6_t: 'Tus datos, en tu red', f6_d: 'Los dispositivos se conectan directamente y no necesitas cuenta.',
     faq_title: 'Preguntas frecuentes',
-    q1: '¿Arcus es gratis?', a1: 'Sí. Durante la beta todas las funciones están disponibles.',
+    q1: '¿Arcus es gratis?', a1: 'Sí. Todas las funciones están disponibles y no necesitas cuenta.',
     q2: '¿Necesito internet?', a2: 'No. Basta con que los dispositivos estén en la misma Wi‑Fi. Solo la versión web necesita conexión.',
-    q3: 'macOS dice que no puede abrir Arcus', a3: 'La beta aún no está notarizada por Apple. Abre Ajustes del Sistema → Privacidad y seguridad y pulsa «Abrir igualmente».',
-    q4: '¿Es segura la versión web?', a4: 'En la beta, los mensajes web pasan por el servicio de Arcus. Las próximas versiones usarán vinculación por código QR y cifrado de extremo a extremo.'
+    q3: 'macOS dice que no puede abrir Arcus', a3: 'Arcus aún no está notarizada por Apple. Abre Ajustes del Sistema → Privacidad y seguridad y pulsa «Abrir igualmente».',
+    q4: '¿Es segura la versión web?', a4: 'Los mensajes de la versión web pasan por el servicio de Arcus y solo los reciben los dispositivos que vinculaste. Las transferencias en la red local nunca pasan por un servidor.'
   },
   en: {
-    beta: 'Beta', nav_download: 'Download', nav_features: 'Features', nav_faq: 'FAQ',
+    nav_download: 'Download', nav_features: 'Features', nav_faq: 'FAQ',
     hero_title: 'Send files between<br>your devices, directly.',
     hero_text: 'Devices on the same Wi‑Fi find each other. No accounts, no cables, no cloud in between.',
     cta_download: 'Download free', cta_web: 'Open web version',
-    hero_meta: 'Beta 0.6.0 · macOS · Android · HarmonyOS · Web',
-    dl_title: 'Download Arcus', dl_lead: 'Beta build. Try it and tell us what breaks.',
+    hero_meta: '1.0.0 · macOS · Windows · Linux · Android · HarmonyOS · Web',
+    dl_title: 'Download Arcus', dl_lead: 'Version 1.0.0, free. Every platform can send files and chat with every other.',
     req_mac: 'Apple silicon · macOS 26 or later', note_mac: 'If macOS blocks it: System Settings → Privacy & Security → Open Anyway.',
     req_android: 'Android 10 or later', note_android: 'Allow apps from this source when Android asks.',
-    req_harmony: 'HarmonyOS 6.0 or later', soon_appgallery: 'Coming to AppGallery', note_harmony: 'The China edition uses local network features only.',
-    req_windows: 'Windows 10 or later', soon: 'Coming soon', note_windows: 'In development.',
-    web: 'Web version', req_web: 'Chrome, Edge, Safari and other common browsers', open: 'Open', note_web: 'Pair it from Arcus on your Mac or phone.',
+    req_harmony: 'HarmonyOS 6.0 or later', soon_appgallery: 'Coming to AppGallery', note_harmony: 'Works with Mac, Windows, Linux and Android.',
+    req_windows: 'Windows 10 or later · x64 / ARM64', note_windows: 'Unzip and run Arcus.exe. If “Windows protected your PC” appears, choose “More info → Run anyway”.',
+    req_linux: 'Ubuntu, Debian, Fedora and others · x64 / ARM64', note_linux: 'Unpack and run sudo ./install.sh in the folder, then open Arcus from the app menu.',
+    web: 'Web version', req_web: 'Chrome, Edge, Safari and other common browsers', open: 'Open', note_web: 'Pair it from Arcus on your computer or phone.',
     ft_title: 'Simple, fast and local',
     f1_t: 'Automatic discovery', f1_d: 'Open Arcus and devices on your network show up on their own.',
     f2_t: 'Big files, many files', f2_d: 'Up to 30 files per send and at least 1 GiB per file.',
@@ -46,10 +48,10 @@ const strings = {
     f5_t: 'Offline queue', f5_d: 'If the other device is away, the send waits and goes out when it is back.',
     f6_t: 'Your data stays home', f6_d: 'Devices connect directly and no account is needed.',
     faq_title: 'Questions',
-    q1: 'Is Arcus free?', a1: 'Yes. Every feature is available during the beta.',
+    q1: 'Is Arcus free?', a1: 'Yes. Every feature is available and no account is needed.',
     q2: 'Do I need internet?', a2: 'No. Devices only need the same Wi‑Fi. Only the web version needs a connection.',
-    q3: 'macOS says Arcus can’t be opened', a3: 'The beta is not notarized by Apple yet. Open System Settings → Privacy & Security and choose “Open Anyway”.',
-    q4: 'Is the web version secure?', a4: 'In the beta, web messages go through the Arcus service. Upcoming versions switch to QR pairing and end-to-end encryption.'
+    q3: 'macOS says Arcus can’t be opened', a3: 'Arcus is not notarized by Apple yet. Open System Settings → Privacy & Security and choose “Open Anyway”.',
+    q4: 'Is the web version secure?', a4: 'Web messages go through the Arcus service and only devices you paired receive them. Transfers on your local network never touch a server.'
   }
 };
 const original = {};
@@ -76,7 +78,7 @@ select.addEventListener('change', () => { localStorage.setItem('arcus.site.lang'
 // Highlight the download that matches this device.
 const ua = navigator.userAgent;
 const os = /HarmonyOS|OpenHarmony/i.test(ua) ? 'harmony' : /Android/i.test(ua) ? 'android' :
-  /Windows/i.test(ua) ? 'windows' : /Mac OS X|Macintosh/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : '';
+  /Windows/i.test(ua) ? 'windows' : /Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua) ? 'linux' : /Mac OS X|Macintosh/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : '';
 const card = os && document.querySelector(`.card[data-os="${os}"]`);
 if (card) {
   card.classList.add('suggested');

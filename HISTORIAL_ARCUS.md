@@ -1,10 +1,10 @@
 # ARCUS · historial y contexto para continuar
 
-Estado comprobado el 26 de noviembre de 2026. Este documento reúne el contexto necesario para retomar el proyecto en otro chat.
+Estado comprobado el 4 de diciembre de 2026. Este documento reúne el contexto necesario para retomar el proyecto en otro chat.
 
 ## Estado actual
 
-- **Repositorio y descargas.** El código está en [LQME333/ARCUS](https://github.com/LQME333/ARCUS). La versión anterior, [v0.5.0](https://github.com/LQME333/ARCUS/releases/tag/v0.5.0), incluye un DMG y un ZIP para Mac y un HAP de depuración para el Huawei registrado. El Mac usa firma local y el HAP de distribución general sigue pendiente.
+- **Repositorio y descargas.** El código está en [LQME333/ARCUS](https://github.com/LQME333/ARCUS). La versión 1.0.0 tiene paquetes para macOS (DMG y ZIP), Windows x64 y ARM64 (ZIP), Linux x64 y ARM64 (tar.gz con instalador) y Android (APK). HarmonyOS espera la firma de AppGallery. Las pruebas de la publicación están en [docs/测试结果-2026-12-03.md](docs/测试结果-2026-12-03.md). El Mac usa firma ad hoc, Windows no está firmado y el APK usa la clave de depuración hasta que haya una clave de publicación.
 
 ## Qué hace ARCUS y qué se acordó
 
@@ -27,6 +27,8 @@ ARCUS conecta un Mac y un móvil Huawei en la misma red Wi‑Fi. Descubre dispos
 | **0.4.0** | Se conservó el contenido recibido por Share Kit cuando había otra transferencia activa, fallaba el envío o el portapapeles estaba desactivado. Se liberaron las escrituras pendientes al cancelar y las sesiones de Mac cuando el remitente se desconecta justo después de aceptar. El portapapeles cierra el enlace anterior si cambia la IP del dispositivo y el Huawei reintenta el descubrimiento tras un fallo de red. Fue la primera versión publicada en GitHub, con el commit base `36228db`. |
 | **Correcciones posteriores a v0.4.0** | Se compiló y firmó con el SDK de Huawei, se probó en el móvil físico y se solucionaron los fallos de descubrimiento por Wi‑Fi y del selector del Mac. El código se publicó en `main` como `ddf5bff`. Las copias instaladas conservan el número de versión 0.4.0. |
 | **0.5.0** | Se añadió el guardado automático y se rediseñó la interfaz de ambos clientes. El Mac muestra las ofertas bajo el dispositivo, cambia el idioma en el momento y aplica una transición radial al cambiar de tema. Huawei usa una lista de archivos más compacta, permite descartar archivos pendientes con un gesto y extiende el degradado hasta la barra de estado. Ambos clientes comparten la paleta naranja y violeta y el icono de Arcus. |
+| **0.6.0** | Se añadieron el cliente web con servicio en Cloudflare, el cliente de Android y la gestión de dispositivos: alias, contactos sin conexión y conversaciones por dispositivo. |
+| **1.0.0** | Cliente de escritorio para Windows y Linux (x64 y ARM64) con arranque al iniciar sesión y ventana fija. Transferencias por tramos con reanudación y acuses entre todas las plataformas. Acceso al servicio web desde redes que secuestran las IP de Cloudflare, con verificación del certificado. Búsqueda y filtros del chat en escritorio y Android. Errores del servicio web traducidos. Se probaron todas las parejas de plataformas y se corrigieron los fallos B01–B23. |
 
 Las versiones 0.1.0 a 0.3.0 fueron compilaciones locales. Para las confirmaciones intermedias y finales, la recuperación del envío requiere ARCUS 0.3.0 o posterior en ambos extremos y que se restablezca el contacto durante los reintentos.
 

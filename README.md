@@ -1,10 +1,20 @@
-# Arcus 0.6.0
+# Arcus 1.0.0
 
-Arcus conecta un Mac y un móvil Huawei en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote y sincroniza texto del portapapeles. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
+Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Es compatible con LocalSend v2. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 
-La [última versión en GitHub](https://github.com/LQME333/ARCUS/releases/latest) incluye el DMG y el ZIP para Mac con Apple Silicon, un APK de prueba para Android y un HAP de HarmonyOS para firmar en DevEco Studio.
+La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) ofrece todos los paquetes de 1.0.0:
+
+| Plataforma | Paquete | Requisitos |
+| --- | --- | --- |
+| macOS | `Arcus-macOS.dmg` o `Arcus-macOS.zip` | Apple Silicon, macOS 26 o posterior |
+| Windows | `Arcus-Windows-x64.zip` o `Arcus-Windows-arm64.zip` | Windows 10 o posterior |
+| Linux | `Arcus-Linux-x64.tar.gz` o `Arcus-Linux-arm64.tar.gz` | Distribuciones de escritorio con X11 o Wayland |
+| Android | `Arcus-Android.apk` | Android 10 o posterior |
+| HarmonyOS | Próximamente en AppGallery | HarmonyOS 6.0 o posterior |
+
+Los paquetes de escritorio superan el límite de 25 MiB de los archivos estáticos de Workers. Se guardan en el bucket privado de R2 `arcus-downloads` y los sirve `site/worker.js`, solo para esos cuatro nombres. `SHA256SUMS` contiene las sumas de comprobación de cada paquete. La copia de Mac no está notarizada y los paquetes de Windows no están firmados. La primera vez, macOS pide **Abrir igualmente** en Privacidad y seguridad, y Windows pide **Más información → Ejecutar de todas formas**.
 
 ## Cliente web
 
@@ -27,6 +37,23 @@ El script instala o actualiza `~/Applications/Arcus.app` y abre la versión reci
 En macOS, reemplaza la copia de Arcus conservando el identificador `app.arcus.transfer` y el acceso al mismo contenedor. La actualización local reemplaza el paquete `.app`. El historial y los adjuntos del chat, la cola de envío, la identidad del dispositivo, los contactos, los mensajes sin leer y los ajustes se guardan en `~/Library/Containers/app.arcus.transfer/Data/Library/`. Los archivos que ya se guardaron en Descargas o en otra carpeta externa permanecen en sus ubicaciones.
 
 Borrar el contenedor o restablecer los datos puede eliminar el historial y los envíos pendientes. Al actualizar una versión de macOS que tenía guardado automático por tiempo limitado, Arcus vuelve a pedir confirmación para los archivos nuevos. El usuario puede volver a activar el guardado automático en Ajustes.
+
+## Windows y Linux
+
+El cliente de escritorio está en `desktop/` y usa Electron. En Windows, descomprime el ZIP y abre `Arcus.exe`. En Linux, descomprime el paquete y ejecuta `sudo ./install.sh` dentro de la carpeta. El instalador copia Arcus en `/opt/Arcus`, añade la entrada al menú de aplicaciones y el comando `arcus`. `uninstall.sh` lo retira. Los ajustes permiten abrir Arcus al iniciar sesión y mantener la ventana siempre visible.
+
+Para compilar los paquetes desde `desktop/`:
+
+```sh
+npm install
+npm test
+npm run package:win && npm run zip:win
+npm run package:linux && npm run tar:linux
+```
+
+## Android
+
+El código está en `android/`. `zsh scripts/build-android.sh` compila el APK con el SDK de Android sin Gradle y lo firma. Con `--install`, lo instala con `adb install -r`, que conserva los datos.
 
 ## HarmonyOS
 
