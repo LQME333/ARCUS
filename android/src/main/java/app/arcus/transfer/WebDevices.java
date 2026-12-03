@@ -161,7 +161,7 @@ final class WebDevices {
                 if(inserted&&!sent&&link.ui==null){
                     String from=m.getString("sender"),who=from;
                     for(int k=0;k<next.length();k++){JSONObject p=next.optJSONObject(k);if(from.equals(p.optString("id")))who=p.optString("name",from);}
-                    Notify.message(context,link,who,m.isNull("file")?m.getString("body"):m.getString("file"));
+                    Notify.message(context,link,from,who,m.isNull("file")?m.getString("body"):m.getString("file"));
                 }
             }
             db.setTransactionSuccessful();

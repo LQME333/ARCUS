@@ -44,8 +44,12 @@ public final class Home extends Activity {
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;askNotifications();
         if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);}
+        openFromNotification(getIntent());
         draw();
     }
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);openFromNotification(i);draw();}
+    /** A message notification opens its conversation. */
+    void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());}
     @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
     @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}

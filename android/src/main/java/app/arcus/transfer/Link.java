@@ -374,7 +374,7 @@ final class Link {
                         chats.add(current.peerId, current.alias, saved.getParentFile().getName(), false, Chats.kind(saved.getName()),
                             saved.getName(), size, saved);
                         markUnread(current.peerId);
-                        Notify.message(context, this, current.alias, saved.getName());
+                        Notify.message(context, this, current.peerId, current.alias, saved.getName());
                         changed();
                     } else {
                         report(tr("Received: ", "Recibido: ", "已收到：") + saved.getName());
@@ -443,7 +443,7 @@ final class Link {
         Peer p=peers.get(sender);
         if(p==null||!p.chat||!p.host.equals(host))return 403;
         if(chats.add(sender,p.name,msg.toLowerCase(Locale.ROOT),false,"text",text,text.length(),null)){
-            markUnread(sender);Notify.message(context,this,p.name,text);changed();
+            markUnread(sender);Notify.message(context,this,sender,p.name,text);changed();
         }
         return 200;
     }

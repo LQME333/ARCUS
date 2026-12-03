@@ -28,15 +28,16 @@ final class Notify {
     }
 
     /** A chat message or attachment from a nearby device while Arcus is in the background. */
-    static void message(Context c, Link l, String from, String text) {
+    static void message(Context c, Link l, String peer, String from, String text) {
         if (l.ui != null) return;
         if (Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager n = c.getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("messages",
             l.tr("Messages", "Mensajes", "消息"), NotificationManager.IMPORTANCE_HIGH));
-        PendingIntent open = PendingIntent.getActivity(c, 3,
-            new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        // Opens this conversation (one pending intent per device, so each keeps its own target).
+        PendingIntent open = PendingIntent.getActivity(c, 1000 + Math.floorMod(peer.hashCode(), 100000),
+            new Intent(c, Home.class).putExtra("openChat", peer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String preview = text.length() > 120 ? text.substring(0, 119) + "…" : text;
         n.notify(100 + Math.floorMod(from.hashCode(), 900), new Notification.Builder(c, "messages")
