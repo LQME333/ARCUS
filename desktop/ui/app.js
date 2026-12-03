@@ -24,6 +24,7 @@ const TEXT = {
     web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
     web_cert: '无法安全连接到 Arcus 服务：收到的证书不受信任。这台电脑的网络可能被拦截（代理、抓包或安全软件）。',
     web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
+    web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_ticket: '注册凭据错误或已过期。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。',
     web_file_limit: '网页设备单个文件限 32 MB',
     sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
     sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
@@ -49,6 +50,7 @@ const TEXT = {
     web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
     web_cert: 'No se pudo conectar de forma segura al servicio Arcus: el certificado recibido no es de confianza. La red de este ordenador podría estar interceptada (proxy, captura de tráfico o software de seguridad).',
     web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
+    web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_ticket: 'La credencial de registro es incorrecta o ha caducado.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.',
     web_file_limit: 'Los archivos para dispositivos web tienen un límite de 32 MB',
     sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
     sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
@@ -74,6 +76,7 @@ const TEXT = {
     web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
     web_cert: 'Couldn’t connect securely to the Arcus service: the certificate received isn’t trusted. This computer’s network may be intercepted (proxy, traffic capture or security software).',
     web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
+    web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_ticket: 'The registration credential is wrong or has expired.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.',
     web_file_limit: 'Files for web devices are limited to 32 MB',
     sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
     sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
@@ -107,7 +110,8 @@ const glyph = type => ICON[{ mobile: 'phone', desktop: 'desktop', pc: 'desktop',
 
 const toast = text => { const e = $('#toast'); e.textContent = text; e.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => e.classList.remove('show'), 3200); };
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
-const failure = e => e === 'busy' ? t('busy') : e === '403' ? t('declined') : e === 'offline' ? t('offline_toast') : e === 'web_file_limit' ? t('web_file_limit') : t('failed', e);
+const explain = e => /^web_/.test(e || '') ? t(e) : e;
+const failure = e => /^web_err_/.test(e || '') ? t(e) : e === 'busy' ? t('busy') : e === '403' ? t('declined') : e === 'offline' ? t('offline_toast') : e === 'web_file_limit' ? t('web_file_limit') : t('failed', e);
 const wide = () => matchMedia('(min-width: 820px)').matches;
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
@@ -259,7 +263,7 @@ $('#chatMenuBtn').onclick = () => {
   if (d?.web) items.push([t('rename'), async () => {
     const value = await ask({ title: t('rename'), yes: t('save'), input: name });
     if (value === null) return; if (!value) return toast(t('enter_name'));
-    const r = await window.arcus.webRename(peer, value); if (!r.ok) toast(r.error);
+    const r = await window.arcus.webRename(peer, value); if (!r.ok) toast(explain(r.error));
   }]);
   items.push([t('clear_chat'), async () => {
     if (await ask({ title: t('clear_chat'), text: t('clear_confirm'), yes: t('clear'), danger: true })) { await window.arcus.chatClear(peer); loadMessages(); }
@@ -272,7 +276,7 @@ async function deleteDevice(peer, name, isWeb) {
   if (!await ask({ title: t('delete_title'), text: name + '\n\n' + (isWeb ? t('delete_web') : t('delete_local')), yes: t('delete_device'), danger: true })) return;
   if (!await ask({ title: t('delete_final_title'), text: t('delete_final'), yes: t('delete_device'), danger: true })) return;
   const r = await window.arcus.deleteDevice(peer);
-  if (!r.ok) return toast(r.error);
+  if (!r.ok) return toast(explain(r.error));
   if (current === peer) { currentName = ''; closeChat(); }
 }
 
@@ -383,7 +387,7 @@ function drawWebList() {
     rename.onclick = async () => {
       const value = await ask({ title: t('rename'), yes: t('save'), input: d.name });
       if (value === null) return; if (!value) return toast(t('enter_name'));
-      const r = await window.arcus.webRename(d.id, value); if (!r.ok) toast(r.error);
+      const r = await window.arcus.webRename(d.id, value); if (!r.ok) toast(explain(r.error));
     };
     const del = el('button', 'ghost small danger', t('delete_device'));
     del.onclick = () => deleteDevice(d.id, d.name, true);

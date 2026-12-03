@@ -263,7 +263,7 @@ ipcMain.handle('device-delete', async (_e, peerId) => {
     if (peerId.startsWith('web-')) await web.remove(peerId); else chats.clear(peerId, true);
     chatChanged(peerId);
     return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
+  } catch (e) { return { ok: false, error: e.code || e.message }; }
 });
 ipcMain.handle('attachment', async (_e, peerId, id, action) => {
   peerId = String(peerId);
@@ -275,7 +275,7 @@ ipcMain.handle('attachment', async (_e, peerId, id, action) => {
     if (action === 'open') { const error = await shell.openPath(file); if (error) shell.showItemInFolder(file); }
     else shell.showItemInFolder(file);
     return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
+  } catch (e) { return { ok: false, error: e.code || e.message }; }
 });
 ipcMain.handle('rename', async (_e, name) => {
   const value = String(name || '').trim().slice(0, 64);
@@ -307,7 +307,7 @@ ipcMain.handle('web-enroll', async (_e, ticket) => {
 });
 ipcMain.handle('web-code', async () => { try { return { ok: true, ...(await web.code()) }; } catch (e) { return { ok: false, error: e.code || e.message }; } });
 ipcMain.handle('web-rename', async (_e, peerId, name) => {
-  try { await web.rename(String(peerId), String(name || '').trim().slice(0, 64)); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  try { await web.rename(String(peerId), String(name || '').trim().slice(0, 64)); return { ok: true }; } catch (e) { return { ok: false, error: e.code || e.message }; }
 });
 ipcMain.handle('web-site', () => shell.openExternal(web.site));
 ipcMain.handle('copy', (_e, text) => clipboard.writeText(String(text)));

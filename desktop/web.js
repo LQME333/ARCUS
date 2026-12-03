@@ -27,6 +27,12 @@ function networkError(e) {
   return 'web_offline';
 }
 
+/** Turns a refusal by the service into a code the interface explains in its own language. */
+function statusKey(status, route) {
+  return { 401: 'web_err_unpaired', 403: route === 'enroll' ? 'web_err_ticket' : 'web_err_rejected', 404: 'web_err_gone',
+    409: 'web_err_conflict', 413: 'web_file_limit', 429: 'web_err_too_many' }[status] || 'web_err_server';
+}
+
 /** POST through one specific address, keeping the hostname for SNI and certificate checks. Fetch-like reply. */
 function postVia(ip, url, { headers, body, signal }) {
   return new Promise((resolve, reject) => {
@@ -100,7 +106,8 @@ class Web extends EventEmitter {
     try { data = await response.json(); } catch {}
     if (!response.ok) {
       if (response.status === 401 && token === this.settings.webSecret) this.unpaired();
-      throw Object.assign(new Error(data.error || 'HTTP ' + response.status), { status: response.status });
+      const code = statusKey(response.status, route);
+      throw Object.assign(new Error(code), { code, status: response.status });
     }
     return data;
   }
