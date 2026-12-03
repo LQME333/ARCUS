@@ -56,6 +56,7 @@
       "name": "device_offline",
       "value": "Sin conexión"
     },
+    {"name": "device_web", "value": "Web"},
     {
       "name": "device_online",
       "value": "En línea"

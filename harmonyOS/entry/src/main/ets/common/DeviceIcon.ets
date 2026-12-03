@@ -1,6 +1,7 @@
 import { DeviceInfo } from '../model/Protocol';
 
 export function deviceIcon(info: DeviceInfo): Resource {
+  if (info.deviceType === 'web') { return $r('app.media.arcus_web'); }
   switch (info.arcusFormFactor) {
     case 'widephone': return $r('app.media.arcus_widephone');
     case 'tablet': return $r('app.media.arcus_tablet');

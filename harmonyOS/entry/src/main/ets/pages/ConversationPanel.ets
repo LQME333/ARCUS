@@ -6,6 +6,15 @@ import { runtime } from '../common/Runtime';
 import { confirmDeviceDeletion } from '../common/DeviceActions';
 import { Peer, Phase, Transfer, utf8 } from '../model/Protocol';
 
+/** 24-hour time; the date is added for older days (same on every platform, whatever the system locale). */
+function messageTime(ms: number): string {
+  const d = new Date(ms), now = new Date();
+  const two = (n: number): string => (n < 10 ? '0' : '') + n;
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) { return time; }
+  return (d.getFullYear() === now.getFullYear() ? '' : `${d.getFullYear()}/`) + `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
 const KINDS: string[] = ['text', 'image', 'video', 'pdf', 'spreadsheet', 'document', 'audio', 'archive', 'other'];
 
 @Component
@@ -125,8 +134,12 @@ export struct ConversationPanel {
         Column({ space: 3 }) {
           Text(this.peer.info.alias).fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.online ? $r('app.string.device_online') : $r('app.string.device_offline'))
-            .fontSize(13).fontColor($r('app.color.muted'))
+          Row({ space: 5 }) {
+            Circle({ width: 6, height: 6 }).fill(this.online ? '#409C78' : '#82909A')
+            Text(!this.online ? $r('app.string.device_offline') :
+              this.peer.info.deviceType === 'web' ? $r('app.string.device_web') : $r('app.string.device_online'))
+              .fontSize(13).fontColor($r('app.color.muted'))
+          }
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
         Button({ type: ButtonType.Circle }) {
@@ -288,7 +301,7 @@ export struct ConversationPanel {
           .padding(0).constraintSize({ maxWidth: '100%' })
           .onClick((): void => { void runtime()?.openChatAttachment(this.peerID, record); })
         }
-        Text(new Date(record.date).toLocaleString())
+        Text(messageTime(record.date))
           .fontSize(11).fontColor($r('app.color.muted'))
       }
       .alignItems(record.outgoing ? HorizontalAlign.End : HorizontalAlign.Start)

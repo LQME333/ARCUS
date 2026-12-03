@@ -1,4 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { bundleManager } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
@@ -8,6 +9,12 @@ import { AmbientBackground } from './AmbientBackground';
 import { ChatThumbnail, ConversationPanel, fileColor } from './ConversationPanel';
 import { chatKind } from '../common/ConversationStore';
 import { ChatButton } from './ChatButton';
+
+function appVersion(): string {
+  try { return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName; }
+  catch (_) { return ''; }
+}
+const APP_VERSION: string = appVersion();
 
 @Entry
 @Component
@@ -419,7 +426,8 @@ struct Index {
             .fontColor($r('app.color.ink')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 5 }) {
             Circle({ width: 6, height: 6 }).fill(peer.online ? '#409C78' : '#82909A')
-            Text(peer.online ? $r('app.string.device_online') : $r('app.string.device_offline'))
+            Text(!peer.online ? $r('app.string.device_offline') :
+              peer.info.deviceType === 'web' ? $r('app.string.device_web') : $r('app.string.device_online'))
               .fontSize(13).fontColor($r('app.color.muted'))
           }
         }
@@ -705,6 +713,7 @@ struct Index {
         }
         .width('100%')
       }
+      Text('Arcus ' + APP_VERSION).fontSize(13).fontColor($r('app.color.muted')).margin({ top: 6 })
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')

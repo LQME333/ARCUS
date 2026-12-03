@@ -24,6 +24,10 @@ import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, vali
 interface ChatContact {
   id: string;
   alias: string;
+  // Remembered so the device keeps its icon while offline.
+  deviceType?: string;
+  formFactor?: string;
+  model?: string;
 }
 
 interface PushPairing {
@@ -242,7 +246,8 @@ export class Runtime {
         !contact.id.startsWith('web-') && !s.peers.some((peer: Peer): boolean => peer.info.fingerprint === contact.id))
         .map((contact: ChatContact): Peer => ({
           info: { alias: contact.alias, fingerprint: contact.id, version: '2.0', port: PORT,
-            protocol: 'http', deviceType: '', download: false, arcusChat: true },
+            protocol: 'http', deviceType: contact.deviceType ?? '', arcusFormFactor: contact.formFactor,
+            deviceModel: contact.model, download: false, arcusChat: true },
           host: '', lastSeen: 0, online: false
         }))
     };
@@ -863,9 +868,11 @@ export class Runtime {
     const peer = [...this.state.peers,...this.web.peers].find((candidate: Peer): boolean => candidate.info.fingerprint === id);
     const name = peer?.info.alias ?? id;
     const contact = this.chatContacts.find((item: ChatContact): boolean => item.id === id);
-    if (contact?.alias === name || (!peer && contact)) { return; }
+    if (!peer && contact) { return; }
+    if (contact?.alias === name && contact.deviceType === peer?.info.deviceType &&
+      contact.formFactor === peer?.info.arcusFormFactor) { return; }
     this.chatContacts = [...this.chatContacts.filter((item: ChatContact): boolean => item.id !== id),
-      { id: id, alias: name }];
+      { id: id, alias: name, deviceType: peer?.info.deviceType, formFactor: peer?.info.arcusFormFactor, model: peer?.info.deviceModel }];
     this.set('chatContacts', JSON.stringify(this.chatContacts));
   }
 
