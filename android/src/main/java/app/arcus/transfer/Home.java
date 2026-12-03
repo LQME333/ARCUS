@@ -281,8 +281,11 @@ public final class Home extends Activity {
         col.addView(head);
         View line=new View(this);line.setBackgroundColor(dark?0x22ffffff:0x1a3c1e6e);col.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
         ScrollView sv=new ScrollView(this);LinearLayout list=column();pad(list,0,10);sv.addView(list);
-        List<Chats.Msg> msgs=isWeb?web.messages(id):link.chats.list(id);
-        if(msgs.isEmpty()){TextView empty=label(t("No messages yet","Aún no hay mensajes","还没有消息"),14,muted);empty.setGravity(Gravity.CENTER);pad(empty,0,40);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));}
+        List<Chats.Msg> all=isWeb?web.messages(id):link.chats.list(id);
+        if(!id.equals(filterPeer)){filterPeer=id;filterQuery="";filterDays=0;filterKind="";}
+        List<Chats.Msg> msgs=filtered(all);
+        if(filtering()){LinearLayout bar=row();grow(bar,label(filterSummary(),13,muted));bar.addView(action(t("Clear","Borrar","清除"),()->{filterQuery="";filterDays=0;filterKind="";draw();}));list.addView(bar);}
+        if(msgs.isEmpty()){TextView empty=label(all.isEmpty()?t("No messages yet","Aún no hay mensajes","还没有消息"):t("No matching messages","No hay mensajes que coincidan","没有符合条件的记录"),14,muted);empty.setGravity(Gravity.CENTER);pad(empty,0,40);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));}
         for(Chats.Msg m:msgs){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=m.out?Gravity.END:Gravity.START;lp.topMargin=dp(8);
             list.addView(bubble(m,isWeb),lp);
@@ -332,8 +335,59 @@ public final class Home extends Activity {
         });
         return b;
     }
+    // ---- Search and filter, same choices as the Mac, HarmonyOS and desktop apps ----
+    String filterPeer,filterQuery="",filterKind="";int filterDays=0;
+    static final String[] KINDS={"text","image","video","audio","pdf","document","spreadsheet","archive","other"};
+    String kindName(String k){switch(k){
+        case "text":return t("Messages","Mensajes","文字");case "image":return t("Photos","Fotos","图片");case "video":return t("Videos","Vídeos","视频");
+        case "audio":return t("Audio","Audio","音频");case "pdf":return "PDF";case "document":return t("Documents","Documentos","文档");
+        case "spreadsheet":return t("Spreadsheets","Hojas de cálculo","表格");case "archive":return t("Archives","Archivos comprimidos","压缩包");
+        default:return t("Other","Otros","其他");}}
+    static String fileKind(Chats.Msg m){
+        if("text".equals(m.kind))return "text";
+        String n=m.body==null?"":m.body.toLowerCase(java.util.Locale.ROOT);int dot=n.lastIndexOf('.');String e=dot<0?"":n.substring(dot+1);
+        if("image".equals(m.kind)||e.matches("jpe?g|png|gif|webp|bmp|heic|heif|tiff?"))return "image";
+        if("video".equals(m.kind)||e.matches("mp4|mov|mkv|webm|3gp|avi|m4v"))return "video";
+        if(e.matches("mp3|m4a|aac|wav|flac|ogg|opus"))return "audio";
+        if(e.equals("pdf"))return "pdf";
+        if(e.matches("docx?|odt|rtf|txt|md|pages|pptx?|key|odp"))return "document";
+        if(e.matches("xlsx?|ods|csv|numbers|tsv"))return "spreadsheet";
+        if(e.matches("zip|rar|7z|tar|gz|bz2|xz|tgz"))return "archive";
+        return "other";
+    }
+    boolean filtering(){return !filterQuery.isEmpty()||filterDays>0||!filterKind.isEmpty();}
+    List<Chats.Msg> filtered(List<Chats.Msg> all){
+        if(!filtering())return all;
+        long since=filterDays==0?0:System.currentTimeMillis()-filterDays*86400000L;String q=filterQuery.toLowerCase(java.util.Locale.ROOT);
+        List<Chats.Msg> out=new ArrayList<>();
+        for(Chats.Msg m:all)if(m.date>=since&&(filterKind.isEmpty()||fileKind(m).equals(filterKind))&&(q.isEmpty()||(m.body!=null&&m.body.toLowerCase(java.util.Locale.ROOT).contains(q))))out.add(m);
+        return out;
+    }
+    String filterSummary(){
+        List<String> parts=new ArrayList<>();
+        if(!filterQuery.isEmpty())parts.add("“"+filterQuery+"”");
+        if(filterDays==7)parts.add(t("Last 7 days","Últimos 7 días","最近 7 天"));else if(filterDays==30)parts.add(t("Last 30 days","Últimos 30 días","最近 30 天"));
+        if(!filterKind.isEmpty())parts.add(kindName(filterKind));
+        return TextUtils.join(" · ",parts);
+    }
+    void filterDialog(String id,boolean isWeb){
+        List<Chats.Msg> all=isWeb?web.messages(id):link.chats.list(id);long bytes=0;for(Chats.Msg m:all)if(!"text".equals(m.kind))bytes+=m.size;
+        LinearLayout box=column();pad(box,20,8);
+        EditText q=new EditText(this);q.setHint(t("Search messages and filenames","Buscar mensajes y nombres de archivo","搜索消息或文件名"));q.setText(filterQuery);q.setSingleLine(true);box.addView(q);
+        String[] times={t("All","Todo","全部"),t("Last 7 days","Últimos 7 días","最近 7 天"),t("Last 30 days","Últimos 30 días","最近 30 天")};int[] days={0,7,30};
+        Spinner time=new Spinner(this);time.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,times));time.setSelection(filterDays==7?1:filterDays==30?2:0);box.addView(time);
+        String[] kinds=new String[KINDS.length+1];kinds[0]=t("File type","Tipo de archivo","文件类型");for(int i=0;i<KINDS.length;i++)kinds[i+1]=kindName(KINDS[i]);
+        Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,kinds));kind.setSelection(Math.max(0,Arrays.asList(KINDS).indexOf(filterKind)+1));box.addView(kind);
+        box.addView(label(t("Local storage: ","Espacio local: ","本机占用：")+android.text.format.Formatter.formatShortFileSize(this,bytes),13,muted));
+        new AlertDialog.Builder(this).setTitle(t("Search and filter","Buscar y filtrar","查找与筛选")).setView(box)
+            .setNeutralButton(t("Clear","Borrar","清除"),(d,k)->{filterQuery="";filterDays=0;filterKind="";draw();})
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(android.R.string.ok,(d,k)->{filterQuery=q.getText().toString().trim();filterDays=days[time.getSelectedItemPosition()];
+                int ki=kind.getSelectedItemPosition();filterKind=ki==0?"":KINDS[ki-1];draw();}).show();
+    }
     void menu(String id,String name,boolean isWeb){
         List<String> items=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        items.add(t("Search and filter","Buscar y filtrar","查找与筛选"));actions.add(()->filterDialog(id,isWeb));
         if(isWeb){items.add(t("Rename","Cambiar nombre","改名"));actions.add(()->web.rename(id,name));}
         // Clearing only removes this device's copy; a web device stays paired (same as the Mac and desktop apps).
         items.add(t("Clear conversation","Borrar conversación","清空记录"));actions.add(()->new AlertDialog.Builder(this).setMessage(t("Delete the messages and attachment copies on this device?","¿Borrar los mensajes y las copias de archivos de este dispositivo?","删除本机上与它的消息和附件副本？"))
