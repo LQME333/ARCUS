@@ -122,7 +122,7 @@ public final class Home extends Activity {
         if(link.peers.isEmpty()&&web.isEmpty()&&link.chats.contacts().isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
         for(Map.Entry<String,Link.Peer> e:new TreeMap<>(link.peers).entrySet()){
             Link.Peer peer=e.getValue();LinearLayout c=card(),r=row();c.addView(r);
-            ImageView glyph=new ImageView(this);glyph.setImageResource(peer.icon);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
+            r.addView(deviceTile(peer.icon,accent),dp(42),dp(42));
             LinearLayout name=column();pad(name,10,0);name.addView(label(peer.name,17,ink));name.addView(status(true,t("Online","En línea","在线")));grow(r,name);
             iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(e.getKey())));
             gap(r);iconAt(r,chatButton(e.getKey()));
@@ -130,7 +130,7 @@ public final class Home extends Activity {
         }
         for(String[] w:web.list()){
             LinearLayout c=card(),r=row();c.addView(r);
-            ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.arcus_desktop);glyph.setColorFilter(accent);r.addView(glyph,dp(32),dp(32));
+            r.addView(deviceTile(R.drawable.arcus_action_web,accent),dp(42),dp(42));
             LinearLayout name=column();pad(name,10,0);name.addView(label(w[1],17,ink));name.addView(status(true,t("Web","Web","网页")));grow(r,name);
             iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(w[0])));
             gap(r);iconAt(r,chatButton(w[0]));
@@ -139,7 +139,7 @@ public final class Home extends Activity {
         for(Map.Entry<String,String> e:link.chats.contacts().entrySet()){
             if(link.peers.containsKey(e.getKey())||e.getKey().startsWith("web-"))continue;
             LinearLayout c=card(),r=row();c.addView(r);c.setAlpha(0.75f);
-            ImageView glyph=new ImageView(this);glyph.setImageResource(Link.Peer.iconFor(link.prefs.getString("kind:"+e.getKey(),"")));glyph.setColorFilter(muted);r.addView(glyph,dp(32),dp(32));
+            r.addView(deviceTile(Link.Peer.iconFor(link.prefs.getString("kind:"+e.getKey(),"")),muted),dp(42),dp(42));
             LinearLayout name=column();pad(name,10,0);name.addView(label(e.getValue(),17,ink));name.addView(status(false,t("Offline","Sin conexión","离线")));grow(r,name);
             ImageButton send=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->{});send.setEnabled(false);send.setAlpha(.4f);iconAt(r,send);
             gap(r);iconAt(r,chatButton(e.getKey()));
@@ -161,6 +161,8 @@ public final class Home extends Activity {
         }
         if(!link.status.isEmpty())add(label(link.status,14,muted),14);
     }
+    /** Device icon on a 42×42 rounded tile, as on the other platforms. */
+    ImageView deviceTile(int res,int color){ImageView v=new ImageView(this);v.setImageResource(res);v.setColorFilter(color);v.setBackground(shape(well,12));pad(v,9,9);return v;}
     TextView action(String name,Runnable fn){TextView v=label(name,15,accent);pad(v,10,6);v.setMinHeight(dp(44));v.setMaxLines(1);v.setEllipsize(TextUtils.TruncateAt.END);v.setOnClickListener(w->fn.run());return v;}
     void setting(LinearLayout c,String title,View control){
         LinearLayout r=row();r.setMinimumHeight(dp(48));grow(r,label(title,15,ink));r.addView(control);c.addView(r);
@@ -174,8 +176,9 @@ public final class Home extends Activity {
         String tree=link.prefs.getString("tree",""),dir="Download/Arcus";
         if(!tree.isEmpty()){String path=DocumentsContract.getTreeDocumentId(Uri.parse(tree));dir=path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf(':'))+1);}
         TextView folder=action(dir+"  ›",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));folder.setMaxWidth(dp(160));setting(c,t("Save folder","Carpeta de destino","保存位置"),folder);
-        String[] lengths={t("10 min","10 min","10 分钟"),t("15 min","15 min","15 分钟"),t("1 h","1 h","1 小时"),t("3 h","3 h","3 小时"),t("8 h","8 h","8 小时"),t("Always","Siempre","一直开启")};
-        int[] minutes={10,15,60,180,480,0};int pick=link.prefs.getInt("duration",1);
+        // Same background-reception choices as HarmonyOS.
+        String[] lengths={t("15 min","15 min","15 分钟"),t("30 min","30 min","30 分钟"),t("1 h","1 h","1 小时"),t("3 h","3 h","3 小时"),t("8 h","8 h","8 小时"),t("Always","Siempre","一直开启")};
+        int[] minutes={15,30,60,180,480,0};int pick=link.prefs.getInt("duration",1);
         TextView duration=action((Reception.deadline!=0?lengths[pick]:t("Choose duration","Elegir duración","选择时长"))+"  ›",()->new AlertDialog.Builder(this).setItems(lengths,(d,k)->{
             link.prefs.edit().putInt("duration",k).apply();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},8);
             startForegroundService(new Intent(this,Reception.class).putExtra("minutes",minutes[k]));
