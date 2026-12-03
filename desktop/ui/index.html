@@ -48,6 +48,14 @@
       <span class="grow"></span>
       <button class="round" id="chatMenuBtn" data-label="more"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
     </header>
+    <div id="filters" class="filters" hidden>
+      <input id="search" autocomplete="off" data-ph="chat_search">
+      <div class="row">
+        <select id="filterDays"><option value="0" data-t="chat_all">全部</option><option value="7" data-t="chat_week">最近 7 天</option><option value="30" data-t="chat_month">最近 30 天</option></select>
+        <select id="filterKind"></select>
+        <span class="grow"></span><span class="muted small" id="storage"></span>
+      </div>
+    </div>
     <ol id="messages"></ol>
     <div id="chatProgress" class="progress slim" hidden><div></div></div>
     <form id="composer">

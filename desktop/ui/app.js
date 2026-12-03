@@ -5,6 +5,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // ---- Text in three languages, same wording as the Mac and Android apps ----
 const TEXT = {
   zh: {
+    chat_filters: '查找与筛选', chat_search: '搜索消息或文件名', chat_all: '全部', chat_week: '最近 7 天', chat_month: '最近 30 天', chat_type: '文件类型', chat_storage: '本机占用：%s', chat_empty: '没有符合条件的记录', kind_text: '文字', kind_image: '图片', kind_video: '视频', kind_audio: '音频', kind_pdf: 'PDF', kind_document: '文档', kind_spreadsheet: '表格', kind_archive: '压缩包', kind_other: '其他',
     pin: '固定窗口', unpin: '取消固定窗口', login: '开机启动', login_error: '无法更改开机启动设置', web: '远程', settings: '设置', theme: '切换主题', dismiss: '关闭', close: '关闭', back: '返回', more: '更多', attach: '发送文件',
     nearby: '附近的设备', searching: '正在同一 Wi-Fi 中寻找设备…', received: '收到的文件', open_folder: '打开文件夹', no_files: '收到的文件会保存在这里。',
     clipboard: '同步剪贴板', clipboard_title: '同步剪贴板', clipboard_explain: '开启后，你在这台电脑上复制的文字会发送给附近同样开启了同步的 Arcus 设备，它们复制的文字也会出现在这里的剪贴板中。只同步文字，单次最多 1 MiB。', turn_on: '开启',
@@ -31,6 +32,7 @@ const TEXT = {
     port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
   },
   es: {
+    chat_filters: 'Buscar y filtrar', chat_search: 'Buscar mensajes y nombres de archivo', chat_all: 'Todo', chat_week: 'Últimos 7 días', chat_month: 'Últimos 30 días', chat_type: 'Tipo de archivo', chat_storage: 'Espacio local: %s', chat_empty: 'No hay mensajes que coincidan', kind_text: 'Mensajes', kind_image: 'Fotos', kind_video: 'Vídeos', kind_audio: 'Audio', kind_pdf: 'PDF', kind_document: 'Documentos', kind_spreadsheet: 'Hojas de cálculo', kind_archive: 'Archivos comprimidos', kind_other: 'Otros',
     pin: 'Fijar ventana', unpin: 'Desfijar ventana', login: 'Abrir al iniciar sesión', login_error: 'No se pudo cambiar el inicio automático', web: 'Web', settings: 'Ajustes', theme: 'Cambiar tema', dismiss: 'Cerrar', close: 'Cerrar', back: 'Volver', more: 'Más', attach: 'Enviar archivos',
     nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.',
     clipboard: 'Sincronizar portapapeles', clipboard_title: 'Sincronizar portapapeles', clipboard_explain: 'El texto que copies en este ordenador se enviará a los dispositivos Arcus cercanos que también tengan la sincronización activada, y lo que copien ellos aparecerá en tu portapapeles. Solo texto, hasta 1 MiB.', turn_on: 'Activar',
@@ -57,6 +59,7 @@ const TEXT = {
     port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
   },
   en: {
+    chat_filters: 'Search and filter', chat_search: 'Search messages and filenames', chat_all: 'All', chat_week: 'Last 7 days', chat_month: 'Last 30 days', chat_type: 'File type', chat_storage: 'Local storage: %s', chat_empty: 'No matching messages', kind_text: 'Messages', kind_image: 'Photos', kind_video: 'Videos', kind_audio: 'Audio', kind_pdf: 'PDF', kind_document: 'Documents', kind_spreadsheet: 'Spreadsheets', kind_archive: 'Archives', kind_other: 'Other',
     pin: 'Pin window', unpin: 'Unpin window', login: 'Open at login', login_error: 'Could not change open at login', web: 'Web', settings: 'Settings', theme: 'Change theme', dismiss: 'Dismiss', close: 'Close', back: 'Back', more: 'More', attach: 'Send files',
     nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.',
     clipboard: 'Sync clipboard', clipboard_title: 'Sync clipboard', clipboard_explain: 'Text you copy on this computer is sent to nearby Arcus devices that also sync, and text they copy appears on your clipboard. Text only, up to 1 MiB.', turn_on: 'Turn on',
@@ -90,6 +93,7 @@ function applyLanguage(choice) {
   lang = TEXT[code] ? code : 'zh';
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  document.querySelectorAll('[data-ph]').forEach(e => { e.placeholder = t(e.dataset.ph); });
   document.querySelectorAll('[data-label]').forEach(e => { e.title = t(e.dataset.label); e.setAttribute('aria-label', t(e.dataset.label)); });
 }
 
@@ -190,6 +194,7 @@ function drawDevices(list) {
 
 // ---- Conversation ----
 async function openChat(id) {
+  if (current !== id) resetFilters();
   current = id;
   for (const d of devices) if (d.id === id) d.unread = false; // the dot goes away at once, not on the next refresh
   document.body.classList.add('chatting');
@@ -222,15 +227,49 @@ async function loadMessages() {
   if (!current) return;
   const peer = current;
   drawChatHead();
-  const list = await window.arcus.messages(peer);
+  const all = await window.arcus.messages(peer);
   if (peer !== current) return;
+  const list = filtered(all);
+  drawFilterInfo(all);
   const box = $('#messages');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  if (!list.length) { box.replaceChildren(el('li', 'none', t('no_messages'))); return; }
+  if (!list.length) { box.replaceChildren(el('li', 'none', all.length ? t('chat_empty') : t('no_messages'))); return; }
   box.replaceChildren(...list.map(m => bubble(peer, m)));
   if (nearBottom || loadMessages.peer !== peer) box.scrollTop = box.scrollHeight;
   loadMessages.peer = peer;
 }
+// ---- Search and filter (same choices as the Mac and HarmonyOS apps) ----
+const KINDS = ['text', 'image', 'video', 'audio', 'pdf', 'document', 'spreadsheet', 'archive', 'other'];
+function fileKind(m) {
+  if (m.kind === 'text') return 'text';
+  const ext = (/\.([^.]+)$/.exec(m.body || '') || [])[1]?.toLowerCase() || '';
+  if (m.kind === 'image' || /^(jpe?g|png|gif|webp|bmp|heic|heif|tiff?)$/.test(ext)) return 'image';
+  if (m.kind === 'video' || /^(mp4|mov|mkv|webm|3gp|avi|m4v)$/.test(ext)) return 'video';
+  if (/^(mp3|m4a|aac|wav|flac|ogg|opus)$/.test(ext)) return 'audio';
+  if (ext === 'pdf') return 'pdf';
+  if (/^(docx?|odt|rtf|txt|md|pages|pptx?|key|odp)$/.test(ext)) return 'document';
+  if (/^(xlsx?|ods|csv|numbers|tsv)$/.test(ext)) return 'spreadsheet';
+  if (/^(zip|rar|7z|tar|gz|bz2|xz|tgz)$/.test(ext)) return 'archive';
+  return 'other';
+}
+function filtersActive() { return !$('#filters').hidden && ($('#search').value.trim() || $('#filterDays').value !== '0' || $('#filterKind').value); }
+function filtered(list) {
+  if (!filtersActive()) return list;
+  const query = $('#search').value.trim().toLowerCase(), days = Number($('#filterDays').value), kind = $('#filterKind').value;
+  const since = days ? Date.now() - days * 86400000 : 0;
+  return list.filter(m => m.date >= since && (!kind || fileKind(m) === kind) && (!query || String(m.body).toLowerCase().includes(query)));
+}
+function drawFilterInfo(all) {
+  const chosen = $('#filterKind').value;
+  $('#filterKind').replaceChildren(el('option', '', t('chat_type')), ...KINDS.map(k => el('option', '', t('kind_' + k))));
+  $('#filterKind').options[0].value = '';
+  KINDS.forEach((k, i) => { $('#filterKind').options[i + 1].value = k; });
+  $('#filterKind').value = chosen;
+  $('#storage').textContent = t('chat_storage', size(all.reduce((n, m) => n + (m.kind === 'text' ? 0 : m.size || 0), 0)));
+}
+for (const id of ['#search', '#filterDays', '#filterKind']) $(id).addEventListener('input', () => loadMessages());
+function resetFilters() { $('#filters').hidden = true; $('#search').value = ''; $('#filterDays').value = '0'; $('#filterKind').value = ''; }
+
 const clock = ms => new Date(ms).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' });
 function bubble(peer, m) {
   const li = el('li', 'bubble' + (m.out ? ' out' : '') + (shown.has('m' + m.id) ? '' : ' new'));
@@ -266,6 +305,7 @@ $('#chatMenuBtn').onclick = () => {
     if (value === null) return; if (!value) return toast(t('enter_name'));
     const r = await window.arcus.webRename(peer, value); if (!r.ok) toast(explain(r.error));
   }]);
+  items.push([t('chat_filters'), () => { $('#filters').hidden = !$('#filters').hidden; if (!$('#filters').hidden) $('#search').focus(); loadMessages(); }]);
   items.push([t('clear_chat'), async () => {
     if (await ask({ title: t('clear_chat'), text: t('clear_confirm'), yes: t('clear'), danger: true })) { await window.arcus.chatClear(peer); loadMessages(); }
   }]);

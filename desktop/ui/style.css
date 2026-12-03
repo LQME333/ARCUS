@@ -154,6 +154,9 @@ body.chatting #chat { display: flex; }
 .chat-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px; border-bottom: 1px solid var(--edge); }
 .titles { display: flex; flex-direction: column; min-width: 0; padding-left: 4px; }
 .titles strong { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filters { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--edge); }
+.filters input, .filters select { background: var(--well); border: 1px solid var(--edge); border-radius: 10px; padding: 7px 10px; min-width: 0; }
+.filters .row { display: flex; gap: 8px; align-items: center; }
 #messages { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 #messages .none { margin: 40px auto; color: var(--muted); text-align: center; }
 .bubble {
