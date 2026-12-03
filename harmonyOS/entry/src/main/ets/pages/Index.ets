@@ -53,6 +53,9 @@ struct Index {
     } catch (_) {}
     this.service = runtime();
     this.service?.observe((snapshot: Snapshot): void => {
+      // A conversation opened from elsewhere (for example a notification) replaces the settings screen.
+      const opened = snapshot.chatPeer?.info.fingerprint;
+      if (opened && opened !== this.view.chatPeer?.info.fingerprint) { this.options = false; }
       this.view = snapshot;
     });
   }

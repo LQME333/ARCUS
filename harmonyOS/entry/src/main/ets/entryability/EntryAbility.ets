@@ -13,10 +13,18 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _params: AbilityConstant.LaunchParam): void {
     this.services = registerRuntime(this.context);
     this.handleShare(want);
+    this.handleNotification(want);
   }
 
   onNewWant(want: Want, _params: AbilityConstant.LaunchParam): void {
     this.handleShare(want);
+    this.handleNotification(want);
+  }
+
+  /** Tapping a message notification opens its conversation. */
+  private handleNotification(want: Want): void {
+    const peer = want.parameters?.['openChat'];
+    if (typeof peer === 'string' && peer !== '') { this.services?.openChatFromNotification(peer); }
   }
 
   onWindowStageCreate(stage: window.WindowStage): void {

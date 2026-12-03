@@ -767,6 +767,20 @@ export class Runtime {
     await this.syncWeb();
   }
 
+  /** A message notification was tapped: show that conversation. */
+  openChatFromNotification(id: string): void {
+    const peer = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean => candidate.info.fingerprint === id);
+    if (peer) { this.openChat(peer); return; }
+    const contact = this.chatContacts.find((item: ChatContact): boolean => item.id === id);
+    if (!contact) { return; }
+    this.openChat({
+      info: { alias: contact.alias, fingerprint: contact.id, version: '2.0', port: PORT, protocol: 'http',
+        deviceType: contact.deviceType ?? '', arcusFormFactor: contact.formFactor, deviceModel: contact.model,
+        download: false, arcusChat: true },
+      host: '', lastSeen: 0, online: false
+    });
+  }
+
   openChat(peer: Peer): void {
     const id = peer.info.fingerprint;
     this.state.chatPeer = peer;
@@ -895,11 +909,14 @@ export class Runtime {
   }
 
   /** Posts a background notification; one id per sender or per kind so newer content replaces older. */
-  private async notifyInBackground(id: number, title: string, text: string): Promise<void> {
+  private async notifyInBackground(id: number, title: string, text: string, chatPeer?: string): Promise<void> {
     try {
       if (!await notificationManager.isNotificationEnabled() || this.desiredForeground) { return; }
+      const parameters: Record<string, Object> = {};
+      if (chatPeer) { parameters['openChat'] = chatPeer; }
       const launch = await wantAgent.getWantAgent({
-        wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
+        wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name,
+          parameters: parameters }],
         actionType: wantAgent.OperationType.START_ABILITY,
         requestCode: id,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
@@ -926,7 +943,7 @@ export class Runtime {
     const preview = body.length > 120 ? body.slice(0, 119) + '…' : body;
     let slot = 0;
     for (let i = 0; i < peer.length; i++) { slot = (slot * 31 + peer.charCodeAt(i)) % 900; }
-    await this.notifyInBackground(100 + slot, sender, preview || this.string('chat_received_notification'));
+    await this.notifyInBackground(100 + slot, sender, preview || this.string('chat_received_notification'), peer);
   }
 
   private notifyReceivedFile(file: ReceivedFile): void {
