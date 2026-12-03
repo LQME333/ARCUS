@@ -179,6 +179,10 @@ final class WebDevices {
         });
     }
     /** Asks twice, then removes the web device from the service and its chat rows from this phone. */
+    /** Deletes this phone's copy of a web conversation; the browser stays paired. */
+    void clear(String id){
+        io.execute(()->{db.delete("messages","peer=?",new String[]{id});link.markRead(id);main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.draw();});});
+    }
     void confirmDelete(String id,String name,Runnable after){
         String delete=link.tr("Delete device","Eliminar dispositivo","删除设备");
         new AlertDialog.Builder(home).setTitle(link.tr("Delete this device?","¿Eliminar este dispositivo?","删除这台设备？"))

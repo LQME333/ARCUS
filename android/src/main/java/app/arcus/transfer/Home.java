@@ -332,8 +332,11 @@ public final class Home extends Activity {
     void menu(String id,String name,boolean isWeb){
         List<String> items=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         if(isWeb){items.add(t("Rename","Cambiar nombre","改名"));actions.add(()->web.rename(id,name));}
-        else{items.add(t("Clear conversation","Borrar conversación","清空记录"));actions.add(()->new AlertDialog.Builder(this).setMessage(t("Delete the messages and attachment copies on this device?","¿Borrar los mensajes y las copias de archivos de este dispositivo?","删除本机上与它的消息和附件副本？"))
-            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Clear","Borrar","清空"),(d,k)->{link.chats.clear(id);link.chats.remember(id,null);draw();}).show());}
+        // Clearing only removes this device's copy; a web device stays paired (same as the Mac and desktop apps).
+        items.add(t("Clear conversation","Borrar conversación","清空记录"));actions.add(()->new AlertDialog.Builder(this).setMessage(t("Delete the messages and attachment copies on this device?","¿Borrar los mensajes y las copias de archivos de este dispositivo?","删除本机上与它的消息和附件副本？"))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Clear","Borrar","清空"),(d,k)->{
+                if(isWeb){web.clear(id);return;}
+                link.chats.clear(id);link.chats.remember(id,null);draw();}).show());
         items.add(t("Delete device","Eliminar dispositivo","删除设备"));
         actions.add(()->{
             if(isWeb){web.confirmDelete(id,name,()->{chatPeer=null;draw();});return;}
