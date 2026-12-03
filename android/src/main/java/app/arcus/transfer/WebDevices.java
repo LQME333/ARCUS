@@ -201,8 +201,11 @@ final class WebDevices {
                 .setPositiveButton(delete,(second,b)->submit(()->{
                     api("remove",new JSONObject().put("peer",id));
                     db.delete("messages","peer=?",new String[]{id});
-                    poll();
-                    main.post(after);
+                    // Drop it from the list at once; the next poll may wait behind a slow request (B23).
+                    main.post(()->{JSONArray left=new JSONArray();
+                        for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);if(p!=null&&!id.equals(p.optString("id")))left.put(p);}
+                        peers=left;after.run();});
+                    try{poll();}catch(Exception ignored){}
                 })).show())
             .show();
     }
