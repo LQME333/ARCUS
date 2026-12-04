@@ -4,7 +4,7 @@ Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi med
 
 ## Descargas
 
-La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) ofrece todos los paquetes de 1.0.0:
+La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.0:
 
 | Plataforma | Paquete | Requisitos |
 | --- | --- | --- |
