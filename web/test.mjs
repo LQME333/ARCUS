@@ -78,3 +78,136 @@ test('private installation: two issuers, concurrent redemption, sync, rename, ex
     child.kill(); await once(child,'exit'); await rm(dir,{recursive:true});
   }
 });
+
+test('public groups: enroll without credential, isolation, joining with a code, browsers follow, quotas', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'arcus-test-'));
+  const child = spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});
+  try {
+    const [ready] = await once(child.stdout,'data');
+    const base='http://127.0.0.1:'+ready.toString().match(/port: (\d+)/)[1];
+    const api=async(path,body={},token='')=>{
+      const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+      return {status:r.status,...await r.json()};
+    };
+    const admin=(await readFile(join(dir,'native-key'),'utf8')).trim();
+    const device=name=>({id:randomUUID(),secret:randomBytes(32).toString('hex'),name});
+    const code=async d=>(await api('code',{},d.secret)).code;
+    const ids=async d=>(await api('state',{},d.secret)).peers.map(p=>p.id).sort();
+
+    // The owner's devices registered with the installation key keep working together.
+    const ownerMac=device('Owner Mac');
+    assert.equal((await api('enroll',ownerMac,admin)).status,200);
+    const ownerWeb=await api('pair',{code:await code(ownerMac)});
+
+    // Anyone can enroll without a credential; each starts an isolated group.
+    const alice=device('Alice phone'), bob=device('Bob phone');
+    assert.equal((await api('enroll',alice)).status,200);
+    assert.equal((await api('enroll',bob)).status,200);
+    assert.equal((await api('enroll',device('x'),'not-a-ticket')).status,403);
+    const aliceWeb=await api('pair',{code:await code(alice)});
+    const bobWeb=await api('pair',{code:await code(bob)});
+    assert.deepEqual(await ids(alice),[aliceWeb.id]);
+    assert.deepEqual(await ids(bob),[bobWeb.id]);
+    assert.deepEqual(await ids(ownerMac),[ownerWeb.id]);
+    assert.deepEqual((await api('state',{},aliceWeb.secret)).peers.map(p=>p.id),[alice.id]);
+
+    // No reaching across groups: send, rename, remove and download all fail.
+    assert.equal((await api('send',{id:randomUUID(),to:bob.id,body:'hi'},aliceWeb.secret)).status,404);
+    assert.equal((await api('send',{id:randomUUID(),to:bobWeb.id,body:'hi'},alice.secret)).status,404);
+    assert.equal((await api('rename',{peer:bobWeb.id,name:'x'},alice.secret)).status,404);
+    assert.equal((await api('remove',{peer:bobWeb.id},alice.secret)).status,200);
+    assert.equal((await api('state',{},bobWeb.secret)).status,200);
+    assert.equal((await api('send',{id:randomUUID(),to:bob.id,body:'mine'},bobWeb.secret)).status,200);
+    const bobSeq=(await api('state',{},bob.secret)).messages.at(-1).seq;
+    assert.equal((await api('file-json',{seq:bobSeq},alice.secret)).status,404);
+
+    // Re-enrolling (rename) keeps the group; a wrong code counts as a failed attempt.
+    assert.equal((await api('enroll',{...alice,name:'Alice renamed'})).status,200);
+    assert.deepEqual(await ids(alice),[aliceWeb.id]);
+    assert.equal((await api('enroll',device('guess'),'12345678')).status,400);
+
+    // Alice's laptop joins her group with a code from her phone and sees her browser.
+    const laptop=device('Alice laptop');
+    const joined=await api('enroll',laptop,await code(alice));
+    assert.equal(joined.status,200); assert.equal(joined.joined,true);
+    assert.deepEqual(await ids(laptop),[aliceWeb.id]);
+    assert.deepEqual((await api('state',{},aliceWeb.secret)).peers.map(p=>p.id).sort(),[alice.id,laptop.id].sort());
+
+    // Bob's phone joins Alice's group: its browser comes along because Bob had no other device.
+    assert.equal((await api('enroll',bob,await code(alice))).status,200);
+    assert.deepEqual(await ids(alice),[aliceWeb.id,bobWeb.id].sort());
+    assert.ok((await api('state',{},bobWeb.secret)).peers.some(p=>p.id===laptop.id));
+
+    // Owner group stays separate from everyone.
+    assert.deepEqual(await ids(ownerMac),[ownerWeb.id]);
+
+    // Attachment quota per device and expiry of old messages.
+    const big=randomBytes(30*1048576).toString('base64');
+    const database=new DatabaseSync(join(dir,'devices.db'));
+    for(let i=0;i<8;i++) assert.equal((await api('send',{id:randomUUID(),to:alice.id,body:'',file:'b'+i+'.bin',data:big},aliceWeb.secret)).status,200);
+    const over=await api('send',{id:randomUUID(),to:alice.id,body:'',file:'over.bin',data:big},aliceWeb.secret);
+    assert.equal(over.status,413); assert.match(over.error,/256 MiB/);
+    database.prepare('UPDATE messages SET date=?').run(Date.now()-8*86400000);
+    database.close();
+    // Cleanup runs at most every 10 minutes per server; a fresh server process runs it on its first request.
+    child.kill(); await once(child,'exit');
+    const again = spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});
+    try {
+      const [up] = await once(again.stdout,'data');
+      const base2='http://127.0.0.1:'+up.toString().match(/port: (\d+)/)[1];
+      const r=await fetch(base2+'/api/state',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+alice.secret},body:'{}'});
+      assert.equal(r.status,200);
+      const left=new DatabaseSync(join(dir,'devices.db'));
+      assert.equal(left.prepare('SELECT count(*) AS n FROM parts').get().n,0);
+      assert.equal(left.prepare('SELECT count(*) AS n FROM messages').get().n,0);
+      left.close();
+    } finally { again.kill(); await once(again,'exit'); }
+  } finally {
+    if(child.exitCode===null && child.signalCode===null){child.kill(); await once(child,'exit');}
+    await rm(dir,{recursive:true});
+  }
+});
+
+test('device type and online status: reported on enroll or poll, written rarely, visible to the group', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'arcus-test-'));
+  const child = spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});
+  try {
+    const [ready] = await once(child.stdout,'data');
+    const base='http://127.0.0.1:'+ready.toString().match(/port: (\d+)/)[1];
+    const api=async(path,body={},token='')=>{
+      const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+      return {status:r.status,...await r.json()};
+    };
+    const phone={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Phone',type:'phone'};
+    const laptop={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Laptop'};
+    assert.equal((await api('enroll',phone)).status,200);
+    assert.equal((await api('enroll',laptop,(await api('code',{},phone.secret)).code)).status,200);
+    const web=await api('pair',{code:(await api('code',{},phone.secret)).code});
+    let peers=(await api('state',{},web.secret)).peers;
+    const find=id=>peers.find(p=>p.id===id);
+    assert.equal(find(phone.id).type,'phone');
+    assert.equal(find(laptop.id).type,null);
+    assert.equal(find(phone.id).online,true);
+    // An already enrolled device reports its type with a poll; unknown types are ignored.
+    await api('state',{type:'laptop'},laptop.secret);
+    await api('state',{type:'toaster'},phone.secret);
+    peers=(await api('state',{},web.secret)).peers;
+    assert.equal(find(laptop.id).type,'laptop');
+    assert.equal(find(phone.id).type,'phone');
+    assert.ok(find(laptop.id).seen>Date.now()-60000);
+    const mine=(await api('state',{},phone.secret)).peers;
+    assert.deepEqual(mine.map(p=>[p.type,p.online]),[['web',true]]);
+    // After a restart, devices that have not asked since show their stored last-seen time but are not online.
+    child.kill(); await once(child,'exit');
+    const again = spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});
+    try {
+      const [up] = await once(again.stdout,'data');
+      const r=await fetch('http://127.0.0.1:'+up.toString().match(/port: (\d+)/)[1]+'/api/state',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+web.secret},body:'{}'});
+      const after=(await r.json()).peers.find(p=>p.id===laptop.id);
+      assert.equal(after.online,false); assert.ok(after.seen>0);
+    } finally { again.kill(); await once(again,'exit'); }
+  } finally {
+    if(child.exitCode===null && child.signalCode===null){child.kill(); await once(child,'exit');}
+    await rm(dir,{recursive:true});
+  }
+});

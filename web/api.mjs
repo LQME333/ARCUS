@@ -3,6 +3,36 @@ import { Buffer } from 'node:buffer';
 
 export const tables = ['CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, secret TEXT UNIQUE NOT NULL, active INTEGER DEFAULT 1)', 'CREATE TABLE IF NOT EXISTS codes(code TEXT PRIMARY KEY, issuer TEXT, expires INTEGER, used INTEGER DEFAULT 0)', 'CREATE TABLE IF NOT EXISTS limits(ip TEXT PRIMARY KEY,count INTEGER,until INTEGER)', 'CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,id TEXT,sender TEXT,recipient TEXT,body TEXT,date INTEGER,file TEXT,bytes BLOB,UNIQUE(sender,id))', 'CREATE TABLE IF NOT EXISTS parts(seq INTEGER, part INTEGER, data BLOB, PRIMARY KEY(seq,part))', 'CREATE INDEX IF NOT EXISTS inbound ON messages(recipient,seq)', 'CREATE INDEX IF NOT EXISTS outbound ON messages(sender,seq)'];
 tables.push('CREATE TABLE IF NOT EXISTS registration(secret TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
+tables.push('CREATE TABLE IF NOT EXISTS enrolls(ip TEXT PRIMARY KEY,count INTEGER,until INTEGER)');
+
+/**
+ * Every device belongs to a group. Devices only see, message and manage devices of their own group, so each
+ * person's devices and browsers are isolated from everyone else's. A native device that enrolls without a code
+ * starts its own group; with an 8-digit code from another device it joins that device's group. Browsers join
+ * the group of the device whose code they enter. Devices registered before groups existed (with the
+ * installation key or a registration ticket) stay together in the "owner" group.
+ */
+export const OWNER = 'owner';
+export function migrate(run) {
+  for (const column of ['grp TEXT','type TEXT','seen INTEGER']) { try { run('ALTER TABLE devices ADD COLUMN '+column); } catch {} }
+  run('UPDATE devices SET grp=? WHERE grp IS NULL',OWNER);
+  run('CREATE INDEX IF NOT EXISTS members ON devices(grp)');
+}
+
+/** Free-tier safeguards: messages and attachments expire, and attachment storage is capped. */
+export const RETENTION = 7*86400000;
+export const DEVICE_QUOTA = 256*1048576;
+export const TOTAL_QUOTA = 3*1073741824;
+export const ENROLL_LIMIT = 20;
+
+/**
+ * What kind of device each one is, for its icon, and when it last talked to the service, for "online" and
+ * "last seen". The time lives in memory and is written to the database at most every 30 minutes, because
+ * writes are the scarcest part of the free service and devices ask every few seconds.
+ */
+export const TYPES = new Set(['phone','tablet','laptop','desktop']);
+export const ONLINE = 75000;
+const SEEN_WRITE = 1800000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -12,6 +42,27 @@ export function dispatch(store, key, route, auth, ip, b) {
     const {get, all, run, transaction} = store;
     const reply = (status, data) => Response.json(data, {status});
     const now = Date.now();
+    if(!(store.cleaned>now-600000)){
+      store.cleaned=now;
+      transaction(()=>{
+        run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE date<?)',now-RETENTION);
+        run('DELETE FROM messages WHERE date<?',now-RETENTION);
+        run('DELETE FROM codes WHERE expires<?',now-86400000);
+        run('DELETE FROM limits WHERE until<?',now);
+        run('DELETE FROM enrolls WHERE until<?',now);
+      });
+    }
+    // Wrong pairing codes count against the address for 5 minutes, whether a browser or a device entered them.
+    const guessed=()=>{const limit=get('SELECT * FROM limits WHERE ip=?',ip);if(limit?.until>now && limit.count>=5)fail(429,'尝试过多，请在 5 分钟后重试');return limit};
+    const missed=limit=>run('INSERT OR REPLACE INTO limits VALUES(?,?,?)',ip,limit?.until>now?limit.count+1:1,limit?.until>now?limit.until:now+300000);
+    const redeem=value=>{
+      const limit=guessed();
+      const code=typeof value==='string' && /^\d{8}$/.test(value) ? get('SELECT * FROM codes WHERE code=?',value):null;
+      if(!code||code.used||code.expires<=now){missed(limit);fail(400,!code?'配对码不正确':code.used?'配对码已经使用':'配对码已过期')}
+      const issuer=get('SELECT grp FROM devices WHERE id=? AND active=1',code.issuer);
+      if(!issuer){missed(limit);fail(400,'配对码已过期')}
+      return issuer.grp;
+    };
     if(route==='/api/registration'){
       if(!key || !timingSafeEqual(Buffer.from(hash(auth)),Buffer.from(hash(key)))) fail(403,'无法签发注册凭据');
       const ticket = randomBytes(10).toString('hex');
@@ -20,35 +71,45 @@ export function dispatch(store, key, route, auth, ip, b) {
       return reply(200,{ticket});
     }
     if(route==='/api/enroll'){
-      const admin=key && timingSafeEqual(Buffer.from(hash(auth)),Buffer.from(hash(key)));
-      if(!admin && !get('SELECT secret FROM registration WHERE secret=? AND expires>?',hash(auth),now))
-        fail(403,'注册凭据错误或已过期');
       if(!uuid.test(b.id)||!/^([a-f0-9]{64})$/i.test(b.secret))fail(400,'设备凭据无效');
+      const admin=!!key && !!auth && timingSafeEqual(Buffer.from(hash(auth)),Buffer.from(hash(key)));
+      const ticket=!admin && !!auth && !/^\d{8}$/.test(auth) && !!get('SELECT secret FROM registration WHERE secret=? AND expires>?',hash(auth),now);
+      if(auth && !admin && !ticket && !/^\d{8}$/.test(auth))fail(403,'注册凭据错误或已过期');
       const old=get('SELECT * FROM devices WHERE id=?',b.id);
       if(old && (old.kind!=='native'||old.secret!==hash(b.secret)))fail(409,'设备身份冲突');
+      const type=TYPES.has(b.type)?b.type:(old?.type??null);
+      let group=old?.grp;
+      if(admin||ticket) group=OWNER;
+      else if(auth) group=redeem(auth);
+      else if(!old){
+        const count=get('SELECT * FROM enrolls WHERE ip=?',ip);
+        if(count?.until>now && count.count>=ENROLL_LIMIT)fail(429,'注册过于频繁，请稍后重试');
+        run('INSERT OR REPLACE INTO enrolls VALUES(?,?,?)',ip,count?.until>now?count.count+1:1,count?.until>now?count.until:now+3600000);
+        group=randomUUID();
+      }
       transaction(()=>{
-        run('INSERT INTO devices(id,name,kind,secret) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name',b.id,name(b.name),'native',hash(b.secret));
-        if(!admin) run('DELETE FROM registration WHERE secret=?',hash(auth));
+        // A device that joins another group brings along the browsers it paired, if it was their only device.
+        if(old && old.grp!==group && !get("SELECT id FROM devices WHERE grp=? AND kind='native' AND id<>?",old.grp,old.id))
+          run("UPDATE devices SET grp=? WHERE grp=? AND kind='web'",group,old.grp);
+        run('INSERT INTO devices(id,name,kind,secret,grp,type,seen) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,grp=excluded.grp,type=excluded.type,seen=excluded.seen',b.id,name(b.name),'native',hash(b.secret),group,type,now);
+        if(auth && /^\d{8}$/.test(auth)) run('UPDATE codes SET used=1 WHERE code=?',auth);
+        if(ticket) run('DELETE FROM registration WHERE secret=?',hash(auth));
+        if(auth && /^\d{8}$/.test(auth)) run('DELETE FROM limits WHERE ip=?',ip);
       });
-      return reply(200,{ok:true});
+      return reply(200,{ok:true,joined:!!auth && !admin && !ticket});
     }
     if(route==='/api/pair'){
-      const limit=get('SELECT * FROM limits WHERE ip=?',ip);
-      if(limit?.until>now && limit.count>=5)fail(429,'尝试过多，请在 5 分钟后重试');
-      const code=typeof b.code==='string' && /^\d{8}$/.test(b.code) ? get('SELECT * FROM codes WHERE code=?',b.code):null;
-      if(!code||code.used||code.expires<=now){
-        run('INSERT OR REPLACE INTO limits VALUES(?,?,?)',ip,limit?.until>now?limit.count+1:1,limit?.until>now?limit.until:now+300000);
-        fail(400,!code?'配对码不正确':code.used?'配对码已经使用':'配对码已过期');
-      }
+      const group=redeem(b.code);
       const secret=randomBytes(32).toString('hex'), id='web-'+randomUUID();
-      transaction(()=>{run('UPDATE codes SET used=1 WHERE code=?',b.code);run('INSERT INTO devices(id,name,kind,secret) VALUES(?,?,?,?)',id,'Web','web',hash(secret));run('DELETE FROM limits WHERE ip=?',ip);});
+      transaction(()=>{run('UPDATE codes SET used=1 WHERE code=?',b.code);run('INSERT INTO devices(id,name,kind,secret,grp,seen) VALUES(?,?,?,?,?,?)',id,'Web','web',hash(secret),group,now);run('DELETE FROM limits WHERE ip=?',ip);});
       return reply(200,{id,secret});
     }
     const me=get('SELECT * FROM devices WHERE secret=? AND active=1',hash(auth));
     if(!me)fail(401,'此设备已解除配对');
+    (store.seen??=new Map()).set(me.id,now);
+    if(!(me.seen>now-SEEN_WRITE)) run('UPDATE devices SET seen=? WHERE id=?',now,me.id);
+    const member=id=>get('SELECT * FROM devices WHERE id=? AND grp=? AND active=1',String(id),me.grp);
     if(route==='/api/code' && me.kind==='native'){
-      run('DELETE FROM codes WHERE expires<?',now-86400000);
-      run('DELETE FROM limits WHERE until<?',now);
       let code;do{code=String(randomInt(100000000)).padStart(8,'0')}while(get('SELECT code FROM codes WHERE code=?',code));
       run('UPDATE codes SET expires=? WHERE issuer=? AND used=0 AND expires>?',now,me.id,now);
       run('INSERT INTO codes(code,issuer,expires) VALUES(?,?,?)',code,me.id,now+300000);
@@ -56,7 +117,12 @@ export function dispatch(store, key, route, auth, ip, b) {
     }
     if(route==='/api/state'){
       const after=Number(b.after||0);if(!Number.isSafeInteger(after)||after<0)fail(400,'无效游标');
-      const peers=all('SELECT id,name FROM devices WHERE kind<>? AND active=1 ORDER BY name,id',me.kind);
+      // Devices report their type with each poll; it is stored only when it changes.
+      if(me.kind==='native' && TYPES.has(b.type) && b.type!==me.type) run('UPDATE devices SET type=? WHERE id=?',b.type,me.id);
+      const peers=all('SELECT id,name,kind,type,seen FROM devices WHERE kind<>? AND grp=? AND active=1 ORDER BY name,id',me.kind,me.grp).map(p=>{
+        const recent=store.seen.get(p.id);
+        return {id:p.id,name:p.name,type:p.kind==='web'?'web':(p.type??null),seen:Math.max(recent??0,p.seen??0)||null,online:recent>now-ONLINE};
+      });
       const messages=all('SELECT seq,id,sender,recipient,body,date,file,coalesce(length(bytes),(SELECT sum(length(data)) FROM parts WHERE parts.seq=messages.seq),0) AS size FROM messages WHERE (sender=? OR recipient=?) AND seq>? ORDER BY seq LIMIT 100',me.id,me.id,after);
       return reply(200,{id:me.id,name:me.name,peers,messages});
     }
@@ -64,7 +130,7 @@ export function dispatch(store, key, route, auth, ip, b) {
       const target=b.peer===undefined?me.id:String(b.peer);
       if(target!==me.id){
         if(me.kind!=='native')fail(403,'只能修改本设备名称');
-        if(!get("SELECT id FROM devices WHERE id=? AND kind='web' AND active=1",target))fail(404,'设备已移除');
+        if(member(target)?.kind!=='web')fail(404,'设备已移除');
       }
       run('UPDATE devices SET name=? WHERE id=?',name(b.name),target);return reply(200,{ok:true});
     }
@@ -76,13 +142,14 @@ export function dispatch(store, key, route, auth, ip, b) {
     });
     if(route==='/api/remove' && me.kind==='native'){
       const peer=String(b.peer);
-      if(get("SELECT id FROM devices WHERE id=? AND kind='web'",peer))forget(peer);
+      if(member(peer)?.kind==='web')forget(peer);
       return reply(200,{ok:true});
     }
     if(route==='/api/leave' && me.kind==='web'){forget(me.id);return reply(200,{ok:true})}
     if(route==='/api/send'){
       if(!uuid.test(b.id)||typeof b.to!=='string'||typeof b.body!=='string'||Buffer.byteLength(b.body)>4096)fail(400,'消息无效');
-      if(!get('SELECT id FROM devices WHERE id=? AND active=1 AND kind<>?',b.to,me.kind))fail(404,'设备已移除');
+      const target=member(b.to);
+      if(!target||target.kind===me.kind)fail(404,'设备已移除');
       let bytes=null,file=null;
       if(b.file !== undefined){
         file=b.file;
@@ -92,6 +159,9 @@ export function dispatch(store, key, route, auth, ip, b) {
         if(typeof b.data!=='string') fail(400,'附件无效');
         bytes=Buffer.from(b.data,'base64');
         if(bytes.length>33554432) fail(413,'单文件上限为 32 MiB');
+        const used=get('SELECT coalesce(sum(length(p.data)),0) AS n FROM parts p JOIN messages m ON m.seq=p.seq WHERE m.sender=?',me.id).n;
+        if(used+bytes.length>DEVICE_QUOTA) fail(413,'这台设备 7 天内发送的附件已达 256 MiB 上限，请稍后再发');
+        if(get('SELECT coalesce(sum(length(data)),0) AS n FROM parts').n+bytes.length>TOTAL_QUOTA) fail(507,'服务器存储空间已满，请稍后再试');
       }
       else if(!b.body.trim())fail(400,'请输入消息');
       transaction(() => {
@@ -105,7 +175,7 @@ export function dispatch(store, key, route, auth, ip, b) {
     }
     if(route==='/api/file'||route==='/api/file-json'){
       const m=get('SELECT file,bytes FROM messages WHERE seq=? AND (sender=? OR recipient=?)',Number(b.seq),me.id,me.id);
-      if (!m?.file) fail(404,'附件不存在');
+      if (!m?.file) fail(404,'附件不存在或已过期（服务器只保留 7 天）');
       const bytes = m.bytes ? Buffer.from(m.bytes) : Buffer.concat(all('SELECT data FROM parts WHERE seq=? ORDER BY part',Number(b.seq)).map(p=>Buffer.from(p.data)));
       return route==='/api/file-json' ? reply(200,{data:bytes.toString('base64')}) : new Response(bytes,{headers:{'Content-Type':'application/octet-stream'}});
     }
@@ -130,7 +200,7 @@ export async function api(request, store, key, ip) {
     let body;
     try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{fail(400,'请求格式错误')}
     if(!body || typeof body!=='object' || Array.isArray(body)) fail(400,'请求格式错误');
-    const auth=(request.headers.get('authorization')||'').replace(/^Bearer /,'');
+    const auth=(request.headers.get('authorization')||'').replace(/^Bearer(\s+|$)/,'').trim();
     return dispatch(store,key,url.pathname,auth,ip,body);
   }catch(e){return Response.json({error:e.status?e.message:'服务暂时不可用'},{status:e.status||500})}
 }

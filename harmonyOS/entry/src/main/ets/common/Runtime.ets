@@ -95,7 +95,7 @@ export class Runtime {
   private pinInProgress: boolean = false;
   readonly web: WebConnection;
   private webBusy: boolean = false;
-  private nextWebSync: number = 0;
+  private lastWebSync: number = 0;
   private readonly preferences: preferences.Preferences;
   private readonly localizedStrings = new LocalizedStrings();
   private readonly fingerprint: string;
@@ -421,7 +421,7 @@ export class Runtime {
     clearInterval(this.tick);
     this.tick = setInterval((): void => {
       if (!this.desiredForeground && !this.receiveInBackground()) { return; }
-      if(this.web.enrolled && Date.now() >= this.nextWebSync){this.nextWebSync=Date.now()+3000;void this.syncWeb();}
+      if(this.web.enrolled && Date.now() >= this.lastWebSync+this.web.syncDelay()){this.lastWebSync=Date.now();void this.syncWeb();}
       this.refreshEmulatorPeers();
       this.discovery.tick();
       this.discovery.start().catch((): void => {});
@@ -685,13 +685,18 @@ export class Runtime {
   }
 
   async enrollWeb(base: string,key: string): Promise<void> {
-    await this.web.enroll(base,key,this.fingerprint,this.state.alias);
+    await this.web.enroll(base,key,this.fingerprint,this.state.alias,this.webType());
+  }
+  /** Phone, tablet or laptop (2-in-1), for this device's icon on the web devices. */
+  private webType(): string {
+    return this.formFactor === 'tablet' || this.formFactor === 'laptop' ? this.formFactor : 'phone';
   }
   async syncWeb(): Promise<void> {
     if(!this.web.enrolled||this.webBusy){return;}
     this.webBusy=true;
     try {
-      const messages=await this.web.sync();
+      const messages=await this.web.sync(this.webType());
+      if(messages.some((m:WebMessage):boolean=>m.sender!==this.fingerprint)){this.web.active();}
       const open=this.state.chatPeer;
       if(open?.info.deviceType==='web'){this.state.chatPeer=this.web.peers.find((p:Peer):boolean=>p.info.fingerprint===open.info.fingerprint);}
       for(const m of messages){
@@ -761,7 +766,7 @@ export class Runtime {
         if(size>33554432){throw new Error('web_err_file_limit');}
         const bytes=size?await readWebFile(f.fd,0,size):new Uint8Array(0);
         if(bytes.length!==size){throw new Error('Incomplete read');}
-        await this.web.request('send',{id:util.generateRandomUUID(),to:id,body:'',file:new fileUri.FileUri(uri).name,data:new util.Base64Helper().encodeToStringSync(bytes)});
+        this.web.active();await this.web.request('send',{id:util.generateRandomUUID(),to:id,body:'',file:new fileUri.FileUri(uri).name,data:new util.Base64Helper().encodeToStringSync(bytes)});
       }finally{await fs.close(f);}
     }
     await this.syncWeb();
@@ -846,7 +851,7 @@ export class Runtime {
   async sendChat(peerID: string, value: string): Promise<boolean> {
     const message: ChatEnvelope = { id: util.generateRandomUUID(), sender: this.fingerprint, text: value.trim() };
     if(peerID.startsWith('web-') && validChat(message)){
-      try{await this.web.request('send',{id:message.id,to:peerID,body:message.text});await this.syncWeb();return true;}catch(_){return false;}
+      try{this.web.active();await this.web.request('send',{id:message.id,to:peerID,body:message.text});await this.syncWeb();return true;}catch(_){return false;}
     }
     const peer = this.state.peers.find((candidate: Peer): boolean =>
       candidate.online && candidate.info.arcusChat === true && candidate.info.fingerprint === peerID);

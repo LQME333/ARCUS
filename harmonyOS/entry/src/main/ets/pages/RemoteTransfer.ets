@@ -52,7 +52,8 @@ struct RemoteTransfer {
       Row(){Button($r('app.string.settings_back')).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent')).onClick((): void => { this.getUIContext().getRouter().back(); })
         Text($r('app.string.web_pair_title')).fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))}
       if(!this.enrolled){
-        TextInput({text:this.keyText,placeholder:$r('app.string.web_pair_ticket')}).type(InputType.Password).onChange((s:string):void=>{this.keyText=s;})
+        Text($r('app.string.web_pair_join_hint')).fontSize(14).fontColor($r('app.color.muted'))
+        TextInput({text:this.keyText,placeholder:$r('app.string.web_pair_ticket')}).type(InputType.Number).maxLength(8).onChange((s:string):void=>{this.keyText=s;})
       }else{Text($r('app.string.web_pair_step')).fontSize(14).fontColor($r('app.color.muted'))
         Text(this.address).fontFamily('monospace').copyOption(CopyOptions.LocalDevice)}
       Button(this.busy ? $r('app.string.web_pair_busy') : (this.code ? $r('app.string.web_pair_new') : $r('app.string.web_pair_show')), { type: ButtonType.Capsule })

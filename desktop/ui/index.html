@@ -93,12 +93,12 @@
   <div class="dialog-head"><h2><svg viewBox="0 0 24 24" class="inline"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-t="web_title">远程 · 网页设备</span></h2><button class="round flat" id="closeWeb" data-label="close">×</button></div>
   <p class="muted" data-t="web_intro">在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB）。</p>
   <div id="enroll">
-    <label for="ticket" data-t="web_ticket">一次性设备注册凭据</label>
-    <div class="row"><input id="ticket" autocomplete="off" spellcheck="false"><button class="primary" id="enrollBtn" data-t="web_register">注册</button></div>
-    <p class="muted small" data-t="web_ticket_hint">每台电脑只需注册一次。凭据由 Arcus 服务的管理员签发，5 分钟内有效。</p>
+    <label for="ticket" data-t="web_ticket">加入你的另一台设备（可选）</label>
+    <div class="row"><input id="ticket" autocomplete="off" spellcheck="false" inputmode="numeric" maxlength="8" placeholder="12345678"><button class="primary" id="enrollBtn" data-t="web_register">开始</button></div>
+    <p class="muted small" data-t="web_ticket_hint">直接点「开始」即可。如果你已在另一台设备上用过远程，可以输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。</p>
   </div>
   <div id="pairing" hidden>
-    <p data-t="web_step">在浏览器打开下面的网址，输入配对码：</p>
+    <p data-t="web_step">在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：</p>
     <div class="site"><code id="siteUrl"></code><button class="ghost small" id="copySite" data-t="copy">复制</button><button class="ghost small" id="openSite" data-t="open">打开</button></div>
     <div class="code" id="pairCode">···· ····</div>
     <p class="muted small center" id="codeExpiry"></p>

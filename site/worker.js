@@ -2,7 +2,7 @@
 // Everything else on the site is a static asset and never reaches this Worker.
 // Only these files are served, and only through this Worker (the bucket has no public URL), so R2 reads are
 // bounded by the Workers request limit and stay within the free tier.
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const FILES = {
   'Arcus-Windows-x64.zip': 'application/zip',
   'Arcus-Windows-arm64.zip': 'application/zip',
@@ -10,9 +10,18 @@ const FILES = {
   'Arcus-Linux-arm64.tar.gz': 'application/gzip'
 };
 
+// Search engine ownership files. Served here rather than as static assets, because static .html assets are
+// redirected to the address without .html and verifiers expect the file itself at this exact path.
+const VERIFICATION = {
+  '/googlea397ef42e09d9b9c.html': 'google-site-verification: googlea397ef42e09d9b9c.html'
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (Object.hasOwn(VERIFICATION, url.pathname)) {
+      return new Response(VERIFICATION[url.pathname], { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
     const match = url.pathname.match(/^\/downloads\/([A-Za-z0-9.-]+)$/);
     const name = match && match[1];
     if (!name || !Object.hasOwn(FILES, name)) return new Response('Not found', { status: 404 });

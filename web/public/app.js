@@ -1,6 +1,8 @@
 'use strict';
+// Arcus Web: pair this browser with one of your devices, then exchange messages and files with every device in
+// your group. History is kept in this browser (IndexedDB); the service keeps messages and attachments for 7 days.
 const $=s=>document.querySelector(s);
-let session=JSON.parse(localStorage.getItem('arcus.session')||'null'), peer='', peers=[], cursor=0, pendingSync=null;
+let session=JSON.parse(localStorage.getItem('arcus.session')||'null'), peer='', peers=[], cursor=0, pendingSync=null, cache=[];
 const database=new Promise((resolve,reject)=>{
   const req=indexedDB.open('arcus-chat',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('records',{keyPath:['owner','seq']});
@@ -25,8 +27,9 @@ async function api(path,body={}){
 // Forget this browser's identity and its cached conversations, e.g. after removal from another device.
 async function reset(){
   const owner=session?.id;
-  session=null;localStorage.removeItem('arcus.session');peer='';peers=[];cursor=0;
-  $('#prefs').hidden=true;$('ol').replaceChildren();$('nav').replaceChildren();$('#me').textContent='';
+  session=null;localStorage.removeItem('arcus.session');peer='';peers=[];cursor=0;cache=[];
+  for(const url of thumbs.values())URL.revokeObjectURL(url);thumbs.clear();
+  $('#prefs').hidden=true;$('#messages').replaceChildren();$('nav').replaceChildren();$('#me').textContent='';
   $('#workspace').classList.remove('opened');display();
   if(!owner)return;
   try{
@@ -38,29 +41,132 @@ async function reset(){
     });
   }catch{}
 }
-function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
-async function draw(){
-  if(!session)return;
-  const target=peers.find(x=>x.id===peer);
-  $('#title').textContent=target?.name||'选择设备';$('#compose').hidden=!target;
-  const items=await records();if(!session)return;
-  const list=$('ol'), nodes=[];
-  for(const m of items.filter(x=>x.sender===peer||x.recipient===peer)){
-    const li=document.createElement('li');if(m.sender===session.id)li.className='out';
-    if(m.file){li.append(button('↓ '+m.file,async()=>{try{const url=URL.createObjectURL(await api('file',{seq:m.seq}));const a=document.createElement('a');a.href=url;a.download=m.file;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}catch(e){error(e)}}))}
-    else li.textContent=m.body;nodes.push(li);
-  }
-  list.replaceChildren(...nodes);list.scrollTop=list.scrollHeight;
+
+// ---- Presentation helpers --------------------------------------------------------------------------------
+const ICONS={
+  phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet:'<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  laptop:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+  desktop:'<rect x="3" y="4" width="18" height="12" rx="1.8"/><path d="M9 20h6M12 16v4"/>',
+  web:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+  file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+  device:'<rect x="3" y="5" width="12" height="10" rx="1.5"/><rect x="15" y="8" width="6" height="12" rx="1.5"/>'
+};
+function icon(name){
+  const s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.innerHTML=ICONS[name]||ICONS.device;return s;
 }
-function devices(){const nav=$('nav');nav.replaceChildren();for(const p of peers){const b=button(p.name,()=>{peer=p.id;$('#workspace').classList.add('opened');devices();draw().catch(error)});b.setAttribute('aria-current',String(peer===p.id));nav.append(b)}}
+function element(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e}
+function ago(ms){
+  const minutes=Math.round((Date.now()-ms)/60000);
+  if(minutes<1)return '刚刚在线';if(minutes<60)return minutes+' 分钟前在线';
+  const hours=Math.round(minutes/60);if(hours<24)return hours+' 小时前在线';
+  const days=Math.round(hours/24);return days<30?days+' 天前在线':'很久没有上线';
+}
+const status=p=>p.online?'在线':p.seen?ago(p.seen):'';
+const timeText=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+function dayText(date){
+  const today=new Date();today.setHours(0,0,0,0);
+  const day=new Date(date);day.setHours(0,0,0,0);
+  const diff=Math.round((today-day)/86400000);
+  if(diff===0)return '今天';if(diff===1)return '昨天';
+  return day.getFullYear()===today.getFullYear()?`${day.getMonth()+1}月${day.getDate()}日`:`${day.getFullYear()}年${day.getMonth()+1}月${day.getDate()}日`;
+}
+function size(bytes){
+  if(!bytes)return '';if(bytes<1024)return bytes+' B';
+  if(bytes<1048576)return (bytes/1024).toFixed(bytes<10240?1:0)+' KB';
+  return (bytes/1048576).toFixed(bytes<10485760?1:0)+' MB';
+}
+const sorted=()=>[...peers].sort((a,b)=>(b.online-a.online)||a.name.localeCompare(b.name,'zh')||a.id.localeCompare(b.id));
+
+// Unread: the newest incoming message each conversation has shown, remembered per browser identity.
+let read=JSON.parse(localStorage.getItem('arcus.read')||'{}');
+const unread=id=>cache.some(m=>m.sender===id&&m.seq>(read[id]||0));
+function markRead(id,items){
+  const last=Math.max(0,...items.filter(m=>m.sender===id).map(m=>m.seq));
+  if(last<=(read[id]||0))return false;
+  read[id]=last;localStorage.setItem('arcus.read',JSON.stringify(read));return true;
+}
+
+function devices(){
+  const nav=$('nav');nav.replaceChildren();
+  $('#noDevices').hidden=peers.length>0;
+  for(const p of sorted()){
+    const b=element('button');b.type='button';
+    const badge=element('span','device-icon'+(p.online?' on':''));badge.append(icon(p.type));
+    const text=element('span','device-text');text.append(element('span','device-name',p.name),element('span','device-status',status(p)));
+    b.append(badge,text);
+    if(p.id!==peer&&unread(p.id)){const dot=element('span','unread');dot.title='有新消息';b.append(dot)}
+    b.setAttribute('aria-current',String(p.id===peer));
+    b.onclick=()=>{peer=p.id;$('#workspace').classList.add('opened');devices();draw(true).catch(error)};
+    nav.append(b);
+  }
+}
+function head(){
+  const target=peers.find(x=>x.id===peer);
+  $('#title').textContent=target?.name||'选择设备';
+  $('#status').textContent=target?status(target):'';
+  const badge=$('#chatIcon');badge.replaceChildren();badge.className='device-icon'+(target?.online?' on':'');
+  if(target)badge.append(icon(target.type));
+  $('#compose').hidden=!target;
+}
+
+// Image attachments show as thumbnails, fetched once per page and kept as object URLs.
+const IMAGE=/\.(png|jpe?g|gif|webp|avif|bmp)$/i, thumbs=new Map(), loading=new Map();
+async function download(m){
+  try{
+    const url=thumbs.get(m.seq)||URL.createObjectURL(await api('file',{seq:m.seq}));
+    const a=document.createElement('a');a.href=url;a.download=m.file;a.click();
+    if(!thumbs.has(m.seq))setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }catch(e){error(e)}
+}
+function fileCard(m,note){
+  const b=element('button','file');b.type='button';
+  const text=element('span');text.append(element('b',null,m.file),element('small',null,note||[size(m.size),'点击下载'].filter(Boolean).join(' · ')));
+  b.append(icon('file'),text);b.onclick=()=>download(m);return b;
+}
+function attachment(m){
+  if(!IMAGE.test(m.file)||(m.size||0)>8388608)return fileCard(m);
+  const b=element('button','thumb');b.type='button';b.title=m.file;b.setAttribute('aria-label','下载 '+m.file);
+  const img=document.createElement('img');img.alt=m.file;b.append(img);b.onclick=()=>download(m);
+  // A thumbnail that finishes loading near the bottom keeps the conversation scrolled to the end.
+  img.onload=()=>{const list=$('#messages');if(list.scrollHeight-list.scrollTop-list.clientHeight<img.clientHeight+120)list.scrollTop=list.scrollHeight};
+  if(thumbs.has(m.seq))img.src=thumbs.get(m.seq);
+  else{
+    if(!loading.has(m.seq))loading.set(m.seq,api('file',{seq:m.seq}).then(blob=>{const url=URL.createObjectURL(blob);thumbs.set(m.seq,url);return url}).finally(()=>loading.delete(m.seq)));
+    loading.get(m.seq).then(url=>{img.src=url}).catch(()=>{if(b.isConnected)b.replaceWith(fileCard(m,'附件已过期（服务器只保留 7 天）'))});
+  }
+  return b;
+}
+
+async function draw(jump){
+  if(!session)return;
+  head();
+  const items=cache=await records();if(!session)return;
+  const list=$('#messages'), nodes=[];let day='';
+  const conversation=items.filter(x=>x.sender===peer||x.recipient===peer);
+  for(const m of conversation){
+    const date=new Date(m.date||Date.now()), key=date.toDateString();
+    if(key!==day){day=key;nodes.push(element('li','day',dayText(date)))}
+    const li=element('li',m.sender===session.id?'out':'in');
+    li.append(m.file?attachment(m):element('div','bubble',m.body),element('span','time',timeText.format(date)));
+    nodes.push(li);
+  }
+  const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;
+  list.replaceChildren(...nodes);
+  if(jump||atBottom)list.scrollTop=list.scrollHeight;
+  if(peers.some(x=>x.id===peer)&&markRead(peer,conversation))devices();
+}
 async function updateState(){
-    const state=await api('state',{after:cursor});
-    const changed=JSON.stringify(peers)!==JSON.stringify(state.peers);peers=state.peers;
-    if(!peers.some(x=>x.id===peer))peer=peers[0]?.id||'';
-    $('#me').textContent=state.name;$('#me').title=state.name;
-    if(document.activeElement!==$('#alias'))$('#alias').value=state.name;
-    if(state.messages.length){await records(state.messages);cursor=state.messages.at(-1).seq}
-    if(changed||state.messages.length){devices();await draw()}
+  const state=await api('state',{after:cursor});
+  const changed=JSON.stringify(peers)!==JSON.stringify(state.peers);peers=state.peers;
+  if(!peers.some(x=>x.id===peer))peer=sorted()[0]?.id||'';
+  $('#me').textContent=state.name;$('#me').title=state.name;
+  if(document.activeElement!==$('#alias'))$('#alias').value=state.name;
+  if(state.messages.length){await records(state.messages);cursor=state.messages.at(-1).seq;active()}
+  if(state.messages.length)await draw();
+  else if(changed){devices();head()}
+  if(state.messages.length)devices();
 }
 
 function sync(){
@@ -72,32 +178,91 @@ function sync(){
   return pendingSync;
 }
 
+// ---- Sending -----------------------------------------------------------------------------------------------
+const LIMIT=33554432;
+function upload(body,name){
+  // XMLHttpRequest instead of fetch: it reports upload progress for large attachments.
+  return new Promise((resolve,reject)=>{
+    const x=new XMLHttpRequest();x.open('POST','/api/send');
+    x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('Authorization','Bearer '+session.secret);
+    x.upload.onprogress=e=>{if(e.lengthComputable)$('#notice').textContent=`正在发送 ${name}… ${Math.round(e.loaded/e.total*100)}%`};
+    x.onload=()=>{let data={};try{data=JSON.parse(x.responseText)}catch{}
+      if(x.status>=200&&x.status<300)resolve(data);else{if(x.status===401)reset();reject(Error(data.error||'发送失败'))}};
+    x.onerror=()=>reject(Error('网络连接失败，请稍后重试'));
+    x.send(JSON.stringify(body));
+  });
+}
+const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(r.error);r.readAsDataURL(file)});
+let sending=false;
+async function sendFiles(files){
+  const list=[...files];if(!list.length||!peer||sending)return;
+  const big=list.find(f=>f.size>LIMIT);if(big){error(Error(`「${big.name}」超过 32 MB，网页版无法发送`));return}
+  sending=true;active();
+  try{
+    for(const f of list){
+      await upload({to:peer,id:crypto.randomUUID(),body:'',file:f.name,data:await base64(f)},f.name);
+    }
+    $('#notice').textContent=list.length>1?`已发送 ${list.length} 个文件`:'';
+    await sync();
+  }catch(e){error(e)}finally{sending=false;$('#file').value=''}
+}
+function resize(){const d=$('#draft');d.style.height='auto';d.style.height=Math.min(d.scrollHeight,152)+'px'}
+
+$('#compose').onsubmit=async e=>{
+  e.preventDefault();const send=$('#compose button');if(send.disabled)return;
+  const text=$('#draft').value;if(!text.trim())return;
+  send.disabled=true;active();
+  try{await api('send',{to:peer,id:crypto.randomUUID(),body:text});$('#draft').value='';resize();$('#notice').textContent='';await sync()}
+  catch(e){error(e)}finally{send.disabled=false;$('#draft').focus()}
+};
+$('#draft').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#compose').requestSubmit()}});
+$('#draft').addEventListener('input',resize);
+$('#draft').addEventListener('paste',e=>{const files=e.clipboardData?.files;if(files?.length){e.preventDefault();sendFiles(files)}});
+$('#file').onchange=()=>sendFiles($('#file').files);
+// Drop files anywhere on the conversation to send them.
+let depth=0;
+const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+$('#chat').addEventListener('dragenter',e=>{if(!hasFiles(e)||!peer)return;e.preventDefault();depth++;$('#drop').hidden=false});
+$('#chat').addEventListener('dragover',e=>{if(hasFiles(e)&&peer)e.preventDefault()});
+$('#chat').addEventListener('dragleave',()=>{if(--depth<=0){depth=0;$('#drop').hidden=true}});
+$('#chat').addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();depth=0;$('#drop').hidden=true;sendFiles(e.dataTransfer.files)});
+
+// ---- Pairing, settings and refresh -------------------------------------------------------------------------
 $('#refresh').onclick=async () => {
   if(!session){location.reload();return}
-  const refresh=$('#refresh');
-  refresh.disabled=true;
-  refresh.textContent='刷新中…';
-  try {
-    if(await sync()) $('#notice').textContent='已刷新';
-  } finally {
-    refresh.disabled=false;
-    refresh.textContent='刷新';
-  }
+  const refresh=$('#refresh');refresh.disabled=true;refresh.setAttribute('aria-busy','true');
+  try{if(await sync())$('#notice').textContent='已刷新'}
+  finally{refresh.disabled=false;refresh.removeAttribute('aria-busy')}
 };
-$('#pairForm').onsubmit=async e=>{e.preventDefault();try{session=await api('pair',{code:$('#code').value});localStorage.setItem('arcus.session',JSON.stringify(session));peers=[];cursor=0;$('#code').value='';$('#notice').textContent='';display();await sync()}catch(e){error(e)}};
+$('#pairForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    session=await api('pair',{code:$('#code').value.replace(/\s/g,'')});localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
+    peers=[];cursor=0;$('#code').value='';$('#notice').textContent='';display();await sync();
+  }catch(e){error(e)}
+};
 $('#settings').onclick=()=>{$('#prefs').hidden=!$('#prefs').hidden;display()};
 $('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();$('#prefs').hidden=true;display();$('#notice').textContent='设备名称已保存'}catch(e){error(e)}};
 $('#leave').onclick=async()=>{
-  if(!confirm('删除此浏览器？\n\n它会从所有 Mac 和手机的设备列表中消失，服务器上它的消息和附件也会一并删除。'))return;
+  if(!confirm('删除此浏览器？\n\n它会从你所有设备的列表中消失，服务器上它的消息和附件也会一并删除。'))return;
   if(!confirm('再次确认：删除后无法恢复。之后这个浏览器需要新的配对码才能再次使用。'))return;
   const leave=$('#leave');leave.disabled=true;
   try{await api('leave');await reset();$('#notice').textContent='此浏览器已删除'}catch(e){error(e)}finally{leave.disabled=false}
 };
-$('#back').onclick=()=>$('#workspace').classList.remove('opened');
-$('#compose').onsubmit=async e=>{e.preventDefault();const send=$('#compose button');if(send.disabled)return;send.disabled=true;
- try{const f=$('#file').files[0], msg={to:peer,id:crypto.randomUUID(),body:$('#draft').value};
- if(f){if(f.size>33554432)throw Error('单文件上限为 32 MiB');msg.file=f.name;msg.data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f)})}
- await api('send',msg);$('#draft').value='';$('#file').value='';$('#notice').textContent='';await sync()}catch(e){error(e)}finally{send.disabled=false}};
-$('#file').onchange=()=>{$('#notice').textContent=$('#file').files[0]?.name||''};
-display();if(session){records().then(async rows=>{cursor=rows.at(-1)?.seq||0;await sync();await draw()}).catch(error)}
-setInterval(sync,2000);
+$('#back').onclick=()=>{$('#workspace').classList.remove('opened');devices()};
+
+display();if(session){records().then(async rows=>{cache=rows;cursor=rows.at(-1)?.seq||0;await sync();devices();await draw(true)}).catch(error)}
+// Ask the server often only while someone is using the page: every 3 s for 2 minutes after any activity,
+// every 30 s when idle, and not at all while the tab is hidden. This keeps the free service within its limits.
+let lastActivity=Date.now(), timer=0;
+function active(){const idle=Date.now()-lastActivity>120000;lastActivity=Date.now();if(idle)schedule()}
+function schedule(){
+  clearTimeout(timer);
+  if(document.hidden||!session)return;
+  timer=setTimeout(async()=>{await sync();schedule()},Date.now()-lastActivity<120000?3000:30000);
+}
+for(const type of ['pointerdown','keydown','focus'])addEventListener(type,active,{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastActivity=Date.now();sync()}schedule()});
+schedule();
+// "5 minutes ago" texts age even when nothing else changes.
+setInterval(()=>{if(session&&!document.hidden){devices();head()}},60000);

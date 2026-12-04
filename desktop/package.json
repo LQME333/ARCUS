@@ -1,7 +1,7 @@
 {
   "name": "arcus-desktop",
   "productName": "Arcus",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Arcus desktop client for Windows and Linux",
   "main": "main.js",
   "private": true,

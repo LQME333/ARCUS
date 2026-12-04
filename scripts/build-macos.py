@@ -16,7 +16,10 @@ import time
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT / "macOS"
 ICONS = PROJECT / "assets" / "Arco-AppIcon"
-LOCAL_APP = Path.home() / "Applications" / "Arcus.app"
+# The copy in use: /Applications, unless only an older per-user copy exists. One copy avoids duplicates in Spotlight.
+LOCAL_APP = (Path.home() / "Applications" / "Arcus.app"
+             if not Path("/Applications/Arcus.app").exists() and (Path.home() / "Applications" / "Arcus.app").exists()
+             else Path("/Applications/Arcus.app"))
 
 
 def localize(resources):

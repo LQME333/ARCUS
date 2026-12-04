@@ -20,13 +20,14 @@ const store = {
   run:(sql,...args)=>db.prepare(sql).run(...args),
   transaction(fn) { db.exec('BEGIN IMMEDIATE'); try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e} }
 };
-import { api,tables } from './api.mjs';
+import { api,tables,migrate } from './api.mjs';
+migrate(store.run);
 const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/arcus.png',['arcus.png','image/png']]]);
 const server=http.createServer(async(req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data))};
   try{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     const route=req.url;
     if(req.method==='GET' && assets.has(route)){
       const [file,mime]=assets.get(route);res.setHeader('Content-Type',mime+'; charset=utf-8');res.end(readFileSync(new URL('./public/'+file,import.meta.url)));return;

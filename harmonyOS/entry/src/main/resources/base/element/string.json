@@ -501,14 +501,14 @@
     {"name": "web_pair_button", "value": "Add device · Pair web browser"},
     {"name": "web_pair_title", "value": "Pair web browser"},
     {"name": "web_pair_address", "value": "Service HTTPS address"},
-    {"name": "web_pair_ticket", "value": "One-time device registration credential"},
+    {"name": "web_pair_ticket", "value": "Code from another of your devices (optional)"},
     {"name": "web_pair_busy", "value": "Generating…"},
     {"name": "web_pair_new", "value": "New code"},
     {"name": "web_pair_show", "value": "Show pairing code"},
     {"name": "web_pair_expired", "value": "The code has expired"},
     {"name": "web_pair_hint", "value": "Enter it on the web page within 5 minutes. It works once."},
     {"name": "web_button", "value": "Web"},
-    {"name": "web_pair_step", "value": "Open this address in a browser and enter the code:"},
+    {"name": "web_pair_step", "value": "Open this address in a browser and enter the code. Another of your devices can also join with it:"},
     {"name": "web_err_cert", "value": "Could not connect securely to the Arcus service: the certificate is not trusted. This network may be intercepting traffic."},
     {"name": "web_err_dns", "value": "The Arcus service could not be found. Check the network or DNS."},
     {"name": "web_err_timeout", "value": "The Arcus service took too long to answer. Try again later."},
@@ -518,9 +518,12 @@
     {"name": "web_err_rejected", "value": "The Arcus service refused the request."},
     {"name": "web_err_gone", "value": "That web device has been removed."},
     {"name": "web_err_conflict", "value": "This device identity is already registered."},
-    {"name": "web_err_file_limit", "value": "Web devices accept files up to 32 MB."},
+    {"name": "web_err_file_limit", "value": "Attachment too large: 32 MB per file and 256 MB per device every 7 days."},
     {"name": "web_err_too_many", "value": "Too many attempts. Try again in 5 minutes."},
     {"name": "web_err_server", "value": "The Arcus service is not available right now. Try again later."},
-    {"name": "port_moved", "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."}
+    {"name": "port_moved", "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."},
+    {"name": "web_err_code", "value": "The code is wrong or has expired; get a new one on the other device."},
+    {"name": "web_err_full", "value": "The server storage is full. Try again later."},
+    {"name": "web_pair_join_hint", "value": "Pair any browser with this phone to exchange messages and files (32 MB per file, kept on the server for 7 days). Just tap Show code. If you already use the web feature on another device, enter the code it shows first so both share the same web devices."}
   ]
 }

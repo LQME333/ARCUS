@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { api, tables } from './api.mjs';
+import { api, tables, migrate } from './api.mjs';
 
 export class Devices extends DurableObject {
   constructor(ctx, env) {
@@ -14,6 +14,7 @@ export class Devices extends DurableObject {
       run:(...args)=>query(...args),
       transaction:fn=>ctx.storage.transactionSync(fn)
     };
+    migrate(this.store.run);
   }
   fetch(request) {
     return api(request,this.store,this.env.NATIVE_KEY,request.headers.get('CF-Connecting-IP') || 'local');

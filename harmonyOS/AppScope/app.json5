@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "app.arcus.transfer",
     "vendor": "Arcus",
-    "versionCode": 10,
-    "versionName": "1.0.0",
+    "versionCode": 11,
+    "versionName": "1.0.1",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

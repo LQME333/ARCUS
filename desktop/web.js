@@ -29,8 +29,9 @@ function networkError(e) {
 
 /** Turns a refusal by the service into a code the interface explains in its own language. */
 function statusKey(status, route) {
-  return { 401: 'web_err_unpaired', 403: route === 'enroll' ? 'web_err_ticket' : 'web_err_rejected', 404: 'web_err_gone',
-    409: 'web_err_conflict', 413: 'web_file_limit', 429: 'web_err_too_many' }[status] || 'web_err_server';
+  if (route === 'enroll' && (status === 400 || status === 403)) return 'web_err_code';
+  return { 401: 'web_err_unpaired', 403: 'web_err_rejected', 404: 'web_err_gone',
+    409: 'web_err_conflict', 413: 'web_file_limit', 429: 'web_err_too_many', 507: 'web_err_full' }[status] || 'web_err_server';
 }
 
 /** POST through one specific address, keeping the hostname for SNI and certificate checks. Fetch-like reply. */
@@ -52,6 +53,12 @@ function postVia(ip, url, { headers, body, signal }) {
     req.on('error', reject);
     req.end(body);
   });
+}
+
+/** Device type shown with this computer's icon on the web devices: Linux laptops have a battery in /sys. */
+function deviceType() {
+  try { if (process.platform === 'linux' && fs.readdirSync('/sys/class/power_supply').some(n => /^BAT/.test(n))) return 'laptop'; } catch {}
+  return 'desktop';
 }
 
 class Web extends EventEmitter {
@@ -112,19 +119,22 @@ class Web extends EventEmitter {
     return data;
   }
 
-  /** Registers this computer with a one-time ticket; the secret is kept so a retry reuses it. */
   get site() { return this.base; }
 
-  async enroll(ticket) {
-    ticket = String(ticket || '').trim();
-    if (!ticket) throw new Error('ticket');
+  /**
+   * Registers this computer with the service. Without a code it starts its own group; with the 8-digit code
+   * shown by another of the user's devices it joins that device's group. The secret is kept so a retry reuses it.
+   */
+  async enroll(code) {
+    code = String(code || '').replace(/\s/g, '');
     this.settings.webRegistrationSecret ||= crypto.randomBytes(32).toString('hex');
     this.saveSettings();
-    await this.request('enroll', { id: this.fingerprint, name: this.alias, secret: this.settings.webRegistrationSecret }, ticket);
+    await this.request('enroll', { id: this.fingerprint, name: this.alias, type: deviceType(), secret: this.settings.webRegistrationSecret }, code);
     this.settings.webSecret = this.settings.webRegistrationSecret;
     delete this.settings.webRegistrationSecret;
     this.settings.webCursor = 0;
     this.saveSettings();
+    this.active();
     this.start();
   }
 
@@ -136,17 +146,34 @@ class Web extends EventEmitter {
     this.emit('unpaired');
   }
 
-  code() { return this.request('code', {}); }
+  code() { this.active(); return this.request('code', {}); }
+
+  /**
+   * How long to wait before asking the service again. Every request counts against the free service limits, so
+   * it asks every 3 s only for 2 minutes after web activity (pairing, sending, receiving), every 30 s while web
+   * devices are paired, and every 10 minutes when there are none.
+   */
+  get delay() {
+    if (Date.now() < (this.activeUntil || 0)) return 3000;
+    return this.peers.length ? 30000 : 600000;
+  }
+
+  active() {
+    const idle = Date.now() >= (this.activeUntil || 0);
+    this.activeUntil = Date.now() + 120000;
+    if (idle && this.running) { clearTimeout(this.timer); this.timer = setTimeout(this.loop, 3000); }
+  }
 
   start() {
     if (this.running) return;
     this.running = true;
-    const loop = async () => {
+    this.loop = async () => {
       if (!this.running) return;
       if (this.enrolled) { try { await this.poll(); } catch {} }
-      this.timer = setTimeout(loop, 3000);
+      clearTimeout(this.timer);
+      this.timer = setTimeout(this.loop, this.enrolled ? this.delay : 3000);
     };
-    loop();
+    this.loop();
   }
 
   stop() { this.running = false; clearTimeout(this.timer); }
@@ -162,7 +189,7 @@ class Web extends EventEmitter {
     this.polling = true;
     try {
       for (;;) {
-        const state = await this.request('state', { after: this.settings.webCursor || 0 });
+        const state = await this.request('state', { after: this.settings.webCursor || 0, type: deviceType() });
         this.setPeers((state.peers || []).map(p => ({ id: String(p.id), name: String(p.name) })));
         const changed = new Set();
         for (const m of state.messages || []) {
@@ -175,7 +202,7 @@ class Web extends EventEmitter {
             path: out && this.pending.has(m.id) ? this.pending.get(m.id) : null
           });
           this.pending.delete(m.id);
-          if (fresh) { changed.add(peer); if (!out) this.emit('message', { peer, alias: name || 'Web', text: file || m.body }); }
+          if (fresh) { changed.add(peer); if (!out) { this.active(); this.emit('message', { peer, alias: name || 'Web', text: file || m.body }); } }
           this.settings.webCursor = Math.max(this.settings.webCursor || 0, m.seq);
         }
         if (changed.size) { this.saveSettings(); this.emit('changed', [...changed]); }
@@ -185,11 +212,13 @@ class Web extends EventEmitter {
   }
 
   async sendText(peer, text) {
+    this.active();
     await this.request('send', { to: peer, id: crypto.randomUUID(), body: text });
     await this.poll().catch(() => {});
   }
 
   async sendFiles(peer, paths) {
+    this.active();
     for (const file of paths) {
       const stat = fs.statSync(file);
       if (!stat.isFile()) throw new Error('file');

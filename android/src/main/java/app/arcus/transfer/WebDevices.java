@@ -31,6 +31,20 @@ final class WebDevices {
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
     private boolean running, polling;
+    /**
+     * Every request counts against the free service limits: ask every 3 s only for 2 minutes after web activity
+     * (pairing, sending, receiving), every 30 s while web devices are paired, and every 10 minutes when there are none.
+     */
+    private volatile long activeUntil;
+    private void active(){
+        boolean idle=System.currentTimeMillis()>=activeUntil;
+        activeUntil=System.currentTimeMillis()+120000;
+        if(idle&&running&&!polling)main.post(()->{main.removeCallbacks(tick);main.postDelayed(tick,3000);});
+    }
+    private long delay(){
+        if(System.currentTimeMillis()<activeUntil)return 3000;
+        return peers.length()>0?30000:600000;
+    }
     private final ExecutorService fetch = Executors.newCachedThreadPool();
     WebDevices(Link link) {
         this.link = link;
@@ -84,11 +98,12 @@ final class WebDevices {
     private String statusText(int status,String operation){
         switch(status){
             case 401:return link.tr("This device is no longer registered. Register it again.","Este dispositivo ya no está registrado. Vuelve a registrarlo.","这台设备已解除注册，请重新注册。");
-            case 403:return operation.equals("enroll")?link.tr("The registration credential is wrong or has expired.","La credencial de registro es incorrecta o ha caducado.","注册凭据错误或已过期。")
+            case 400:case 403:return operation.equals("enroll")?link.tr("The code is wrong or has expired; get a new one on the other device.","El código es incorrecto o ha caducado; pide otro en el otro dispositivo.","配对码不正确或已过期，请在另一台设备上换一个码。")
                 :link.tr("The Arcus service refused the request.","El servicio Arcus rechazó la solicitud.","Arcus 服务拒绝了请求。");
             case 404:return link.tr("That web device has been removed.","Ese dispositivo web se ha eliminado.","该网页设备已被移除。");
             case 409:return link.tr("This device identity is already registered.","Esta identidad de dispositivo ya está registrada.","设备身份冲突，已被注册。");
-            case 413:return link.tr("Web devices accept files up to 32 MB.","Los dispositivos web aceptan archivos de hasta 32 MB.","网页设备单个文件限 32 MB。");
+            case 413:return link.tr("Attachment too large: 32 MB per file and 256 MB per device every 7 days.","Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días.","附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。");
+            case 507:return link.tr("The server storage is full. Try again later.","El almacenamiento del servidor está lleno. Inténtalo más tarde.","服务器存储空间已满，请稍后再试。");
             case 429:return link.tr("Too many attempts. Try again in 5 minutes.","Demasiados intentos. Vuelve a intentarlo en 5 minutos.","尝试过多，请在 5 分钟后重试。");
             default:return link.tr("The Arcus service is not available right now. Try again later.","El servicio Arcus no está disponible ahora. Inténtalo más tarde.","Arcus 服务暂时不可用，请稍后重试。");
         }
@@ -99,6 +114,8 @@ final class WebDevices {
         io.execute(()->{try{api("rename",new JSONObject().put("name",name));}catch(Exception ignored){}});
     }
     private String token(){return link.prefs.getString("webSecret","");}
+    /** Phone or tablet, for this device's icon on the web devices (same rule as the local network announcement). */
+    private String type(){return context.getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone";}
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
     interface Work {void run()throws Exception;}
     private void submit(Work work){
@@ -107,11 +124,17 @@ final class WebDevices {
     void pair(){
         if(!token().isEmpty()){issue();return;}
         EditText key=new EditText(home);
-        key.setHint(link.tr("One-time registration credential","Credencial de registro de un solo uso","一次性设备注册凭据"));
-        key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(key).setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(link.tr("Register","Registrar","注册"),(dialog,index)->{
-                String ticket=key.getText().toString().trim();
+        key.setHint(link.tr("Code from another of your devices (optional)","Código de otro de tus dispositivos (opcional)","另一台设备的 8 位配对码（可选）"));
+        key.setInputType(InputType.TYPE_CLASS_NUMBER);
+        key.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+        // Without a code this device starts its own group; with a code from another device it joins that one.
+        new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备"))
+            .setMessage(link.tr("Pair any browser with this device to exchange messages and files (32 MB per file, kept on the server for 7 days). Just press Start. If you already use the web feature on another device, enter the code it shows so both share the same web devices.",
+                "Vincula cualquier navegador con este dispositivo para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Empezar». Si ya usas la web en otro dispositivo, introduce el código que muestra para compartir los mismos dispositivos web.",
+                "把任何浏览器和这台设备配对，就能互发消息和文件（单个文件 32 MB，服务器保留 7 天）。直接点「开始」即可。如果你已在另一台设备上用过远程，可以输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。"))
+            .setView(key).setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(link.tr("Start","Empezar","开始"),(dialog,index)->{
+                String ticket=key.getText().toString().replaceAll("\\s","");
                 submit(()->{
                     String secret=link.prefs.getString("webRegistrationSecret","");
                     if(secret.isEmpty()){
@@ -121,16 +144,18 @@ final class WebDevices {
                         secret=hex.toString();
                         link.prefs.edit().putString("webRegistrationSecret",secret).commit();
                     }
-                    request("enroll",new JSONObject().put("id",link.fingerprint).put("name",link.prefs.getString("alias",Build.MODEL)).put("secret",secret),ticket);
+                    request("enroll",new JSONObject().put("id",link.fingerprint).put("name",link.prefs.getString("alias",Build.MODEL)).put("type",type()).put("secret",secret),ticket);
                     link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
+                    active();
                     showCode();
                 });
             }).show();
     }
     private void issue(){submit(this::showCode);}
     private void showCode()throws Exception{
+        active();
         String code=api("code",new JSONObject()).getString("code");
-        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setMessage(link.tr("Open Arcus Web in a browser and enter this code:","Abre Arcus Web en un navegador e introduce este código:","在浏览器打开 Arcus 网页版，输入配对码：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setMessage(link.tr("Open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
@@ -142,7 +167,7 @@ final class WebDevices {
             java.util.concurrent.Future<?> f=fetch.submit(()->{poll();return null;});
             try{f.get(25,java.util.concurrent.TimeUnit.SECONDS);}
             catch(Exception e){f.cancel(true);android.util.Log.w("ArcusWeb","sync failed: "+e);}
-            finally{main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,3000);}});}
+            finally{main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,delay());}});}
         });
     }};
     void start(){running=true;main.removeCallbacks(tick);main.post(tick);}
@@ -151,7 +176,7 @@ final class WebDevices {
     private void poll()throws Exception{
         // The cursor is kept apart from the rows: clearing or deleting a conversation must not fetch it again.
         long after=Math.max(link.prefs.getLong("webCursor",0),android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null));
-        JSONObject state=api("state",new JSONObject().put("after",after));
+        JSONObject state=api("state",new JSONObject().put("after",after).put("type",type()));
         JSONArray next=state.getJSONArray("peers"), rows=state.getJSONArray("messages");
         db.beginTransaction();
         try{
@@ -163,7 +188,7 @@ final class WebDevices {
                 values.put("outgoing",sent?1:0);values.put("body",m.getString("body"));
                 if(!m.isNull("file"))values.put("file",m.getString("file"));
                 boolean inserted=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
-                if(inserted&&!sent)link.markUnread(m.getString("sender"));
+                if(inserted&&!sent){link.markUnread(m.getString("sender"));active();}
                 if(inserted&&!sent&&link.ui==null){
                     String from=m.getString("sender"),who=from;
                     for(int k=0;k<next.length();k++){JSONObject p=next.optJSONObject(k);if(from.equals(p.optString("id")))who=p.optString("name",from);}
@@ -239,9 +264,11 @@ final class WebDevices {
         return out;
     }
     void sendText(String peer,String text){
+        active();
         submit(()->{api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body",text));poll();});
     }
     void sendFiles(String peer,List<Uri> uris){
+        active();
         submit(()->{
             for(Uri uri:uris){
                 String name="file";long size;

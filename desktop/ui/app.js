@@ -19,14 +19,14 @@ const TEXT = {
     decline: '拒绝', accept: '接收', wants: '%s 想发送 %s 个文件给你', show_in_folder: '在文件夹中显示', missing: '文件已不存在', open_file: '打开',
     device_name: '设备名称', save: '保存', saved: '已保存', auto_save: '自动接收文件（不再询问）', save_folder: '保存位置', change: '更改',
     background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
-    web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB）。',
-    web_ticket: '一次性设备注册凭据', web_register: '注册', web_ticket_hint: '每台电脑只需注册一次。凭据由 Arcus 服务的管理员签发，5 分钟内有效。',
-    web_step: '在浏览器打开下面的网址，输入配对码：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
+    web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB，服务器保留 7 天）。',
+    web_ticket: '加入你的另一台设备（可选）', web_register: '开始', web_ticket_hint: '直接点「开始」即可。如果你已在另一台设备上用过远程，可以输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。',
+    web_step: '在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
     web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
     web_cert: '无法安全连接到 Arcus 服务：收到的证书不受信任。这台电脑的网络可能被拦截（代理、抓包或安全软件）。',
     web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
-    web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_ticket: '注册凭据错误或已过期。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。',
-    web_file_limit: '网页设备单个文件限 32 MB',
+    web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_ticket: '注册凭据错误或已过期。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。', web_err_code: '配对码不正确或已过期，请在另一台设备上换一个码。', web_err_full: '服务器存储空间已满，请稍后再试。',
+    web_file_limit: '附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。',
     sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
     sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
     port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
@@ -46,14 +46,14 @@ const TEXT = {
     decline: 'Rechazar', accept: 'Aceptar', wants: '%s quiere enviarte %s archivo(s)', show_in_folder: 'Mostrar en la carpeta', missing: 'El archivo ya no está disponible', open_file: 'Abrir',
     device_name: 'Nombre del dispositivo', save: 'Guardar', saved: 'Guardado', auto_save: 'Aceptar archivos automáticamente', save_folder: 'Carpeta de destino', change: 'Cambiar',
     background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
-    web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno).',
-    web_ticket: 'Credencial de registro de un solo uso', web_register: 'Registrar', web_ticket_hint: 'Cada ordenador se registra una sola vez. El administrador del servicio Arcus emite la credencial, válida 5 minutos.',
-    web_step: 'Abre esta dirección en el navegador e introduce el código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
+    web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno; el servidor los guarda 7 días).',
+    web_ticket: 'Unirse a otro de tus dispositivos (opcional)', web_register: 'Empezar', web_ticket_hint: 'Pulsa «Empezar». Si ya usas la web en otro dispositivo, introduce el código de 8 cifras que muestra para compartir los mismos dispositivos web.',
+    web_step: 'Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con este código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
     web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
     web_cert: 'No se pudo conectar de forma segura al servicio Arcus: el certificado recibido no es de confianza. La red de este ordenador podría estar interceptada (proxy, captura de tráfico o software de seguridad).',
     web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
-    web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_ticket: 'La credencial de registro es incorrecta o ha caducado.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.',
-    web_file_limit: 'Los archivos para dispositivos web tienen un límite de 32 MB',
+    web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_ticket: 'La credencial de registro es incorrecta o ha caducado.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.', web_err_code: 'El código es incorrecto o ha caducado; pide otro en el otro dispositivo.', web_err_full: 'El almacenamiento del servidor está lleno. Inténtalo más tarde.',
+    web_file_limit: 'Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días.',
     sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
     sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
     port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
@@ -73,14 +73,14 @@ const TEXT = {
     decline: 'Decline', accept: 'Accept', wants: '%s wants to send you %s file(s)', show_in_folder: 'Show in folder', missing: 'File no longer available', open_file: 'Open',
     device_name: 'Device name', save: 'Save', saved: 'Saved', auto_save: 'Accept files automatically', save_folder: 'Save folder', change: 'Change',
     background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
-    web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each).',
-    web_ticket: 'One-time registration credential', web_register: 'Register', web_ticket_hint: 'Each computer registers once. The Arcus service administrator issues the credential, valid for 5 minutes.',
-    web_step: 'Open this address in the browser and enter the code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
+    web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each; the server keeps them for 7 days).',
+    web_ticket: 'Join another of your devices (optional)', web_register: 'Start', web_ticket_hint: 'Just press Start. If you already use the web feature on another device, enter the 8-digit code it shows so both share the same web devices.',
+    web_step: 'Open this address in the browser and enter the code. Another of your devices can also join with this code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
     web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
     web_cert: 'Couldn’t connect securely to the Arcus service: the certificate received isn’t trusted. This computer’s network may be intercepted (proxy, traffic capture or security software).',
     web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
-    web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_ticket: 'The registration credential is wrong or has expired.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.',
-    web_file_limit: 'Files for web devices are limited to 32 MB',
+    web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_ticket: 'The registration credential is wrong or has expired.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.', web_err_code: 'The code is wrong or has expired; get a new one on the other device.', web_err_full: 'The server storage is full. Try again later.',
+    web_file_limit: 'Attachment too large: 32 MB per file and 256 MB per device every 7 days.',
     sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
     sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
     port_moved: 'Another app (for example LocalSend) uses port 53317, so Arcus now uses %s.', network_issue: 'Local network unavailable (%s). Check the firewall or close the app using the port.'
@@ -462,7 +462,7 @@ $('#enrollBtn').onclick = async () => {
   $('#enrollBtn').disabled = true; $('#webError').textContent = '';
   const r = await window.arcus.webEnroll($('#ticket').value);
   $('#enrollBtn').disabled = false;
-  if (!r.ok) { $('#webError').textContent = r.error === 'ticket' ? t('web_ticket') : /^web_/.test(r.error) ? t(r.error) : r.error; return; }
+  if (!r.ok) { $('#webError').textContent = /^web_/.test(r.error) ? t(r.error) : r.error; return; }
   $('#ticket').value = ''; state.web.enrolled = true; codeExpires = 0; drawWeb();
 };
 $('#ticket').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enrollBtn').click(); });

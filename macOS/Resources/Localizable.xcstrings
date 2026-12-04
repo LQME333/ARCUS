@@ -2492,19 +2492,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Web devices accept files up to 32 MB."
+            "value": "Attachment too large: 32 MB per file and 256 MB per device every 7 days."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los dispositivos web aceptan archivos de hasta 32 MB."
+            "value": "Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "网页设备单个文件限 32 MB。"
+            "value": "附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。"
           }
         }
       }
@@ -2778,19 +2778,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open this address in a browser and enter the code:"
+            "value": "Open this address in a browser and enter the code. Another of your devices can also join with it:"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre esta dirección en el navegador e introduce el código:"
+            "value": "Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在浏览器打开下面的网址，输入配对码："
+            "value": "在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："
           }
         }
       }
@@ -2800,19 +2800,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "One-time registration credential"
+            "value": "Code from another of your devices (optional)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Credencial de registro de un solo uso"
+            "value": "Código de otro de tus dispositivos (opcional)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一次性设备注册凭据"
+            "value": "另一台设备的 8 位配对码（可选）"
           }
         }
       }
@@ -2857,6 +2857,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消固定窗口"
+          }
+        }
+      }
+    },
+    "web_join_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair any browser with this Mac to exchange messages and files (32 MB per file, kept on the server for 7 days). Just press Show pairing code. If you already use the web feature on another device, enter the code it shows first so both share the same web devices."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula cualquier navegador con este Mac para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Mostrar código». Si ya usas la web en otro dispositivo, introduce antes el código que muestra para compartir los mismos dispositivos web."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把任何浏览器和这台 Mac 配对，就能互发消息和文件（单个文件 32 MB，服务器保留 7 天）。直接点「显示配对码」即可。如果你已在另一台设备上用过远程，先输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。"
+          }
+        }
+      }
+    },
+    "web_err_code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code is wrong or has expired; get a new one on the other device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El código es incorrecto o ha caducado; pide otro en el otro dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码不正确或已过期，请在另一台设备上换一个码。"
+          }
+        }
+      }
+    },
+    "web_err_full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server storage is full. Try again later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El almacenamiento del servidor está lleno. Inténtalo más tarde."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器存储空间已满，请稍后再试。"
           }
         }
       }

@@ -12,7 +12,7 @@ export interface WebMessage {
 interface WebSnapshot { peers: WebPeer[]; messages: WebMessage[]; }
 export interface Ticket { code: string; expires: number; }
 
-export interface WebRequest { id?:string; name?:string; secret?:string; after?:number; seq?:number; to?:string; body?:string; file?:string; data?:string; peer?:string; }
+export interface WebRequest { id?:string; name?:string; type?:string; secret?:string; after?:number; seq?:number; to?:string; body?:string; file?:string; data?:string; peer?:string; }
 
 export const WEB_SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
 const EDGE_FALLBACK: string[] = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
@@ -32,11 +32,13 @@ function networkKey(code: number): string {
 function statusKey(status: number, route: string): string {
   switch (status) {
     case 401: return 'web_err_unpaired';
-    case 403: return route === 'enroll' ? 'web_err_ticket' : 'web_err_rejected';
+    case 400: return route === 'enroll' ? 'web_err_code' : 'web_err_server';
+    case 403: return route === 'enroll' ? 'web_err_code' : 'web_err_rejected';
     case 404: return 'web_err_gone';
     case 409: return 'web_err_conflict';
     case 413: return 'web_err_file_limit';
     case 429: return 'web_err_too_many';
+    case 507: return 'web_err_full';
     default: return 'web_err_server';
   }
 }
@@ -117,15 +119,26 @@ export class WebConnection {
     }
     return undefined;
   }
-  async enroll(base: string, admin: string, id: string, alias: string): Promise<void> {
+  /**
+   * Registers this phone. Without a code it starts its own group; with the 8-digit code shown by another of the
+   * user's devices it joins that device's group and shares its web devices.
+   */
+  async enroll(base: string, code: string, id: string, alias: string, type: string): Promise<void> {
     const secret = (util.generateRandomUUID()+util.generateRandomUUID()).replace(/-/g,'');
-    await this.request('enroll',{ id:id, name:alias, secret:secret },admin,base);
+    await this.request('enroll',{ id:id, name:alias, type:type, secret:secret },code.replace(/\s/g,''),base);
     this.base=base;this.secret=secret;
     this.prefs.putSync('webBase',base);this.prefs.putSync('webSecret',secret);await this.prefs.flush();
   }
-  async issue(): Promise<Ticket> { return JSON.parse(await this.request('code',{})) as Ticket; }
-  async sync(): Promise<WebMessage[]> {
-    const state=JSON.parse(await this.request('state',{after:this.cursor})) as WebSnapshot;
+  async issue(): Promise<Ticket> { this.active(); return JSON.parse(await this.request('code',{})) as Ticket; }
+  /**
+   * Every request counts against the free service limits: ask every 3 s only for 2 minutes after web activity
+   * (pairing, sending, receiving), every 30 s while web devices are paired, and every 10 minutes when there are none.
+   */
+  private activeUntil: number = 0;
+  active(): void { this.activeUntil = Date.now() + 120000; }
+  syncDelay(): number { return Date.now() < this.activeUntil ? 3000 : (this.peers.length > 0 ? 30000 : 600000); }
+  async sync(type: string): Promise<WebMessage[]> {
+    const state=JSON.parse(await this.request('state',{after:this.cursor,type:type})) as WebSnapshot;
     this.peers=state.peers.map((p: WebPeer): Peer => ({
       info:{fingerprint:p.id,alias:p.name,deviceType:'web',version:'2.0',protocol:'http',port:0,download:false,arcusChat:true},
       host:'',online:true,lastSeen:Date.now()

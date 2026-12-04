@@ -501,14 +501,14 @@
     {"name": "web_pair_button", "value": "添加设备 · 配对网页版"},
     {"name": "web_pair_title", "value": "配对网页版"},
     {"name": "web_pair_address", "value": "独立站 HTTPS 地址"},
-    {"name": "web_pair_ticket", "value": "一次性设备注册凭据"},
+    {"name": "web_pair_ticket", "value": "另一台设备的 8 位配对码（可选）"},
     {"name": "web_pair_busy", "value": "正在生成…"},
     {"name": "web_pair_new", "value": "换一个码"},
     {"name": "web_pair_show", "value": "显示配对码"},
     {"name": "web_pair_expired", "value": "配对码已过期"},
     {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"},
     {"name": "web_button", "value": "远程"},
-    {"name": "web_pair_step", "value": "在浏览器打开下面的网址，输入配对码："},
+    {"name": "web_pair_step", "value": "在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："},
     {"name": "web_err_cert", "value": "无法安全连接到 Arcus 服务：收到的证书不受信任。网络可能被拦截（代理、抓包或安全软件）。"},
     {"name": "web_err_dns", "value": "找不到 Arcus 服务，请检查网络或 DNS。"},
     {"name": "web_err_timeout", "value": "连接 Arcus 服务超时，请稍后重试。"},
@@ -518,9 +518,12 @@
     {"name": "web_err_rejected", "value": "Arcus 服务拒绝了请求。"},
     {"name": "web_err_gone", "value": "该网页设备已被移除。"},
     {"name": "web_err_conflict", "value": "设备身份冲突，已被注册。"},
-    {"name": "web_err_file_limit", "value": "网页设备单个文件限 32 MB。"},
+    {"name": "web_err_file_limit", "value": "附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。"},
     {"name": "web_err_too_many", "value": "尝试过多，请在 5 分钟后重试。"},
     {"name": "web_err_server", "value": "Arcus 服务暂时不可用，请稍后重试。"},
-    {"name": "port_moved", "value": "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已自动改用其他端口。"}
+    {"name": "port_moved", "value": "另一个应用（例如 LocalSend）占用了 53317 端口，Arcus 已自动改用其他端口。"},
+    {"name": "web_err_code", "value": "配对码不正确或已过期，请在另一台设备上换一个码。"},
+    {"name": "web_err_full", "value": "服务器存储空间已满，请稍后再试。"},
+    {"name": "web_pair_join_hint", "value": "把任何浏览器和这台手机配对，就能互发消息和文件（单个文件 32 MB，服务器保留 7 天）。直接点「显示配对码」即可。如果你已在另一台设备上用过远程，先输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。"}
   ]
 }

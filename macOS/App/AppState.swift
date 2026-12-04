@@ -47,18 +47,24 @@ final class AppState {
 
     let web = WebConnection()
     private var webSyncing = false
-    private var nextWebSync = Date.distantPast
+    /// When the web service was last asked; the next time depends on `web.syncDelay`, which drops to 3 s on activity.
+    private var lastWebSync = Date.distantPast
     var webDevices: [LocalSend.Peer] {
         web.peers.map { LocalSend.Peer(info: .init(alias: $0.name, deviceType: "web", fingerprint: $0.id, arcusChat: true), host: "") }
+    }
+    /// Web activity (pairing, sending, receiving): ask the service again soon and keep asking often for a while.
+    func webActive() {
+        web.active()
     }
     func syncWeb() async {
         guard web.enrolled, !webSyncing else { return }
         webSyncing = true
         defer { webSyncing = false }
         do {
-            let data = try await web.request("state", ["after":web.cursor])
+            let data = try await web.request("state", ["after":web.cursor, "type":Self.webDeviceType])
             let snapshot = try JSONDecoder().decode(WebSnapshot.self, from:data)
             if web.peers.map({ [$0.id,$0.name] }) != snapshot.peers.map({ [$0.id,$0.name] }) { web.peers = snapshot.peers }
+            if snapshot.messages.contains(where: { $0.sender != fingerprint }) { webActive() }
             for m in snapshot.messages {
                 let sent = m.sender == fingerprint
                 let peer = sent ? m.recipient : m.sender
@@ -147,6 +153,8 @@ final class AppState {
         saveDirectory = Self.resolveDirectory(defaults)
     }
 
+    /// Laptop or desktop, for this Mac's icon on the web devices.
+    static var webDeviceType: String { modelFamily == "MacBook" ? "laptop" : "desktop" }
     private static let modelFamily: String = {
         let power = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         let sources = IOPSCopyPowerSourcesList(power).takeRetainedValue() as NSArray
@@ -249,8 +257,8 @@ final class AppState {
                 catch { return }
                 await self?.refreshPeers()
                 self?.checkOutbox()
-                if let self, self.web.enrolled, Date.now >= self.nextWebSync {
-                    self.nextWebSync = .now.addingTimeInterval(3)
+                if let self, self.web.enrolled, Date.now >= self.lastWebSync.addingTimeInterval(self.web.syncDelay) {
+                    self.lastWebSync = .now
                     Task { await self.syncWeb() }
                 }
             }
@@ -316,6 +324,7 @@ final class AppState {
                         let scope = url.startAccessingSecurityScopedResource()
                         defer { if scope { url.stopAccessingSecurityScopedResource() } }
                         guard try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max <= 33554432 else { throw HTTPFailure(413) }
+                        webActive()
                         _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":"","file":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()])
                     }
                     await syncWeb()
@@ -423,6 +432,7 @@ final class AppState {
         }
         do {
             if peerID.hasPrefix("web-") {
+                webActive()
                 _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":text])
                 await syncWeb()
                 return true

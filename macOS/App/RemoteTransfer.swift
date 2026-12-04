@@ -29,6 +29,11 @@ final class WebConnection {
     static let service = "https://arcus-transfer.arcus-lqme.workers.dev"
     /// Cloudflare address that answered after the usual ones were intercepted (see EdgeFallback).
     private var edge: String?
+    /// Every request counts against the free service limits: ask every 3 s only for 2 minutes after web activity
+    /// (pairing, sending, receiving), every 30 s while web devices are paired, and every 10 minutes when there are none.
+    private(set) var activeUntil = Date.distantPast
+    func active() { activeUntil = .now.addingTimeInterval(120) }
+    var syncDelay: TimeInterval { Date.now < activeUntil ? 3 : (peers.isEmpty ? 600 : 30) }
 
     /// POSTs to the Arcus service. Failures are `WebFailure`, whose key is in the string catalog.
     func request(_ route: String, _ body: [String:Any], key: String? = nil) async throws -> Data {
@@ -92,19 +97,23 @@ final class WebConnection {
     private static func statusKey(_ status: Int, route: String) -> String {
         switch status {
         case 401: "web_err_unpaired"
-        case 403: route == "enroll" ? "web_err_ticket" : "web_err_rejected"
+        case 400 where route == "enroll", 403 where route == "enroll": "web_err_code"
+        case 403: "web_err_rejected"
         case 404: "web_err_gone"
         case 409: "web_err_conflict"
         case 413: "web_err_file_limit"
         case 429: "web_err_too_many"
+        case 507: "web_err_full"
         default: "web_err_server"
         }
     }
 
-    func enroll(admin: String, id: String, name: String) async throws {
+    /// Registers this Mac. Without a code it starts its own group; with the 8-digit code shown by another of the
+    /// user's devices it joins that device's group, sharing its web devices.
+    func enroll(code: String, id: String, name: String, type: String) async throws {
         let token = SymmetricKey(size:.bits256).withUnsafeBytes { Data($0).map { String(format:"%02x",$0) }.joined() }
         base = Self.service
-        _ = try await request("enroll",["id":id,"name":name,"secret":token],key:admin)
+        _ = try await request("enroll",["id":id,"name":name,"type":type,"secret":token],key:code.filter { !$0.isWhitespace })
         defaults.set(base,forKey:"arcus.webBase");defaults.set(token,forKey:"arcus.webSecret");cursor = 0
     }
     init() {
@@ -122,6 +131,7 @@ final class WebConnection {
     }
     func issue() async throws {
         struct Result: Decodable { let code: String; let expires: Double }
+        active()
         let result = try JSONDecoder().decode(Result.self,from:try await request("code",[:]))
         code = result.code; expires = Date(timeIntervalSince1970:result.expires/1000)
     }
@@ -173,7 +183,8 @@ struct RemoteTransferView: View {
         VStack(alignment:.leading,spacing:14) {
             Text("web_pair_title").font(.title2.bold())
             if !web.enrolled {
-                SecureField("web_ticket",text:$admin)
+                Text("web_join_hint").font(.callout).fixedSize(horizontal: false, vertical: true)
+                TextField("web_ticket",text:$admin)
             } else {
                 Text("web_step").font(.callout)
                 Text(web.base).textSelection(.enabled).font(.callout.monospaced())
@@ -182,7 +193,7 @@ struct RemoteTransferView: View {
                 Task {
                     guard !web.busy else { return }; web.busy = true; defer { web.busy = false }
                     do {
-                        if !web.enrolled { try await web.enroll(admin:admin,id:state.fingerprint,name:state.alias); admin = "" }
+                        if !web.enrolled { try await web.enroll(code:admin,id:state.fingerprint,name:state.alias,type:AppState.webDeviceType); admin = "" }
                         try await web.issue(); web.notice = ""
                     } catch { web.notice = state.webMessage(error) }
                 }

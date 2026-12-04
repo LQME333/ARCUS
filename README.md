@@ -1,10 +1,10 @@
-# Arcus 1.0.0
+# Arcus 1.0.1
 
 Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Es compatible con LocalSend v2. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 
-La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.0:
+La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.1:
 
 | Plataforma | Paquete | Requisitos |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Los paquetes de escritorio superan el límite de 25 MiB de los archivos estátic
 
 ## Cliente web
 
-Abre [Arcus Web](https://arcus-transfer.arcus-lqme.workers.dev). Un Mac o un Huawei registrado genera un código de ocho dígitos en Ajustes → Vincular navegador. Caduca en cinco minutos y se puede usar una sola vez. Esta instalación conecta dispositivos de un grupo privado. Para un grupo propio se puede desplegar el servicio de `web/`. El servicio almacena y puede leer los mensajes y archivos del cliente web. El tráfico entre los clientes nativos por Wi-Fi sigue siendo local. [Configuración y pruebas](web/验收.md).
+Abre [Arcus Web](https://arcus-transfer.arcus-lqme.workers.dev). En cualquier Arcus (Mac, Windows, Linux, Android o HarmonyOS de depuración), pulsa «Web» o «远程» y luego «Mostrar código»: el código de ocho dígitos caduca en cinco minutos y sirve una sola vez. No hace falta cuenta ni credencial. Cada dispositivo que empieza a usar la web crea su propio grupo; otro dispositivo tuyo se une al mismo grupo con el código que muestra el primero. Los grupos están aislados entre sí. El servicio guarda los mensajes y adjuntos web como máximo 7 días (32 MB por archivo, 256 MB por dispositivo cada 7 días) y puede leerlos; el tráfico entre clientes nativos por Wi-Fi sigue siendo local. Los dispositivos registrados antes de 1.0.1 con la clave de la instalación o una credencial siguen en el grupo del propietario. [Política de privacidad](https://arcus-site.arcus-lqme.workers.dev/privacy) · [Configuración y pruebas](web/验收.md).
 
 ## macOS
 
@@ -30,7 +30,7 @@ El proyecto de Xcode está en `macOS/Arcus.xcodeproj` y apunta a macOS 26 o post
 python3 scripts/build-macos.py
 ```
 
-El script instala o actualiza `~/Applications/Arcus.app` y abre la versión recién compilada. Para exportar una copia de distribución, pasa una ruta `.app` que aún esté libre. La aplicación local usa firma ad hoc y los permisos del sandbox de macOS.
+El script instala o actualiza `/Applications/Arcus.app` (o `~/Applications/Arcus.app` si solo existe esa copia) y abre la versión recién compilada. Conviene tener una sola copia instalada para que Spotlight no muestre duplicados. Para exportar una copia de distribución, pasa una ruta `.app` que aún esté libre. La aplicación local usa firma ad hoc y los permisos del sandbox de macOS.
 
 ### Actualizaciones y datos locales
 

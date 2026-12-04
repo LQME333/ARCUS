@@ -29,6 +29,7 @@ ARCUS conecta un Mac y un móvil Huawei en la misma red Wi‑Fi. Descubre dispos
 | **0.5.0** | Se añadió el guardado automático y se rediseñó la interfaz de ambos clientes. El Mac muestra las ofertas bajo el dispositivo, cambia el idioma en el momento y aplica una transición radial al cambiar de tema. Huawei usa una lista de archivos más compacta, permite descartar archivos pendientes con un gesto y extiende el degradado hasta la barra de estado. Ambos clientes comparten la paleta naranja y violeta y el icono de Arcus. |
 | **0.6.0** | Se añadieron el cliente web con servicio en Cloudflare, el cliente de Android y la gestión de dispositivos: alias, contactos sin conexión y conversaciones por dispositivo. |
 | **1.0.0** | Cliente de escritorio para Windows y Linux (x64 y ARM64) con arranque al iniciar sesión y ventana fija. Transferencias por tramos con reanudación y acuses entre todas las plataformas. Acceso al servicio web desde redes que secuestran las IP de Cloudflare, con verificación del certificado. Búsqueda y filtros del chat en escritorio y Android. Errores del servicio web traducidos. Se probaron todas las parejas de plataformas y se corrigieron los fallos B01–B23. |
+| **1.0.1** | El servicio web se abre a todo el mundo: sin credencial de registro, con un grupo aislado por persona, unión de dispositivos con el código de 8 cifras, retención de 7 días y cuotas para no salir del plan gratuito. Consultas adaptativas (3 s tras actividad, 30 s o 10 min en reposo). Nueva interfaz web con iconos por tipo, estado en línea, miniaturas, varios archivos, arrastrar y pegar, progreso y diseño móvil. Política de privacidad actualizada. |
 
 Las versiones 0.1.0 a 0.3.0 fueron compilaciones locales. Para las confirmaciones intermedias y finales, la recuperación del envío requiere ARCUS 0.3.0 o posterior en ambos extremos y que se restablezca el contacto durante los reintentos.
 
@@ -38,7 +39,7 @@ Las versiones 0.1.0 a 0.3.0 fueron compilaciones locales. Para las confirmacione
 2. **Descubrimiento en el Mac.** Tras cambiar de red, el grupo multicast podía seguir intentando anunciarse desde una dirección anterior. Ahora ARCUS recrea el grupo con un reintento si falla el envío del anuncio, además de recuperarlo si falla el grupo.
 3. **Descubrimiento en Huawei.** El cliente abría el puerto antes de llamar a `addMembership`. En el teléfono, `addMembership` volvía a abrirlo y fallaba con «Invalid argument». Se eliminó la apertura previa. Después se observaron anuncios de los dos clientes en la red y se confirmó que el Huawei mostraba el Mac y ambos se registraban.
 4. **Envío desde Descargas y Documentos.** El selector podía usar una referencia vieja del Huawei y descartar el envío tras 15 segundos. El selector pasó a abrirse de forma asíncrona y ARCUS consulta el estado actual del destinatario al pulsar **Enviar archivos**. También se pidió a macOS que active la ventana del selector y se añadió una indicación de selección múltiple.
-5. **Copias duplicadas del Mac.** Se movieron a la Papelera seis copias antiguas, de prueba o de respaldo que sobraban. La copia actual está en `~/Applications/Arcus.app`. El icono verde de la cremallera que aparecía en la búsqueda era la Utilidad de Compresión de macOS.
+5. **Copias duplicadas del Mac.** Se movieron a la Papelera seis copias antiguas, de prueba o de respaldo que sobraban. La copia actual está en `/Applications/Arcus.app`; el 4 de diciembre de 2026 se volvieron a retirar cinco copias duplicadas y `scripts/build-macos.py` pasó a actualizar esa misma copia. El icono verde de la cremallera que aparecía en la búsqueda era la Utilidad de Compresión de macOS.
 
 ## Qué se comprobó
 
@@ -67,7 +68,7 @@ python3 scripts/test-macos-receiver.py
 python3 scripts/test-macos-receiver.py --large --check-timeout
 ```
 
-La compilación local actualiza la copia de uso diario en `~/Applications/Arcus.app`. El 29 de noviembre de 2026 se comprobó que, tras reemplazarla, seguían disponibles la identidad del dispositivo, el historial y el ajuste de guardado automático. Consulta las [reglas de conservación de datos](README.md#actualizaciones-y-datos-locales). Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
+La compilación local actualiza la copia de uso diario en `/Applications/Arcus.app`. El 29 de noviembre de 2026 se comprobó que, tras reemplazarla, seguían disponibles la identidad del dispositivo, el historial y el ajuste de guardado automático. Consulta las [reglas de conservación de datos](README.md#actualizaciones-y-datos-locales). Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
 
 ### Huawei
 

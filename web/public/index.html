@@ -1,5 +1,74 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Arcus</title><link rel="icon" href="/arcus.png"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
-<header><img src="/arcus.png" width="44" height="44" alt=""><h1>Arcus</h1><div class="header-actions"><span id="me" hidden></span><button type="button" id="settings" hidden>改名</button><button type="button" id="refresh">刷新</button></div></header>
-<main><section id="pair"><h2>配对网页版</h2><p>打开 Mac 或手机的 Arcus 设置，点「配对网页版」，输入设备上显示的 8 位配对码。</p><form id="pairForm"><label for="code">配对码</label><input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required><button>配对</button></form></section>
-<section id="prefs" hidden><h2>本浏览器</h2><form id="names"><label for="alias">设备名称</label><input id="alias" maxlength="64" required><button>保存</button></form><div class="danger"><p>删除后，这个浏览器会从所有 Mac 和手机的设备列表中消失，服务器上它的消息和附件也会一并删除。</p><button type="button" id="leave">删除此浏览器</button></div></section>
-<div id="workspace" hidden><section id="devices"><h2>设备</h2><nav></nav></section><section id="chat"><button id="back">‹ 设备</button><h2 id="title">选择设备</h2><ol></ol><form id="compose" hidden><label class="attach" title="发送文件">＋<input id="file" type="file" aria-label="发送文件"></label><input id="draft" placeholder="输入消息" aria-label="输入消息"><button>发送</button></form></section></div><p id="notice" role="status"></p></main></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Arcus</title>
+<link rel="icon" href="/arcus.png">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+
+<header>
+  <img src="/arcus.png" width="40" height="40" alt="">
+  <h1>Arcus</h1>
+  <div class="header-actions">
+    <span id="me" hidden></span>
+    <button type="button" id="settings" class="icon" hidden aria-label="设置" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.8 7.8 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.8 7.8 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.8 7.8 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.8 7.8 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
+    <button type="button" id="refresh" class="icon" aria-label="刷新" title="刷新"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <section id="pair" class="card">
+    <div class="pair-art" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div>
+    <h2>配对网页版</h2>
+    <ol class="steps">
+      <li>在电脑或手机的 Arcus 里点「远程」。</li>
+      <li>输入那台设备上显示的 8 位配对码。</li>
+      <li>之后这个浏览器就能和你的设备互发消息和文件。</li>
+    </ol>
+    <form id="pairForm">
+      <label for="code">配对码</label>
+      <input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" placeholder="12345678" required>
+      <button class="primary">配对</button>
+    </form>
+    <p class="hint">没有 Arcus？在 arcus-site.arcus-lqme.workers.dev 免费下载 Mac、Windows、Linux 和安卓版。附件在服务器上保留 7 天。</p>
+  </section>
+
+  <section id="prefs" class="card" hidden>
+    <h2>本浏览器</h2>
+    <form id="names">
+      <label for="alias">设备名称</label>
+      <input id="alias" maxlength="64" required>
+      <button class="primary">保存</button>
+    </form>
+    <div class="danger">
+      <p>删除后，这个浏览器会从你所有设备的列表中消失，服务器上它的消息和附件也会一并删除。</p>
+      <button type="button" id="leave">删除此浏览器</button>
+    </div>
+  </section>
+
+  <div id="workspace" hidden>
+    <section id="devices" class="card">
+      <h2>我的设备</h2>
+      <nav></nav>
+      <p class="empty" id="noDevices" hidden>还没有设备。在 Arcus 里点「远程」并用配对码加入。</p>
+    </section>
+    <section id="chat" class="card">
+      <div class="chat-head">
+        <button type="button" id="back" class="icon" aria-label="返回设备列表"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <span class="device-icon" id="chatIcon" aria-hidden="true"></span>
+        <div class="chat-title"><h2 id="title">选择设备</h2><span id="status"></span></div>
+      </div>
+      <ol id="messages" aria-live="polite"></ol>
+      <div id="drop" hidden><div>松开即可发送</div></div>
+      <form id="compose" hidden>
+        <label class="attach" title="发送文件" aria-label="发送文件"><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg><input id="file" type="file" multiple aria-label="发送文件"></label>
+        <textarea id="draft" rows="1" placeholder="输入消息，回车发送" aria-label="输入消息"></textarea>
+        <button>发送</button>
+      </form>
+    </section>
+  </div>
+  <p id="notice" role="status"></p>
+</main>
+</html>

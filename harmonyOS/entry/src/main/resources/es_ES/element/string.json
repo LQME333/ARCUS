@@ -501,14 +501,14 @@
     {"name": "web_pair_button", "value": "Añadir dispositivo · Vincular navegador"},
     {"name": "web_pair_title", "value": "Vincular navegador"},
     {"name": "web_pair_address", "value": "Dirección HTTPS del servicio"},
-    {"name": "web_pair_ticket", "value": "Credencial de registro de un solo uso"},
+    {"name": "web_pair_ticket", "value": "Código de otro de tus dispositivos (opcional)"},
     {"name": "web_pair_busy", "value": "Generando…"},
     {"name": "web_pair_new", "value": "Otro código"},
     {"name": "web_pair_show", "value": "Mostrar código"},
     {"name": "web_pair_expired", "value": "El código ha caducado"},
     {"name": "web_pair_hint", "value": "Escríbelo en la web antes de 5 minutos. Solo sirve una vez."},
     {"name": "web_button", "value": "Web"},
-    {"name": "web_pair_step", "value": "Abre esta dirección en el navegador e introduce el código:"},
+    {"name": "web_pair_step", "value": "Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"},
     {"name": "web_err_cert", "value": "No se pudo conectar de forma segura al servicio Arcus: el certificado no es de confianza. Esta red puede estar interceptando el tráfico."},
     {"name": "web_err_dns", "value": "No se encuentra el servicio Arcus. Revisa la red o el DNS."},
     {"name": "web_err_timeout", "value": "El servicio Arcus tardó demasiado en responder. Inténtalo más tarde."},
@@ -518,9 +518,12 @@
     {"name": "web_err_rejected", "value": "El servicio Arcus rechazó la solicitud."},
     {"name": "web_err_gone", "value": "Ese dispositivo web se ha eliminado."},
     {"name": "web_err_conflict", "value": "Esta identidad de dispositivo ya está registrada."},
-    {"name": "web_err_file_limit", "value": "Los dispositivos web aceptan archivos de hasta 32 MB."},
+    {"name": "web_err_file_limit", "value": "Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días."},
     {"name": "web_err_too_many", "value": "Demasiados intentos. Vuelve a intentarlo en 5 minutos."},
     {"name": "web_err_server", "value": "El servicio Arcus no está disponible ahora. Inténtalo más tarde."},
-    {"name": "port_moved", "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."}
+    {"name": "port_moved", "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."},
+    {"name": "web_err_code", "value": "El código es incorrecto o ha caducado; pide otro en el otro dispositivo."},
+    {"name": "web_err_full", "value": "El almacenamiento del servidor está lleno. Inténtalo más tarde."},
+    {"name": "web_pair_join_hint", "value": "Vincula cualquier navegador con este teléfono para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Mostrar código». Si ya usas la web en otro dispositivo, introduce antes el código que muestra para compartir los mismos dispositivos web."}
   ]
 }

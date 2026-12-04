@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://arcus-site.arcus-lqme.workers.dev/sitemap.xml
