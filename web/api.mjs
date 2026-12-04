@@ -32,6 +32,10 @@ export const ENROLL_LIMIT = 20;
  */
 export const TYPES = new Set(['phone','tablet','laptop','desktop']);
 export const ONLINE = 75000;
+/** A device not seen for 7 days (or never since tracking began) can be removed by any device of its group. */
+export const STALE = 7*86400000;
+/** Devices of the apps not seen for 30 days are removed automatically; they rejoin by pressing Start again. */
+export const EXPIRE = 30*86400000;
 const SEEN_WRITE = 1800000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
@@ -50,6 +54,10 @@ export function dispatch(store, key, route, auth, ip, b) {
         run('DELETE FROM codes WHERE expires<?',now-86400000);
         run('DELETE FROM limits WHERE until<?',now);
         run('DELETE FROM enrolls WHERE until<?',now);
+        const gone="SELECT id FROM devices WHERE kind='native' AND seen<?";
+        run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE sender IN ('+gone+') OR recipient IN ('+gone+'))',now-EXPIRE,now-EXPIRE);
+        run('DELETE FROM messages WHERE sender IN ('+gone+') OR recipient IN ('+gone+')',now-EXPIRE,now-EXPIRE);
+        run("DELETE FROM devices WHERE kind='native' AND seen<?",now-EXPIRE);
       });
     }
     // Wrong pairing codes count against the address for 5 minutes, whether a browser or a device entered them.
@@ -101,7 +109,9 @@ export function dispatch(store, key, route, auth, ip, b) {
     if(route==='/api/pair'){
       const group=redeem(b.code);
       const secret=randomBytes(32).toString('hex'), id='web-'+randomUUID();
-      transaction(()=>{run('UPDATE codes SET used=1 WHERE code=?',b.code);run('INSERT INTO devices(id,name,kind,secret,grp,seen) VALUES(?,?,?,?,?,?)',id,'Web','web',hash(secret),group,now);run('DELETE FROM limits WHERE ip=?',ip);});
+      // Browsers name themselves (for example "Chrome · macOS") so they can be told apart in the device lists.
+      const label=typeof b.name==='string'&&b.name.trim()&&b.name.trim().length<=64?b.name.trim():'Web';
+      transaction(()=>{run('UPDATE codes SET used=1 WHERE code=?',b.code);run('INSERT INTO devices(id,name,kind,secret,grp,seen) VALUES(?,?,?,?,?,?)',id,label,'web',hash(secret),group,now);run('DELETE FROM limits WHERE ip=?',ip);});
       return reply(200,{id,secret});
     }
     const me=get('SELECT * FROM devices WHERE secret=? AND active=1',hash(auth));
@@ -109,6 +119,9 @@ export function dispatch(store, key, route, auth, ip, b) {
     (store.seen??=new Map()).set(me.id,now);
     if(!(me.seen>now-SEEN_WRITE)) run('UPDATE devices SET seen=? WHERE id=?',now,me.id);
     const member=id=>get('SELECT * FROM devices WHERE id=? AND grp=? AND active=1',String(id),me.grp);
+    const stale=p=>!(store.seen.get(p.id)>now-ONLINE) && !(Math.max(store.seen.get(p.id)??0,p.seen??0)>now-STALE);
+    // Apps remove browsers at any time; any device removes another device of its group that has gone stale.
+    const removable=p=>p.id!==me.id && ((me.kind==='native' && p.kind==='web') || stale(p));
     if(route==='/api/code' && me.kind==='native'){
       let code;do{code=String(randomInt(100000000)).padStart(8,'0')}while(get('SELECT code FROM codes WHERE code=?',code));
       run('UPDATE codes SET expires=? WHERE issuer=? AND used=0 AND expires>?',now,me.id,now);
@@ -121,7 +134,7 @@ export function dispatch(store, key, route, auth, ip, b) {
       if(me.kind==='native' && TYPES.has(b.type) && b.type!==me.type) run('UPDATE devices SET type=? WHERE id=?',b.type,me.id);
       const peers=all('SELECT id,name,kind,type,seen FROM devices WHERE kind<>? AND grp=? AND active=1 ORDER BY name,id',me.kind,me.grp).map(p=>{
         const recent=store.seen.get(p.id);
-        return {id:p.id,name:p.name,type:p.kind==='web'?'web':(p.type??null),seen:Math.max(recent??0,p.seen??0)||null,online:recent>now-ONLINE};
+        return {id:p.id,name:p.name,type:p.kind==='web'?'web':(p.type??null),seen:Math.max(recent??0,p.seen??0)||null,online:recent>now-ONLINE,removable:removable(p)};
       });
       const messages=all('SELECT seq,id,sender,recipient,body,date,file,coalesce(length(bytes),(SELECT sum(length(data)) FROM parts WHERE parts.seq=messages.seq),0) AS size FROM messages WHERE (sender=? OR recipient=?) AND seq>? ORDER BY seq LIMIT 100',me.id,me.id,after);
       return reply(200,{id:me.id,name:me.name,peers,messages});
@@ -134,15 +147,18 @@ export function dispatch(store, key, route, auth, ip, b) {
       }
       run('UPDATE devices SET name=? WHERE id=?',name(b.name),target);return reply(200,{ok:true});
     }
-    // Deleting a web device removes its identity and every message or attachment it sent or received.
-    const forget=id=>transaction(()=>{
+    // Removing a device deletes its identity and every message or attachment it sent or received.
+    const forget=id=>{transaction(()=>{
       run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE sender=? OR recipient=?)',id,id);
       run('DELETE FROM messages WHERE sender=? OR recipient=?',id,id);
-      run("DELETE FROM devices WHERE id=? AND kind='web'",id);
-    });
-    if(route==='/api/remove' && me.kind==='native'){
-      const peer=String(b.peer);
-      if(member(peer)?.kind==='web')forget(peer);
+      run('DELETE FROM devices WHERE id=?',id);
+    });store.seen.delete(id)};
+    if(route==='/api/remove'){
+      const target=member(b.peer);
+      if(target){
+        if(!removable(target))fail(403,me.kind==='native'?'只能移除网页设备，或 7 天以上没有上线的设备':'只能移除 7 天以上没有上线的设备');
+        forget(target.id);
+      }
       return reply(200,{ok:true});
     }
     if(route==='/api/leave' && me.kind==='web'){forget(me.id);return reply(200,{ok:true})}

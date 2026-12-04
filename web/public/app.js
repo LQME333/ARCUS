@@ -2,6 +2,16 @@
 // Arcus Web: pair this browser with one of your devices, then exchange messages and files with every device in
 // your group. History is kept in this browser (IndexedDB); the service keeps messages and attachments for 7 days.
 const $=s=>document.querySelector(s);
+const REMOVED='这个浏览器已被你的另一台设备移除，需要重新配对。';
+/** A readable name for this browser, such as "Chrome · macOS", so it can be told apart in the device lists. */
+function browserName(){
+  const ua=navigator.userAgent;
+  const browser=/HuaweiBrowser/.test(ua)?'华为浏览器':/MicroMessenger/.test(ua)?'微信':/QQBrowser/.test(ua)?'QQ 浏览器':/UCBrowser/.test(ua)?'UC 浏览器':
+    /Edg\//.test(ua)?'Edge':/OPR\//.test(ua)?'Opera':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'浏览器';
+  const system=/HarmonyOS|OpenHarmony/.test(ua)?'HarmonyOS':/Android/.test(ua)?'Android':/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':
+    /Windows/.test(ua)?'Windows':/Mac OS X|Macintosh/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'';
+  return system?browser+' · '+system:browser;
+}
 let session=JSON.parse(localStorage.getItem('arcus.session')||'null'), peer='', peers=[], cursor=0, pendingSync=null, cache=[];
 const database=new Promise((resolve,reject)=>{
   const req=indexedDB.open('arcus-chat',1);
@@ -21,7 +31,7 @@ function display(){const connected=!!session;$('#pair').hidden=connected;$('#set
 function error(e){$('#notice').textContent=e.message}
 async function api(path,body={}){
   const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body)});
-  if(!response.ok){if(response.status===401)await reset();throw Error((await response.json()).error)}
+  if(!response.ok){if(response.status===401){await reset();throw Error(REMOVED)}throw Error((await response.json()).error)}
   return path==='file'?response.blob():response.json();
 }
 // Forget this browser's identity and its cached conversations, e.g. after removal from another device.
@@ -98,7 +108,7 @@ function devices(){
     b.append(badge,text);
     if(p.id!==peer&&unread(p.id)){const dot=element('span','unread');dot.title='有新消息';b.append(dot)}
     b.setAttribute('aria-current',String(p.id===peer));
-    b.onclick=()=>{peer=p.id;$('#workspace').classList.add('opened');devices();draw(true).catch(error)};
+    b.onclick=()=>{if(peer!==p.id)$('#messages').replaceChildren();peer=p.id;$('#workspace').classList.add('opened');devices();draw(true).catch(error)};
     nav.append(b);
   }
 }
@@ -109,6 +119,7 @@ function head(){
   const badge=$('#chatIcon');badge.replaceChildren();badge.className='device-icon'+(target?.online?' on':'');
   if(target)badge.append(icon(target.type));
   $('#compose').hidden=!target;
+  $('#remove').hidden=!target?.removable;
 }
 
 // Image attachments show as thumbnails, fetched once per page and kept as object URLs.
@@ -152,6 +163,7 @@ async function draw(jump){
     li.append(m.file?attachment(m):element('div','bubble',m.body),element('span','time',timeText.format(date)));
     nodes.push(li);
   }
+  if(!conversation.length&&peers.some(x=>x.id===peer))nodes.push(element('li','empty-chat','还没有消息。发一条试试，或者把文件拖到这里。'));
   const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;
   list.replaceChildren(...nodes);
   if(jump||atBottom)list.scrollTop=list.scrollHeight;
@@ -187,7 +199,7 @@ function upload(body,name){
     x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('Authorization','Bearer '+session.secret);
     x.upload.onprogress=e=>{if(e.lengthComputable)$('#notice').textContent=`正在发送 ${name}… ${Math.round(e.loaded/e.total*100)}%`};
     x.onload=()=>{let data={};try{data=JSON.parse(x.responseText)}catch{}
-      if(x.status>=200&&x.status<300)resolve(data);else{if(x.status===401)reset();reject(Error(data.error||'发送失败'))}};
+      if(x.status>=200&&x.status<300)resolve(data);else if(x.status===401){reset();reject(Error(REMOVED))}else reject(Error(data.error||'发送失败'))};
     x.onerror=()=>reject(Error('网络连接失败，请稍后重试'));
     x.send(JSON.stringify(body));
   });
@@ -237,7 +249,7 @@ $('#refresh').onclick=async () => {
 $('#pairForm').onsubmit=async e=>{
   e.preventDefault();
   try{
-    session=await api('pair',{code:$('#code').value.replace(/\s/g,'')});localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
+    session=await api('pair',{code:$('#code').value.replace(/\s/g,''),name:browserName()});localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
     peers=[];cursor=0;$('#code').value='';$('#notice').textContent='';display();await sync();
   }catch(e){error(e)}
 };
@@ -248,6 +260,13 @@ $('#leave').onclick=async()=>{
   if(!confirm('再次确认：删除后无法恢复。之后这个浏览器需要新的配对码才能再次使用。'))return;
   const leave=$('#leave');leave.disabled=true;
   try{await api('leave');await reset();$('#notice').textContent='此浏览器已删除'}catch(e){error(e)}finally{leave.disabled=false}
+};
+// Devices that have not been online for a week (an old identity after a reinstall, a retired computer) can be removed.
+$('#remove').onclick=async()=>{
+  const target=peers.find(x=>x.id===peer);if(!target)return;
+  const since=target.seen?ago(target.seen):'没有在线记录';
+  if(!confirm(`移除「${target.name}」？\n\n状态：${since}。移除后它会从你所有设备的列表中消失，和它之间的消息也会删除。\n如果它其实还在用，在它的 Arcus 里点「远程」就能重新加入。`))return;
+  try{await api('remove',{peer:target.id});peer='';$('#notice').textContent=`已移除「${target.name}」`;await sync();devices();await draw(true)}catch(e){error(e)}
 };
 $('#back').onclick=()=>{$('#workspace').classList.remove('opened');devices()};
 

@@ -211,3 +211,52 @@ test('device type and online status: reported on enroll or poll, written rarely,
     await rm(dir,{recursive:true});
   }
 });
+
+test('removing stale devices, automatic expiry after 30 days and browser names', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'arcus-test-'));
+  const start=async()=>{const c=spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});const [r]=await once(c.stdout,'data');return {c,base:'http://127.0.0.1:'+r.toString().match(/port: (\d+)/)[1]}};
+  let {c:child,base}=await start();
+  try {
+    const api=async(path,body={},token='')=>{
+      const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+      return {status:r.status,...await r.json()};
+    };
+    const device=(name,type)=>({id:randomUUID(),secret:randomBytes(32).toString('hex'),name,type});
+    const phone=device('Phone','phone'), oldPhone=device('Phone','phone'), laptop=device('Laptop','laptop');
+    assert.equal((await api('enroll',phone)).status,200);
+    for(const d of [oldPhone,laptop]) assert.equal((await api('enroll',d,(await api('code',{},phone.secret)).code)).status,200);
+    const web=await api('pair',{code:(await api('code',{},phone.secret)).code,name:'Chrome · macOS'});
+    const web2=await api('pair',{code:(await api('code',{},phone.secret)).code,name:'x'.repeat(80)});
+    let peers=(await api('state',{},phone.secret)).peers;
+    assert.deepEqual(peers.map(p=>p.name).sort(),['Chrome · macOS','Web']);
+    // The old identity has not been seen for 8 days: anyone in the group may remove it; active devices are protected.
+    const database=new DatabaseSync(join(dir,'devices.db'));
+    database.prepare('UPDATE devices SET seen=? WHERE id=?').run(Date.now()-8*86400000,oldPhone.id);
+    peers=(await api('state',{},web.secret)).peers;
+    assert.equal(peers.find(p=>p.id===oldPhone.id).removable,true);
+    assert.equal(peers.find(p=>p.id===laptop.id).removable,false);
+    assert.equal((await api('remove',{peer:laptop.id},web.secret)).status,403);
+    assert.equal((await api('remove',{peer:phone.id},laptop.secret)).status,403);
+    assert.equal((await api('remove',{peer:web2.id},web.secret)).status,403);
+    assert.equal((await api('remove',{peer:web2.id},laptop.secret)).status,200);
+    assert.equal((await api('remove',{peer:oldPhone.id},web.secret)).status,200);
+    assert.equal((await api('state',{},oldPhone.secret)).status,401);
+    assert.deepEqual((await api('state',{},web.secret)).peers.map(p=>p.id).sort(),[phone.id,laptop.id].sort());
+    // A device not seen for 31 days is removed automatically with its messages; it can enroll again.
+    await api('send',{id:randomUUID(),to:laptop.id,body:'to laptop'},web.secret);
+    database.prepare('UPDATE devices SET seen=? WHERE id=?').run(Date.now()-31*86400000,laptop.id);
+    database.close();
+    child.kill(); await once(child,'exit');
+    ({c:child,base}=await start());
+    assert.equal((await api('state',{},phone.secret)).status,200);
+    const left=new DatabaseSync(join(dir,'devices.db'));
+    assert.equal(left.prepare('SELECT count(*) AS n FROM devices WHERE id=?').get(laptop.id).n,0);
+    assert.equal(left.prepare('SELECT count(*) AS n FROM messages WHERE recipient=?').get(laptop.id).n,0);
+    left.close();
+    assert.equal((await api('enroll',laptop,(await api('code',{},phone.secret)).code)).status,200);
+    assert.ok((await api('state',{},web.secret)).peers.some(p=>p.id===laptop.id));
+  } finally {
+    if(child.exitCode===null && child.signalCode===null){child.kill(); await once(child,'exit');}
+    await rm(dir,{recursive:true});
+  }
+});

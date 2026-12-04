@@ -63,7 +63,8 @@
   <p>以下内容<strong>不适用于华为应用市场版</strong>。Mac、Windows、Linux、Android 版和网页版提供可选的“远程 / 网页版”功能。只有你在设备上配对网页版后，相关消息才会经过 Arcus 网页服务转发（运行在 Cloudflare 上）：</p>
   <ul>
     <li>不需要账号。你的设备和浏览器组成一个只属于你的“组”，其他人的设备看不到、也无法联系你的组。</li>
-    <li>服务保存组内设备和浏览器的名称、随机标识、设备类型（手机、平板、电脑或浏览器）和最后在线时间，用来显示设备列表和在线状态。</li>
+    <li>服务保存组内设备和浏览器的名称、随机标识、设备类型（手机、平板、电脑或浏览器）和最后在线时间，用来显示设备列表和在线状态。浏览器配对时会用浏览器和系统的名称命名自己（例如“Chrome · macOS”），之后可以改名。</li>
+    <li>超过 30 天没有上线的 App 设备会被自动移除；超过 7 天没有上线的设备，你组里的任何设备都可以手动移除。移除时它的消息和附件一并删除。</li>
     <li>发给网页设备或由网页设备发出的消息和附件保存在服务上，<strong>最多 7 天后自动删除</strong>；删除该网页设备时会立即一并删除。单个附件最大 32 MB，每台设备 7 天内最多发送 256 MB。</li>
     <li>为防止滥用，配对码输错过多时会临时记录来源 IP 地址，5 分钟后删除；同一网络注册新设备的次数按 IP 地址计数，1 小时后删除。</li>
     <li>局域网内设备之间的传输始终不经过该服务。</li>
@@ -77,7 +78,7 @@
 
   <h2 id="en">Privacy Policy (English summary)</h2>
   <p><strong>The HarmonyOS edition on AppGallery only uses your local network.</strong> It never contacts an Arcus server and sends nothing to the developer. To let devices find each other it shares, only inside your local network, the device name, type and model, a random device ID and its local IP address and port. Files, messages and clipboard text (only when you turn clipboard sync on) go directly from one device to another. Chats, attachments and settings stay in the app's data on your device; uninstalling Arcus removes them.</p>
-  <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. No account is needed: your devices and browsers form a group of their own that nobody else can see. It keeps each device's name, random ID, type and last-seen time, and the messages and attachments of web devices for at most 7 days (they are deleted at once when you remove that web device). It keeps the IP address of repeated failed pairing attempts for 5 minutes and counts new registrations per IP address for 1 hour. Questions: <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a>.</p>
+  <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. No account is needed: your devices and browsers form a group of their own that nobody else can see. It keeps each device's name (browsers name themselves after the browser and system, such as "Chrome · macOS"), random ID, type and last-seen time; app devices not seen for 30 days are removed automatically, and any device of the group can remove one not seen for 7 days. It keeps the messages and attachments of web devices for at most 7 days (they are deleted at once when you remove that web device). It keeps the IP address of repeated failed pairing attempts for 5 minutes and counts new registrations per IP address for 1 hour. Questions: <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a>.</p>
 </main>
 
 <footer>

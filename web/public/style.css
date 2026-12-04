@@ -73,7 +73,8 @@ nav button[aria-current=true]{background:var(--well-strong)}
 
 #chat{position:relative;display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
 .chat-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
-.chat-title{display:flex;flex-direction:column;min-width:0}
+.chat-title{display:flex;flex-direction:column;min-width:0;flex:1}
+#remove{color:var(--danger)}
 #title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #status{font-size:.8rem;color:var(--muted)}
 #back{display:none}
@@ -81,6 +82,7 @@ nav button[aria-current=true]{background:var(--well-strong)}
 #messages{flex:1;overflow:auto;list-style:none;margin:0;padding:14px 18px;display:flex;flex-direction:column;gap:4px}
 #messages li{display:flex;flex-direction:column;align-items:flex-start;max-width:78%}
 #messages li.out{align-self:flex-end;align-items:flex-end}
+#messages li.empty-chat{align-self:center;max-width:none;margin:auto;color:var(--muted);font-size:.9rem;text-align:center}
 #messages li.day{align-self:center;max-width:none;font-size:.78rem;color:var(--muted);margin:12px 0 4px;padding:2px 10px;border-radius:999px;background:var(--well)}
 .bubble{padding:8px 13px;border-radius:18px;background:var(--well-strong);white-space:pre-wrap;overflow-wrap:anywhere;border-bottom-left-radius:6px}
 li.out .bubble{color:#fff;background:var(--gradient);border-bottom-left-radius:18px;border-bottom-right-radius:6px}
