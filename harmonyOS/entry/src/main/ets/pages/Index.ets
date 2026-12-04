@@ -1,3 +1,4 @@
+import { LAN_ONLY } from '../common/Edition';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { bundleManager } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode } from '@kit.ArkUI';
@@ -140,7 +141,9 @@ struct Index {
           this.settingsButton()
           Text(this.view.alias !== '' ? this.view.alias : $r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.ink')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          this.webButton()
+          if (!LAN_ONLY) {
+            this.webButton()
+          }
           if (this.view.windowPinAvailable) {
             this.pinButton()
           }
@@ -300,7 +303,9 @@ struct Index {
     Row({ space: 10 }) {
       this.settingsButton()
       Blank()
-      this.webButton()
+      if (!LAN_ONLY) {
+        this.webButton()
+      }
       this.themeButton()
     }
     .width('100%')
@@ -689,7 +694,7 @@ struct Index {
       }
       Text($r('app.string.timed_receive_help')).fontSize(13).fontColor($r('app.color.muted'))
         .padding({ left: 12, right: 12 })
-      if (!this.view.desktopTray && canIUse('SystemCapability.Push.PushService')) {
+      if (!LAN_ONLY && !this.view.desktopTray && canIUse('SystemCapability.Push.PushService')) {
         Button($r('app.string.push_pairing'))
           .buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent'))
           .onClick((): void => { void this.service?.copyPushPairing(); })

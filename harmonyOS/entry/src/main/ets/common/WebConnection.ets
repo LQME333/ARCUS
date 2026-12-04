@@ -1,3 +1,4 @@
+import { LAN_ONLY } from './Edition';
 import { http, connection } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
@@ -52,7 +53,8 @@ export class WebConnection {
     this.secret = prefs.getSync('webSecret','') as string;
     this.cursor = prefs.getSync('webCursor',0) as number;
   }
-  get enrolled(): boolean { return this.secret.length > 0; }
+  /** Never true in the LAN-only AppGallery edition, so nothing is synced or sent to the web service. */
+  get enrolled(): boolean { return !LAN_ONLY && this.secret.length > 0; }
   async request(route: string, body: WebRequest, key: string = this.secret, base: string = this.base): Promise<string> {
     if (!/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+$/.test(base)) {
       throw new Error('web_err_offline');

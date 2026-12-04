@@ -1,1 +1,11 @@
-{ "apiType": "stageMode", "targets": [{ "name": "default" }] }
+{
+  "apiType": "stageMode",
+  // LAN_ONLY: the AppGallery edition (release builds) only uses the local network and never contacts a server.
+  // Debug builds keep the web pairing and Push Kit pairing used for development.
+  "buildOption": { "arkOptions": { "buildProfileFields": { "LAN_ONLY": false } } },
+  "buildOptionSet": [
+    { "name": "debug", "arkOptions": { "buildProfileFields": { "LAN_ONLY": false } } },
+    { "name": "release", "arkOptions": { "buildProfileFields": { "LAN_ONLY": true } } }
+  ],
+  "targets": [{ "name": "default" }]
+}

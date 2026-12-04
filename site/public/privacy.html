@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Arcus 隐私政策</title>
+<link rel="icon" href="/img/arcus.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .policy { max-width: 760px; margin: 0 auto; padding: 32px 22px 24px; line-height: 1.75; }
+  .policy h1 { font-size: 2rem; margin: 10px 0 4px; }
+  .policy h2 { font-size: 1.25rem; margin: 34px 0 8px; }
+  .policy h3 { font-size: 1.05rem; margin: 20px 0 6px; }
+  .policy p, .policy li { color: var(--muted); }
+  .policy strong { color: var(--ink); }
+  .policy table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.92rem; }
+  .policy th, .policy td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(201, 176, 255, 0.18); vertical-align: top; }
+  .policy th { color: var(--ink); font-weight: 600; }
+  .policy td { color: var(--muted); }
+  .policy a { color: var(--accent-text); }
+  .policy .meta { font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/"><img src="/img/arcus.svg" width="32" height="32" alt=""><span>Arcus</span></a>
+  <nav><a href="/">首页</a><a href="#en">English</a></nav>
+</header>
+
+<main class="policy">
+  <h1>Arcus 隐私政策</h1>
+  <p class="meta">生效日期：2026 年 12 月 4 日</p>
+
+  <p>Arcus 让同一个 Wi-Fi 下的设备之间直接传文件、聊天和同步剪贴板。Arcus 不需要注册账号，不包含广告、统计分析或其他第三方数据收集组件。本政策说明 Arcus 处理哪些信息、为什么处理以及保存在哪里。</p>
+
+  <h2>一、华为应用市场版（HarmonyOS）</h2>
+  <p><strong>华为应用市场版只使用局域网功能，不连接任何 Arcus 服务器，也不向开发者发送任何信息。</strong>开发者无法获取你的设备信息、文件、聊天内容或剪贴板内容。</p>
+
+  <h3>1. 在局域网内交换的信息</h3>
+  <p>为了让同一网络中的设备互相发现，Arcus 会在当前局域网内发送和接收以下信息：设备名称（可在设置中修改）、设备类型和型号、Arcus 为本机随机生成的设备标识，以及本机在局域网中的 IP 地址和端口。这些信息只发送到同一局域网中运行 Arcus 或兼容 LocalSend 协议的设备，不会离开你的局域网。</p>
+  <p>你发送的文件、聊天消息和附件直接从一台设备传到另一台设备，不经过任何服务器。接收文件前，默认会先请你确认；开启“自动保存”后才会自动接收。</p>
+
+  <h3>2. 剪贴板</h3>
+  <p>剪贴板同步默认关闭。只有你在 Arcus 中开启后，Arcus 才会在你点击系统“粘贴”按钮时读取剪贴板中的文字，并发送给同一局域网中同样开启了剪贴板同步的设备；收到的文字会写入本机剪贴板。你可以随时关闭。</p>
+
+  <h3>3. 保存在本机的信息</h3>
+  <p>以下信息只保存在本机的 Arcus 应用数据中，不会上传：设备名称和随机设备标识、见过的设备列表及你设置的备注名、聊天记录和附件副本、未读标记、已接收文件列表和各项设置。你保存到“下载”或其他文件夹的文件由系统文件管理，不受 Arcus 控制。</p>
+  <p>你可以在聊天中“清空记录”或“删除设备”来删除对应内容；卸载 Arcus 会删除全部应用数据。</p>
+
+  <h3>4. 权限说明</h3>
+  <table>
+    <tr><th>权限</th><th>用途</th></tr>
+    <tr><td>网络访问（ohos.permission.INTERNET）</td><td>在局域网内发现设备、传输文件和消息。不用于访问互联网服务器。</td></tr>
+    <tr><td>获取网络信息（ohos.permission.GET_NETWORK_INFO）</td><td>判断是否连接 Wi-Fi，并获取本机在局域网中的地址。</td></tr>
+    <tr><td>后台持续运行（ohos.permission.KEEP_BACKGROUND_RUNNING）</td><td>仅在你开启“接收时段”后，在设定时间内于后台继续接收文件和消息。</td></tr>
+    <tr><td>持久化文件访问（ohos.permission.FILE_ACCESS_PERSIST）</td><td>记住你选择的保存位置，下次自动保存时无需重新选择。</td></tr>
+    <tr><td>窗口置顶（ohos.permission.WINDOW_TOPMOST）</td><td>仅在电脑等大屏设备上，你点击“固定”时让 Arcus 窗口保持在最前。</td></tr>
+  </table>
+  <p>发送图片或文件时，Arcus 使用系统的文件和图片选择器，只能访问你选中的内容。</p>
+
+  <h2>二、其他版本的“远程”与网页版</h2>
+  <p>以下内容<strong>不适用于华为应用市场版</strong>。Mac、Windows、Linux、Android 版和网页版提供可选的“远程 / 网页版”功能。只有你在设备上配对网页版后，相关消息才会经过 Arcus 网页服务转发（运行在 Cloudflare 上）：</p>
+  <ul>
+    <li>服务保存网页设备的名称、随机标识，以及发给网页设备或由网页设备发出的消息和附件，直到你删除该网页设备；删除时一并删除。</li>
+    <li>为防止滥用，配对码输错过多时会临时记录来源 IP 地址，5 分钟后删除。</li>
+    <li>局域网内设备之间的传输始终不经过该服务。</li>
+  </ul>
+
+  <h2>三、未成年人</h2>
+  <p>Arcus 不会有意收集任何人的个人信息，包括未成年人。未成年人请在监护人同意和指导下使用。</p>
+
+  <h2>四、政策更新与联系方式</h2>
+  <p>本政策如有变更，会在本页面更新并修改生效日期。如有问题或建议，请在 <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a> 联系我们。Arcus 的源代码公开在 <a href="https://github.com/LQME333/ARCUS">GitHub</a>，可以查看上述说明的实现。</p>
+
+  <h2 id="en">Privacy Policy (English summary)</h2>
+  <p><strong>The HarmonyOS edition on AppGallery only uses your local network.</strong> It never contacts an Arcus server and sends nothing to the developer. To let devices find each other it shares, only inside your local network, the device name, type and model, a random device ID and its local IP address and port. Files, messages and clipboard text (only when you turn clipboard sync on) go directly from one device to another. Chats, attachments and settings stay in the app's data on your device; uninstalling Arcus removes them.</p>
+  <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. It keeps the web device's name and its messages and attachments until you remove that web device, and keeps the IP address of repeated failed pairing attempts for 5 minutes. Questions: <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a>.</p>
+</main>
+
+<footer>
+  <img src="/img/arcus.svg" width="22" height="22" alt="">
+  <span>Arcus 1.0.0</span>
+</footer>
+</body>
+</html>
