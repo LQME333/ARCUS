@@ -53,7 +53,7 @@ npm run package:linux && npm run tar:linux
 
 ## Android
 
-El código está en `android/`. `zsh scripts/build-android.sh` compila el APK con el SDK de Android sin Gradle y lo firma. Con `--install`, lo instala con `adb install -r`, que conserva los datos.
+El código está en `android/`. `zsh scripts/build-android.sh` compila el APK de depuración con el SDK de Android sin Gradle. Con `--install`, lo instala con `adb install -r`, que conserva los datos. Con `--release`, compila el APK de publicación y lo firma con la clave de `~/.android/arcus-release.jks` (o `$ARCUS_KEYSTORE`); `apksigner` pide la contraseña en la terminal. La clave y su contraseña nunca van al repositorio.
 
 ## HarmonyOS
 
