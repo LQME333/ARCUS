@@ -2,11 +2,23 @@
 // Download page: language switch, suggested platform and reveal-on-scroll.
 const strings = {
   es: {
-    nav_download: 'Descargar', nav_features: 'Funciones', nav_faq: 'Preguntas',
+    nav_download: 'Descargar', nav_screens: 'Capturas', nav_features: 'Funciones', nav_faq: 'Preguntas',
     hero_title: 'Pasa archivos entre<br>tus dispositivos, directo.',
     hero_text: 'Se encuentran solos en la misma Wi‑Fi. Sin cuentas, sin cables y sin pasar por la nube.',
     cta_download: 'Descargar gratis', cta_web: 'Abrir la versión web',
-    hero_meta: '1.0.1 · macOS · Windows · Linux · Android · HarmonyOS · Web',
+    hero_meta: 'Versión 1.0.1 para macOS, Windows, Linux, Android, HarmonyOS y la web.',
+    alt_pc: 'Arcus en un ordenador: dispositivos cercanos y archivos recibidos', alt_tablet: 'Arcus en una tableta',
+    alt_phone: 'Arcus en un teléfono: dispositivos Mac, Windows, Linux y Android conectados',
+    shots_title: 'El mismo Arcus en cada dispositivo', shots_lead: 'Teléfono, tableta y ordenador comparten la misma interfaz: no hay nada nuevo que aprender.',
+    tab_phone: 'Teléfono', tab_tablet: 'Tableta', tab_pc: 'Ordenador',
+    cap_phone_devices: 'Los dispositivos Mac, Windows, Linux y Android de tu Wi‑Fi aparecen solos.',
+    cap_phone_chat: 'Escribe a tu propio ordenador y envía fotos y archivos en el mismo chat.',
+    cap_tablet_home: 'A la izquierda, los dispositivos cercanos; a la derecha, los archivos recibidos.',
+    cap_tablet_chat: 'Chatea en pantalla grande con vista previa de imágenes.',
+    cap_dark: 'Modo oscuro según el sistema.',
+    cap_pc_desktop: 'En el ordenador funciona en una ventana pequeña que puedes fijar encima.',
+    cap_pc_chat: 'Mensajes y adjuntos, con el historial guardado en el equipo.',
+    f7_t: 'Compatible con LocalSend', f7_d: 'También intercambia archivos con dispositivos que usan LocalSend.',
     dl_title: 'Descarga Arcus', privacy: 'Privacidad', dl_github: 'También puedes descargar todos los paquetes o ver el código fuente en <a href="https://github.com/LQME333/ARCUS/releases/latest">GitHub</a>.', dl_lead: 'Versión 1.0.1, gratis. Todas las plataformas se envían archivos y chatean entre sí.',
     req_mac: 'Chip de Apple · macOS 26 o posterior', note_mac: 'Si macOS la bloquea: Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente.',
     req_android: 'Android 10 o posterior', note_android: 'Permite instalar apps de esta fuente cuando Android lo pida. Si tenías la beta 0.6.0, desinstálala antes.',
@@ -28,11 +40,23 @@ const strings = {
     q4: '¿Es segura la versión web?', a4: 'Los mensajes de la versión web pasan por el servicio de Arcus y solo los reciben los dispositivos que vinculaste. Las transferencias en la red local nunca pasan por un servidor.'
   },
   en: {
-    nav_download: 'Download', nav_features: 'Features', nav_faq: 'FAQ',
+    nav_download: 'Download', nav_screens: 'Screenshots', nav_features: 'Features', nav_faq: 'FAQ',
     hero_title: 'Send files between<br>your devices, directly.',
     hero_text: 'Devices on the same Wi‑Fi find each other. No accounts, no cables, no cloud in between.',
     cta_download: 'Download free', cta_web: 'Open web version',
-    hero_meta: '1.0.1 · macOS · Windows · Linux · Android · HarmonyOS · Web',
+    hero_meta: 'Version 1.0.1 for macOS, Windows, Linux, Android, HarmonyOS and the web.',
+    alt_pc: 'Arcus on a computer: nearby devices and received files', alt_tablet: 'Arcus on a tablet',
+    alt_phone: 'Arcus on a phone: Mac, Windows, Linux and Android devices online',
+    shots_title: 'The same Arcus on every device', shots_lead: 'Phone, tablet and computer share one interface, so there is nothing new to learn.',
+    tab_phone: 'Phone', tab_tablet: 'Tablet', tab_pc: 'Computer',
+    cap_phone_devices: 'Mac, Windows, Linux and Android devices on your Wi‑Fi show up on their own.',
+    cap_phone_chat: 'Message your own computer and send photos and files in the same chat.',
+    cap_tablet_home: 'Nearby devices on the left, received files on the right.',
+    cap_tablet_chat: 'Chat on the big screen with image previews.',
+    cap_dark: 'Dark mode follows your system.',
+    cap_pc_desktop: 'On a computer it runs in a small window you can pin on top.',
+    cap_pc_chat: 'Messages and attachments, with history kept on the device.',
+    f7_t: 'Works with LocalSend', f7_d: 'Also swaps files with devices running LocalSend.',
     dl_title: 'Download Arcus', privacy: 'Privacy', dl_github: 'You can also download every package or browse the source code on <a href="https://github.com/LQME333/ARCUS/releases/latest">GitHub</a>.', dl_lead: 'Version 1.0.1, free. Every platform can send files and chat with every other.',
     req_mac: 'Apple silicon · macOS 26 or later', note_mac: 'If macOS blocks it: System Settings → Privacy & Security → Open Anyway.',
     req_android: 'Android 10 or later', note_android: 'Allow apps from this source when Android asks. If you had the 0.6.0 beta, uninstall it first.',
@@ -56,11 +80,15 @@ const strings = {
 };
 const original = {};
 document.querySelectorAll('[data-i18n]').forEach(el => { original[el.dataset.i18n] = el.innerHTML; });
+document.querySelectorAll('[data-i18n-alt]').forEach(el => { original[el.dataset.i18nAlt] = el.alt; });
 
 function apply(lang) {
   const table = strings[lang] || {};
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.innerHTML = table[el.dataset.i18n] ?? original[el.dataset.i18n];
+  });
+  document.querySelectorAll('[data-i18n-alt]').forEach(el => {
+    el.alt = table[el.dataset.i18nAlt] ?? original[el.dataset.i18nAlt];
   });
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.title = lang === 'es' ? 'Arcus · Archivos entre tus dispositivos' :
@@ -86,9 +114,25 @@ if (card) {
   if (direct) document.getElementById('smart').href = direct.getAttribute('href');
 }
 
-const observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
-  for (const entry of entries) if (entry.isIntersecting) { entry.target.classList.add('shown'); observer.unobserve(entry.target); }
-}, { threshold: 0.12 }) : null;
-document.querySelectorAll('.card, .feature, details').forEach(el => {
-  if (observer) { el.classList.add('reveal'); observer.observe(el); }
+// Screenshot tour: phone / tablet / computer tabs, with arrow keys between tabs.
+const tabs = [...document.querySelectorAll('.switch [role="tab"]')];
+function show(tab) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  }
+}
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => show(tab));
+  tab.addEventListener('keydown', e => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    show(next); next.focus();
+  });
 });
+// Open the tab for the visitor's own kind of device.
+const kind = /iPad|Tablet|MatePad/i.test(ua) ? 'tablet' : /Mobile|Android|HarmonyOS/i.test(ua) ? 'phone' : 'pc';
+show(document.getElementById('tab-' + kind));
