@@ -1,3 +1,4 @@
+import { LAN_ONLY } from './Edition';
 import { WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
 import { common, ConfigurationConstant, wantAgent } from '@kit.AbilityKit';
@@ -159,7 +160,8 @@ export class Runtime {
       explained: this.preferences.getSync('explained', false) as boolean,
       preview: '', flash: false, peers: [], recent: [], notice: '',
       autoSave: this.autoSaveUri !== '' && this.preferences.getSync('autoSaveEnabled', true) === true,
-      nativeFolderPicker: !emulatorFolderPickerUnavailable &&
+      // The AppGallery edition cannot keep access to folders chosen with the picker (see entry/hvigorfile.ts).
+      nativeFolderPicker: !LAN_ONLY && !emulatorFolderPickerUnavailable &&
         canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection') &&
         (deviceInfo.sdkApiVersion >= 26 || deviceInfo.deviceType === 'tablet' || deviceInfo.deviceType === '2in1'),
       receiveMinutes: 0, receiveUntil: 0, folderLabel: this.preferences.getSync('autoSaveFolderLabel', '') as string, choosingAutoSave: false, lastSaved: '',
