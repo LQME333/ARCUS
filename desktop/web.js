@@ -155,7 +155,9 @@ class Web extends EventEmitter {
    */
   get delay() {
     if (Date.now() < (this.activeUntil || 0)) return 3000;
-    return this.peers.length ? 30000 : 600000;
+    const normal = this.peers.length ? 30000 : 600000;
+    // A failed request (no network yet, a slow proxy) is retried after 5, 10, 20… up to 60 s.
+    return this.failures ? Math.min(normal, 60000, 5000 * 2 ** Math.min(this.failures - 1, 4)) : normal;
   }
 
   active() {
@@ -169,7 +171,7 @@ class Web extends EventEmitter {
     this.running = true;
     this.loop = async () => {
       if (!this.running) return;
-      if (this.enrolled) { try { await this.poll(); } catch {} }
+      if (this.enrolled) { try { await this.poll(); this.failures = 0; } catch { this.failures = (this.failures || 0) + 1; } }
       clearTimeout(this.timer);
       this.timer = setTimeout(this.loop, this.enrolled ? this.delay : 3000);
     };
@@ -190,7 +192,7 @@ class Web extends EventEmitter {
     try {
       for (;;) {
         const state = await this.request('state', { after: this.settings.webCursor || 0, type: deviceType() });
-        this.setPeers((state.peers || []).map(p => ({ id: String(p.id), name: String(p.name) })));
+        this.setPeers((state.peers || []).map(p => ({ id: String(p.id), name: String(p.name), online: p.online === true })));
         const changed = new Set();
         for (const m of state.messages || []) {
           const out = m.sender === this.fingerprint, peer = out ? m.recipient : m.sender;

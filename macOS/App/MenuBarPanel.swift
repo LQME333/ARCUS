@@ -256,6 +256,7 @@ struct MenuBarPanel: View {
                     ForEach(state.panelDevices) { device in
                         VStack(alignment: .leading, spacing: 8) {
                             DeviceRow(device: device, isTransferring: activePeer(device),
+                                      away: state.webAway(device.id),
                                       hasUnreadChat: state.unreadChats.contains(device.id),
                                       openChat: {
                                           state.chatVisibility(device.id, visible: true)
@@ -501,6 +502,8 @@ struct MenuBarPanel: View {
 private struct DeviceRow: View {
     let device: LocalSend.Peer
     let isTransferring: Bool
+    /// A web device whose browser is closed: grey dot, but files and messages can still be sent.
+    var away = false
     let hasUnreadChat: Bool
     let openChat: () -> Void
     let pick: () -> Void
@@ -544,9 +547,9 @@ private struct DeviceRow: View {
                 ProgressView().controlSize(.mini)
             } else {
                 Circle()
-                    .fill(device.online ? Color.green : Color.secondary.opacity(0.6))
+                    .fill(device.online && !away ? Color.green : Color.secondary.opacity(0.6))
                     .frame(width: 6, height: 6)
-                    .accessibilityLabel(device.online ? Text("device_online") : Text("device_offline"))
+                    .accessibilityLabel(away ? Text("device_web_offline") : device.online ? Text("device_online") : Text("device_offline"))
             }
             deviceGlyph
                 .font(.system(size: 22, weight: .semibold))

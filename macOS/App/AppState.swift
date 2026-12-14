@@ -49,6 +49,8 @@ final class AppState {
     private var webSyncing = false
     /// When the web service was last asked; the next time depends on `web.syncDelay`, which drops to 3 s on activity.
     private var lastWebSync = Date.distantPast
+    /// A paired web device whose browser is closed: still reachable, but shown grey.
+    func webAway(_ id: String) -> Bool { web.peers.first { $0.id == id }?.online == false }
     var webDevices: [LocalSend.Peer] {
         web.peers.map { LocalSend.Peer(info: .init(alias: $0.name, deviceType: "web", fingerprint: $0.id, arcusChat: true), host: "") }
     }
@@ -63,7 +65,9 @@ final class AppState {
         do {
             let data = try await web.request("state", ["after":web.cursor, "type":Self.webDeviceType])
             let snapshot = try JSONDecoder().decode(WebSnapshot.self, from:data)
-            if web.peers.map({ [$0.id,$0.name] }) != snapshot.peers.map({ [$0.id,$0.name] }) { web.peers = snapshot.peers }
+            web.failures = 0
+            let shape = { (peers: [WebPeer]) in peers.map { [$0.id, $0.name, $0.online == true ? "1" : "0"] } }
+            if shape(web.peers) != shape(snapshot.peers) { web.peers = snapshot.peers }
             if snapshot.messages.contains(where: { $0.sender != fingerprint }) { webActive() }
             for m in snapshot.messages {
                 let sent = m.sender == fingerprint
@@ -82,7 +86,7 @@ final class AppState {
                 }
                 web.cursor = m.seq
             }
-        } catch { web.notice = webMessage(error) }
+        } catch { web.failures += 1; web.notice = webMessage(error) }
     }
 
     /// The explanation of a failed request to the Arcus service, in the app's language.

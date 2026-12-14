@@ -60,7 +60,9 @@ final class Chats {
         try (Cursor c = db.rawQuery("SELECT id,outgoing,kind,body,size,path,date FROM messages WHERE peer=? ORDER BY date", new String[]{peer})) {
             while (c.moveToNext()) {
                 Msg m = new Msg(); m.id = c.getString(0); m.peer = peer; m.out = c.getInt(1) == 1; m.kind = c.getString(2);
-                m.body = c.getString(3); m.size = c.getLong(4); m.file = c.isNull(5) ? null : new File(c.getString(5)); m.date = c.getLong(6);
+                m.body = c.getString(3);
+                // Older versions stored some photos (for example .jpe or .heif) as plain files.
+                if ("file".equals(m.kind) && m.body != null) m.kind = kind(m.body); m.size = c.getLong(4); m.file = c.isNull(5) ? null : new File(c.getString(5)); m.date = c.getLong(6);
                 out.add(m);
             }
         }
@@ -88,10 +90,29 @@ final class Chats {
         f.delete();
     }
 
+    /** From this many files in a row on, they are shown as one card (the same rule on every platform). */
+    static final int GROUP_MIN = 6;
+    /** Files in a row, all sent or all received, each within a minute of the one before, are one batch. */
+    static List<List<Msg>> items(List<Msg> list) {
+        List<List<Msg>> items = new ArrayList<>(); List<Msg> run = new ArrayList<>();
+        for (Msg m : list) {
+            if ("text".equals(m.kind)) { flush(items, run); List<Msg> one = new ArrayList<>(); one.add(m); items.add(one); continue; }
+            Msg last = run.isEmpty() ? null : run.get(run.size() - 1);
+            if (last != null && (last.out != m.out || m.date - last.date > 60000)) flush(items, run);
+            run.add(m);
+        }
+        flush(items, run);
+        return items;
+    }
+    private static void flush(List<List<Msg>> items, List<Msg> run) {
+        if (run.size() >= GROUP_MIN) items.add(new ArrayList<>(run));
+        else for (Msg m : run) { List<Msg> one = new ArrayList<>(); one.add(m); items.add(one); }
+        run.clear();
+    }
     static String kind(String name) {
         String n = name.toLowerCase(Locale.ROOT);
-        if (n.matches(".*\\.(jpe?g|png|gif|webp|heic|bmp)$")) return "image";
-        if (n.matches(".*\\.(mp4|mov|mkv|webm|3gp)$")) return "video";
+        if (n.matches(".*\\.(jpe?g|jpe|jfif|pjpeg|png|gif|webp|heic|heif|avif|bmp|tiff?)$")) return "image";
+        if (n.matches(".*\\.(mp4|mov|mkv|webm|3gp|m4v|avi)$")) return "video";
         return "file";
     }
 }

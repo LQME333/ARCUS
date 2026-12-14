@@ -1,10 +1,19 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { media } from '@kit.MediaKit';
-import { ChatRecord, CHAT_TEXT_LIMIT } from '../common/ConversationStore';
-import { runtime } from '../common/Runtime';
+import { fileUri } from '@kit.CoreFileKit';
+import { ChatItem, chatItems, ChatRecord, CHAT_TEXT_LIMIT, chatKind, shownKind } from '../common/ConversationStore';
+import { PastedContent, runtime } from '../common/Runtime';
 import { confirmDeviceDeletion } from '../common/DeviceActions';
-import { Peer, Phase, Transfer, utf8 } from '../model/Protocol';
+import { MAX_FILES, Peer, Phase, SMOOTH_RATE, Transfer, utf8 } from '../model/Protocol';
+import { mimeType } from '../network/FileTransfer';
+
+/** Full date and 24-hour time, for the file details. */
+function fullTime(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number): string => (n < 10 ? '0' : '') + n;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 
 /** 24-hour time; the date is added for older days (same on every platform, whatever the system locale). */
 function messageTime(ms: number): string {
@@ -36,6 +45,12 @@ export struct ConversationPanel {
   @State private error: string = '';
   @State private renaming: boolean = false;
   @State private newName: string = '';
+  /** Files waiting to be sent from this conversation: chosen or pasted. Swipe the tray sideways to see them all. */
+  @State private staged: string[] = [];
+  /** The attachment whose menu is open: long press (touch) or right click (mouse) set it. */
+  @State private menuFor: string = '';
+  /** Cards of several files that are open as a list. */
+  @State private expanded: string[] = [];
   private readonly list: Scroller = new Scroller();
   private scrollTimer: number = -1;
 
@@ -50,6 +65,7 @@ export struct ConversationPanel {
 
   private peerChanged(): void {
     this.draft = '';
+    this.staged = [];
     this.search = '';
     this.kind = '';
     this.days = 0;
@@ -63,7 +79,7 @@ export struct ConversationPanel {
     const query = this.search.trim().toLowerCase();
     const since = this.days === 0 ? 0 : Date.now() - this.days * 86400000;
     return this.records.filter((entry: ChatRecord): boolean => entry.date >= since &&
-      (this.kind === '' || entry.kind === this.kind) && (query === '' || entry.body.toLowerCase().includes(query)));
+      (this.kind === '' || shownKind(entry) === this.kind) && (query === '' || entry.body.toLowerCase().includes(query)));
   }
 
   private title(key: string): string { return runtime()?.string(key) ?? ''; }
@@ -75,7 +91,51 @@ export struct ConversationPanel {
     }))];
   }
 
+  private toast(key: string): void {
+    try { this.getUIContext().getPromptAction().showToast({ message: this.title(key), duration: 1800 }); } catch (_) {}
+  }
+
+  private stage(uris: string[]): void {
+    if (uris.length === 0) { return; }
+    const next = this.staged.slice();
+    for (const uri of uris) { if (!next.includes(uri)) { next.push(uri); } }
+    if (next.length > MAX_FILES) {
+      next.splice(MAX_FILES);
+      this.toast('tray_limit');
+    }
+    this.staged = next;
+  }
+
+  private async pick(visuals: boolean): Promise<void> {
+    const peer = this.peerID;
+    const uris = await runtime()?.pickFiles(visuals) ?? [];
+    if (this.peerID === peer) { this.stage(uris); }
+  }
+
+  private async paste(): Promise<void> {
+    const peer = this.peerID;
+    const pasted: PastedContent = await runtime()?.pasteForChat() ?? { uris: [], text: '' };
+    if (this.peerID !== peer) { return; }
+    this.stage(pasted.uris);
+    if (pasted.text !== '' && this.peer.info.arcusChat === true) {
+      this.draft = (this.draft + pasted.text).slice(0, CHAT_TEXT_LIMIT);
+    }
+    if (pasted.failed || (pasted.uris.length === 0 && pasted.text === '')) { this.toast('paste_failed'); }
+  }
+
+  private canSend(): boolean {
+    if (this.sending || !this.online) { return false; }
+    if (this.staged.length > 0) { return true; }
+    return this.peer.info.arcusChat === true && this.draft.trim() !== '';
+  }
+
   private async send(): Promise<void> {
+    if (this.staged.length > 0 && this.online) {
+      const files = this.staged;
+      this.staged = [];
+      runtime()?.sendStaged(this.peer, files);
+      if (this.draft.trim() === '' || this.peer.info.arcusChat !== true) { return; }
+    }
     const message = this.draft.trim();
     if (this.sending || !message || !this.online || this.peer.info.arcusChat !== true) { return; }
     if (utf8(message).length > CHAT_TEXT_LIMIT) { this.error = 'chat_too_long'; return; }
@@ -135,9 +195,9 @@ export struct ConversationPanel {
           Text(this.peer.info.alias).fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 5 }) {
-            Circle({ width: 6, height: 6 }).fill(this.online ? '#409C78' : '#82909A')
-            Text(!this.online ? $r('app.string.device_offline') :
-              this.peer.info.deviceType === 'web' ? $r('app.string.device_web') : $r('app.string.device_online'))
+            Circle({ width: 6, height: 6 }).fill(this.online && this.peer.away !== true ? '#409C78' : '#82909A')
+            Text(!this.online ? $r('app.string.device_offline') : this.peer.info.deviceType !== 'web' ? $r('app.string.device_online') :
+              this.peer.away === true ? $r('app.string.device_web_offline') : $r('app.string.device_web'))
               .fontSize(13).fontColor($r('app.color.muted'))
           }
         }
@@ -161,9 +221,11 @@ export struct ConversationPanel {
               .width('100%').textAlign(TextAlign.Center).padding(21)
           }
         }
-        ForEach(this.visibleRecords(), (record: ChatRecord) => {
-          ListItem() { this.entry(record) }
-        }, (record: ChatRecord): string => record.id + (record.outgoing ? 'sent' : 'received'))
+        ForEach(chatItems(this.visibleRecords()), (item: ChatItem) => {
+          ListItem() {
+            if (item.records.length > 1) { this.groupCard(item.records, item.key) } else { this.entry(item.records[0]) }
+          }
+        }, (item: ChatItem): string => item.key)
       }
       .layoutWeight(1).width('100%').scrollBar(BarState.Auto)
       if (this.transfer && this.transfer.peer === this.peerID) {
@@ -241,20 +303,68 @@ export struct ConversationPanel {
   }
 
   @Builder
+  private tray() {
+    Column({ space: 4 }) {
+      Text(this.title('tray_count').replace('%s', String(this.staged.length)))
+        .fontSize(12).fontColor($r('app.color.muted'))
+      Scroll() {
+        Row({ space: 8 }) {
+          ForEach(this.staged, (uri: string) => {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              if (['image', 'video'].includes(chatKind(this.stagedName(uri), ''))) {
+                ChatThumbnail({ path: uri, video: chatKind(this.stagedName(uri), '') === 'video',
+                  thumbnailWidth: 74, thumbnailHeight: 74 })
+              } else {
+                Text(this.stagedName(uri)).fontSize(11).fontColor($r('app.color.ink')).maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
+                  .width(74).height(74).padding({ left: 6, right: 6, top: 24, bottom: 6 }).borderRadius(10)
+                  .backgroundColor($r('app.color.symbol_well'))
+              }
+              Button({ type: ButtonType.Circle }) {
+                Text('×').fontSize(15).fontColor(Color.White)
+              }
+              .width(24).height(24).margin(3).backgroundColor('#B3281F31')
+              .accessibilityText(this.title('file_remove') + ' ' + this.stagedName(uri))
+              .onClick((): void => { this.staged = this.staged.filter((item: string): boolean => item !== uri); })
+            }
+          }, (uri: string): string => uri)
+        }
+      }
+      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
+    }
+    .alignItems(HorizontalAlign.Start).width('100%')
+  }
+
+  private stagedName(uri: string): string {
+    try { return new fileUri.FileUri(uri).name || uri.slice(uri.lastIndexOf('/') + 1); }
+    catch (_) { return decodeURIComponent(uri.slice(uri.lastIndexOf('/') + 1)); }
+  }
+
+  @Builder
   private composer() {
+    if (this.staged.length > 0) { this.tray() }
     Row({ space: 6 }) {
       Button({ type: ButtonType.Circle }) {
         SymbolGlyph($r('sys.symbol.paperclip')).fontSize(18).fontColor([$r('app.color.accent')])
       }
       .width(40).height(40).backgroundColor($r('app.color.symbol_well'))
       .accessibilityText($r('app.string.chat_attach')).enabled(this.online)
-      .onClick((): void => { void runtime()?.chooseFile(this.peer, true); })
+      .onClick((): void => { void this.pick(false); })
       Button({ type: ButtonType.Circle }) {
         Image($r('app.media.arcus_chat_photo')).width(19).height(19).fillColor($r('app.color.accent'))
       }
       .width(40).height(40).backgroundColor($r('app.color.symbol_well'))
       .accessibilityText($r('app.string.chat_media')).enabled(this.online)
-      .onClick((): void => { void runtime()?.chooseFile(this.peer, true, true); })
+      .onClick((): void => { void this.pick(true); })
+      if (this.online) {
+        // Pastes files, pictures (screenshots) and text; the system only lets an app read the clipboard this way.
+        PasteButton({ icon: PasteIconStyle.LINES, buttonType: ButtonType.Circle })
+          .width(40).height(40).iconSize(18).iconColor($r('app.color.accent'))
+          .backgroundColor($r('app.color.symbol_well'))
+          .onClick((_event: ClickEvent, result: PasteButtonOnClickResult): void => {
+            if (result === PasteButtonOnClickResult.SUCCESS) { void this.paste(); }
+          })
+      }
       TextInput({ text: this.draft, placeholder: this.online && this.peer.info.arcusChat !== true ?
         $r('app.string.chat_text_unavailable') : $r('app.string.chat_placeholder') })
         .enabled(this.online && this.peer.info.arcusChat === true && !this.sending)
@@ -267,9 +377,9 @@ export struct ConversationPanel {
       .height(40).padding({ left: 16, right: 16 }).fontSize(15).fontWeight(FontWeight.Medium).fontColor(Color.White)
       .backgroundColor(Color.Transparent)
       .linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] })
-      .opacity(this.online && this.peer.info.arcusChat === true && !this.sending && this.draft.trim() !== '' ? 1 : 0.45)
+      .opacity(this.canSend() ? 1 : 0.45)
       .accessibilityText($r('app.string.chat_send'))
-      .enabled(this.online && this.peer.info.arcusChat === true && !this.sending && this.draft.trim() !== '')
+      .enabled(this.canSend())
       .onClick((): void => { void this.send(); })
     }
     .width('100%')
@@ -282,7 +392,7 @@ export struct ConversationPanel {
         if (record.kind === 'text') {
           // Shared design: outgoing bubbles use the orange-to-violet brand gradient with white text.
           Text(record.body).fontSize(16).fontColor(record.outgoing ? Color.White : $r('app.color.ink'))
-            .textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
+            .copyOption(CopyOptions.LocalDevice).textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
             .borderRadius({ topLeft: 16, topRight: 16, bottomLeft: record.outgoing ? 16 : 6, bottomRight: record.outgoing ? 6 : 16 })
             .backgroundColor(record.outgoing ? Color.Transparent : $r('app.color.card_background'))
@@ -290,8 +400,8 @@ export struct ConversationPanel {
               { angle: 135, colors: [['#00000000', 0], ['#00000000', 1]] })
         } else {
           Button({ type: ButtonType.Normal }) {
-            if (record.kind === 'image' || record.kind === 'video') {
-              ChatThumbnail({ path: runtime()?.chatAttachment(this.peerID, record) ?? '', video: record.kind === 'video' })
+            if (shownKind(record) === 'image' || shownKind(record) === 'video') {
+              ChatThumbnail({ path: runtime()?.chatAttachment(this.peerID, record) ?? '', video: shownKind(record) === 'video' })
                 .accessibilityText(record.body)
             } else {
               this.document(record)
@@ -300,6 +410,17 @@ export struct ConversationPanel {
           .borderRadius(13).backgroundColor($r('app.color.card_background'))
           .padding(0).constraintSize({ maxWidth: '100%' })
           .onClick((): void => { void runtime()?.openChatAttachment(this.peerID, record); })
+          // Hold (touch) or right-click (mouse): open, copy, save. A second bindContextMenu would replace the
+          // first, so one state-driven menu serves both.
+          .gesture(LongPressGesture().onAction((): void => { this.menuFor = record.id; }))
+          .onMouse((event: MouseEvent): void => {
+            if (event.button === MouseButton.Right && event.action === MouseAction.Release) {
+              this.menuFor = record.id;
+            }
+          })
+          .bindContextMenu(this.menuFor === record.id, this.fileMenu(record), {
+            onDisappear: (): void => { if (this.menuFor === record.id) { this.menuFor = ''; } }
+          })
         }
         Text(messageTime(record.date))
           .fontSize(11).fontColor($r('app.color.muted'))
@@ -311,10 +432,169 @@ export struct ConversationPanel {
   }
 
   @Builder
+  private fileMenu(record: ChatRecord) {
+    Menu() {
+      MenuItem({ content: this.title('file_open') })
+        .onClick((): void => { void runtime()?.openChatAttachment(this.peerID, record); })
+      MenuItem({ content: this.title('file_copy') })
+        .onClick((): void => {
+          runtime()?.copyChatAttachment(this.peerID, record).then((done: boolean): void => {
+            this.toast(done ? 'file_copied' : 'transfer_failed');
+          });
+        })
+      MenuItem({ content: this.title('file_save') })
+        .onClick((): void => {
+          runtime()?.saveChatAttachment(this.peerID, record).then((done: boolean): void => {
+            if (done) { this.toast('file_saved'); }
+          });
+        })
+      if (shownKind(record) === 'image' || shownKind(record) === 'video') {
+        MenuItem({ content: this.title('file_save_gallery') })
+          .onClick((): void => {
+            runtime()?.saveChatToGallery(this.peerID, record).then((done: boolean): void => {
+              if (done) { this.toast('file_saved'); }
+            });
+          })
+      }
+      MenuItem({ content: this.title('file_details') })
+        .onClick((): void => { void this.showDetails(record); })
+    }
+  }
+
+  private fill(key: string, values: string[]): string {
+    let text = this.title(key);
+    values.forEach((value: string): void => { text = text.replace('%s', value); });
+    return text;
+  }
+
+  /** Name, kind, exact size, picture size, when and with whom. */
+  private async showDetails(record: ChatRecord): Promise<void> {
+    const path = runtime()?.chatAttachment(this.peerID, record) ?? '';
+    let bytes = record.bytes;
+    try { if (path !== '') { bytes = fs.statSync(path).size; } } catch (_) {}
+    const lines: string[] = [
+      this.fill('details_name', [record.body]),
+      this.fill('details_kind', [mimeType(record.body)]),
+      // Below 1,000 bytes the short form already is the exact size.
+      bytes < 1000 ? this.fill('details_size_short', [runtime()?.size(bytes) ?? '']) :
+        this.fill('details_size', [runtime()?.size(bytes) ?? '', new Intl.NumberFormat().format(bytes)])
+    ];
+    if (path !== '' && shownKind(record) === 'image') {
+      try {
+        const source = image.createImageSource(path);
+        try {
+          const info = await source.getImageInfo();
+          lines.push(this.fill('details_dimensions', [String(info.size.width), String(info.size.height)]));
+        } finally { await source.release(); }
+      } catch (_) {}
+    }
+    lines.push(this.fill(record.outgoing ? 'details_sent' : 'details_received', [fullTime(record.date)]));
+    lines.push(this.fill(record.outgoing ? 'details_to' : 'details_from', [this.peer.info.alias]));
+    this.getUIContext().showAlertDialog({
+      title: this.title('file_details'), message: lines.join('\n'), autoCancel: true, alignment: DialogAlignment.Center,
+      confirm: { value: this.title('details_ok'), action: (): void => {} }
+    });
+  }
+
+  private toggleGroup(key: string): void {
+    this.getUIContext().animateTo({ duration: 260, curve: Curve.FastOutSlowIn, expectedFrameRateRange: SMOOTH_RATE }, (): void => {
+      this.expanded = this.expanded.includes(key) ? this.expanded.filter((item: string): boolean => item !== key) :
+        [...this.expanded, key];
+    });
+  }
+
+  private extension(name: string): string {
+    const dot = name.lastIndexOf('.');
+    return dot < 0 ? '?' : name.slice(dot + 1, dot + 5).toUpperCase();
+  }
+
+  /** Several files sent together: one card with the first four and the count; a tap lists them all. */
+  @Builder
+  private groupCard(records: ChatRecord[], key: string) {
+    Row() {
+      Column({ space: 5 }) {
+        Column() {
+          Column({ space: 9 }) {
+            Row({ space: 6 }) {
+              ForEach(records.slice(0, 4), (record: ChatRecord, index: number) => {
+                this.tile(record, 62, index === 3 ? records.length - 4 : 0)
+              }, (record: ChatRecord): string => record.id)
+            }
+            Row() {
+              Text(this.fill('group_summary', [String(records.length),
+                runtime()?.size(records.reduce((sum: number, record: ChatRecord): number => sum + record.bytes, 0)) ?? '']))
+                .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink')).layoutWeight(1)
+              SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([$r('app.color.muted')])
+                .rotate({ angle: this.expanded.includes(key) ? 180 : 0 })
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .onClick((): void => this.toggleGroup(key))
+          if (this.expanded.includes(key)) {
+            Column() {
+              Divider().color($r('app.color.surface_edge')).margin({ top: 9, bottom: 4 })
+              ForEach(records, (record: ChatRecord) => { this.groupRow(record) }, (record: ChatRecord): string => record.id)
+            }
+            .width('100%')
+            .transition(TransitionEffect.OPACITY.animation({ duration: 220, expectedFrameRateRange: SMOOTH_RATE }))
+          }
+        }
+        .padding(10).width(286).borderRadius(14).backgroundColor($r('app.color.card_background'))
+        Text(messageTime(records[records.length - 1].date)).fontSize(11).fontColor($r('app.color.muted'))
+      }
+      .alignItems(records[0].outgoing ? HorizontalAlign.End : HorizontalAlign.Start)
+    }
+    .width('100%').justifyContent(records[0].outgoing ? FlexAlign.End : FlexAlign.Start)
+  }
+
+  @Builder
+  private groupRow(record: ChatRecord) {
+    Row({ space: 9 }) {
+      this.tile(record, 36, 0)
+      Column({ space: 2 }) {
+        Text(record.body).fontSize(14).fontColor($r('app.color.ink')).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(runtime()?.size(record.bytes) ?? '').fontSize(11).fontColor($r('app.color.muted'))
+      }
+      .layoutWeight(1).alignItems(HorizontalAlign.Start)
+    }
+    .width('100%').padding({ top: 5, bottom: 5 })
+    .onClick((): void => { void runtime()?.openChatAttachment(this.peerID, record); })
+    .gesture(LongPressGesture().onAction((): void => { this.menuFor = record.id; }))
+    .onMouse((event: MouseEvent): void => {
+      if (event.button === MouseButton.Right && event.action === MouseAction.Release) { this.menuFor = record.id; }
+    })
+    .bindContextMenu(this.menuFor === record.id, this.fileMenu(record), {
+      onDisappear: (): void => { if (this.menuFor === record.id) { this.menuFor = ''; } }
+    })
+  }
+
+  /** A square in a card: the picture (photos and videos) or the extension in the kind's color; "+N" on the fourth. */
+  @Builder
+  private tile(record: ChatRecord, side: number, more: number) {
+    Stack() {
+      if (shownKind(record) === 'image' || shownKind(record) === 'video') {
+        ChatThumbnail({ path: runtime()?.chatAttachment(this.peerID, record) ?? '', video: shownKind(record) === 'video',
+          thumbnailWidth: side, thumbnailHeight: side })
+      } else {
+        Text(this.extension(record.body)).fontSize(side > 40 ? 11 : 9).fontWeight(FontWeight.Bold)
+          .fontColor(fileColor(shownKind(record))).textAlign(TextAlign.Center)
+          .width(side).height(side).borderRadius(side > 40 ? 10 : 8).backgroundColor($r('app.color.symbol_well'))
+      }
+      if (more > 0) {
+        Text('+' + more).fontSize(17).fontWeight(FontWeight.Bold).fontColor(Color.White).textAlign(TextAlign.Center)
+          .width(side).height(side).backgroundColor('#80140C24')
+      }
+    }
+    .width(side).height(side).borderRadius(side > 40 ? 10 : 8).clip(true)
+  }
+
+  @Builder
   private document(record: ChatRecord) {
     Row({ space: 8 }) {
       Stack() {
-        Image($r('app.media.arcus_chat_file')).width(21).height(21).fillColor(fileColor(record.kind))
+        Image($r('app.media.arcus_chat_file')).width(21).height(21).fillColor(fileColor(shownKind(record))).draggable(false)
       }
       .width(34).height(34).borderRadius(9).backgroundColor($r('app.color.symbol_well'))
       Column({ space: 3 }) {
@@ -403,8 +683,10 @@ export struct ChatThumbnail {
       if (this.thumbnail) {
         Image(this.thumbnail).width('100%').height('100%')
           .objectFit(this.thumbnailWidth < 100 ? ImageFit.Cover : ImageFit.Contain)
+          // Images start a system drag on long press, which would swallow the bubble's menu.
+          .draggable(false)
       } else if (!this.video) {
-        Image($r('app.media.arcus_chat_photo')).width(24).height(24).fillColor($r('app.color.muted'))
+        Image($r('app.media.arcus_chat_photo')).width(24).height(24).fillColor($r('app.color.muted')).draggable(false)
       }
       if (this.video) {
         Text('▶').fontColor(Color.White).fontSize(20).width(36).height(36)

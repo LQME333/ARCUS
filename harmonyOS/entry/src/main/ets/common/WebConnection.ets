@@ -5,7 +5,7 @@ import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
 import { Peer } from '../model/Protocol';
 
-interface WebPeer { id: string; name: string; }
+interface WebPeer { id: string; name: string; online?: boolean; }
 export interface WebMessage {
   seq: number; id: string; sender: string; recipient: string; body: string; date: number; file?: string;
 }
@@ -136,12 +136,19 @@ export class WebConnection {
    */
   private activeUntil: number = 0;
   active(): void { this.activeUntil = Date.now() + 120000; }
-  syncDelay(): number { return Date.now() < this.activeUntil ? 3000 : (this.peers.length > 0 ? 30000 : 600000); }
+  /** Failed requests in a row: retried after 5, 10, 20… up to 60 s instead of waiting the full interval. */
+  failures: number = 0;
+  syncDelay(): number {
+    if (Date.now() < this.activeUntil) { return 3000; }
+    const normal = this.peers.length > 0 ? 30000 : 600000;
+    return this.failures > 0 ? Math.min(normal, 60000, 5000 * Math.pow(2, Math.min(this.failures - 1, 4))) : normal;
+  }
   async sync(type: string): Promise<WebMessage[]> {
     const state=JSON.parse(await this.request('state',{after:this.cursor,type:type})) as WebSnapshot;
+    this.failures=0;
     this.peers=state.peers.map((p: WebPeer): Peer => ({
       info:{fingerprint:p.id,alias:p.name,deviceType:'web',version:'2.0',protocol:'http',port:0,download:false,arcusChat:true},
-      host:'',online:true,lastSeen:Date.now()
+      host:'',online:true,away:p.online !== true,lastSeen:Date.now()
     }));
     return state.messages;
   }

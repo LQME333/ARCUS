@@ -7,7 +7,14 @@ const crypto = require('node:crypto');
 
 const LIMIT = 2000; // messages kept per conversation
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
-const kind = name => /\.(jpe?g|png|gif|webp|bmp|heic)$/i.test(name) ? 'image' : /\.(mp4|mov|mkv|webm|3gp)$/i.test(name) ? 'video' : 'file';
+const kind = name => /\.(jpe?g|jpe|jfif|png|gif|webp|bmp|heic|heif|avif|tiff?)$/i.test(name) ? 'image' : /\.(mp4|mov|m4v|mkv|webm|3gp|avi)$/i.test(name) ? 'video' : 'file';
+// MIME type by file name, so receivers (the Mac in particular) show photos and videos as such.
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  bmp: 'image/bmp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff',
+  mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm', '3gp': 'video/3gpp', avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/opus',
+  pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip' };
+const mime = name => MIME[(/\.([^.]+)$/.exec(name) || [])[1]?.toLowerCase()] || 'application/octet-stream';
 
 class Chats {
   constructor(dir) {
@@ -78,4 +85,4 @@ class Chats {
   }
 }
 
-module.exports = { Chats, kind };
+module.exports = { Chats, kind, mime };

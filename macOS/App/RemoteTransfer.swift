@@ -3,7 +3,8 @@ import SwiftUI
 import CryptoKit
 private typealias RemoteViewState<Value> = SwiftUI.State<Value>
 
-struct WebPeer: Codable, Identifiable { let id: String; let name: String }
+/// `online`: the browser is open now (the service heard from it in the last 75 s). It can be messaged either way.
+struct WebPeer: Codable, Identifiable { let id: String; let name: String; var online: Bool? }
 struct WebMessage: Codable {
     let seq: Int
     let id: UUID
@@ -33,7 +34,13 @@ final class WebConnection {
     /// (pairing, sending, receiving), every 30 s while web devices are paired, and every 10 minutes when there are none.
     private(set) var activeUntil = Date.distantPast
     func active() { activeUntil = .now.addingTimeInterval(120) }
-    var syncDelay: TimeInterval { Date.now < activeUntil ? 3 : (peers.isEmpty ? 600 : 30) }
+    /// Failed requests in a row: retried after 5, 10, 20… up to 60 s instead of waiting the full interval.
+    var failures = 0
+    var syncDelay: TimeInterval {
+        if Date.now < activeUntil { return 3 }
+        let normal: TimeInterval = peers.isEmpty ? 600 : 30
+        return failures > 0 ? min(normal, 60, 5 * pow(2, Double(min(failures - 1, 4)))) : normal
+    }
 
     /// POSTs to the Arcus service. Failures are `WebFailure`, whose key is in the string catalog.
     func request(_ route: String, _ body: [String:Any], key: String? = nil) async throws -> Data {

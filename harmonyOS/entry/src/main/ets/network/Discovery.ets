@@ -6,6 +6,9 @@ export class Discovery {
   private udp?: socket.MulticastSocket;
   private interval: number = -1;
   private peers: Map<string, Peer> = new Map();
+  /** Every device seen since Arcus started, kept when it goes quiet: it is asked directly when multicast is lost. */
+  private known: Map<string, Peer> = new Map();
+  private lastProbe: number = 0;
   private investigating: Set<string> = new Set();
   private readonly identity: () => DeviceInfo;
   private readonly changed: (devices: Peer[]) => void;
@@ -33,8 +36,13 @@ export class Discovery {
         this.announce().catch((): void => {
           if (this.udp === udp) { this.stop().catch((): void => {}); }
         });
+        this.probeKnown(false).catch((): void => {});
       }, 5000);
       await this.announce();
+      // Back from the background: ask the known devices at once, so they do not show as offline meanwhile.
+      await Promise.race([this.probeKnown(true), new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 1200);
+      })]);
     } catch (_) {
       if (this.udp === udp) { await this.stop(); }
       throw new HttpError(500);
@@ -46,8 +54,8 @@ export class Discovery {
     this.udp = undefined;
     clearInterval(this.interval);
     this.interval = -1;
-    this.peers.clear();
-    this.changed([]);
+    // The list stays: back within a few seconds (say, after viewing a photo) nobody looks offline for a moment.
+    // tick() marks quiet devices offline after 15 s and drops them after 60 s.
     if (udp) {
       try { udp.off('message'); } catch (_) {}
       await udp.close().catch((): void => {});
@@ -80,7 +88,33 @@ export class Discovery {
   remember(info: DeviceInfo, host: string): void {
     if (!ipv4(host) || !validDevice(info) || info.fingerprint === this.identity().fingerprint) { return; }
     this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
+    this.known.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
     this.tick();
+  }
+
+  /** Multicast often gets lost on Wi-Fi: ask the known devices that have been quiet for 9 s over HTTP. */
+  private async probeKnown(now: boolean): Promise<void> {
+    const time = Date.now();
+    if (!this.udp || (!now && time - this.lastProbe < 9000)) { return; }
+    this.lastProbe = time;
+    const quiet: Peer[] = [];
+    this.known.forEach((peer: Peer, key: string): void => {
+      const current = this.peers.get(key);
+      if (!current || time - current.lastSeen >= 9000) { quiet.push(peer); }
+    });
+    await Promise.all(quiet.map((peer: Peer): Promise<void> => this.probe(peer)));
+  }
+
+  private async probe(peer: Peer): Promise<void> {
+    if (this.investigating.has(peer.host)) { return; }
+    this.investigating.add(peer.host);
+    try {
+      const reply = JSON.parse(text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 2500))) as DeviceInfo;
+      if (validDevice(reply) && reply.fingerprint === peer.info.fingerprint) { this.remember(reply, peer.host); }
+    } catch (_) {
+    } finally {
+      this.investigating.delete(peer.host);
+    }
   }
 
   private async receive(message: socket.SocketMessageInfo): Promise<void> {

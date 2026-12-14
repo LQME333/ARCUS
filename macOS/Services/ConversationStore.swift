@@ -11,6 +11,10 @@ enum ChatKind: String, CaseIterable, Codable, Sendable {
         case "xls", "xlsx", "xlsm", "csv", "tsv", "ods", "numbers": self = .spreadsheet
         case "doc", "docx", "odt", "rtf", "txt", "md", "pages", "ppt", "pptx", "key": self = .document
         case "zip", "rar", "7z", "gz", "tar", "bz2", "xz": self = .archive
+        // By name first: Android and Windows senders often say "application/octet-stream" even for photos.
+        case "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff": self = .image
+        case "mp4", "mov", "m4v", "mkv", "webm", "3gp", "avi": self = .video
+        case "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus": self = .audio
         default:
             if mime.hasPrefix("image/") { self = .image }
             else if mime.hasPrefix("video/") { self = .video }
@@ -28,10 +32,39 @@ struct ChatRecord: Codable, Identifiable, Sendable {
     let body: String
     let bytes: Int64
 
+    /// Records saved by older versions may call a photo "other"; the file name tells what it is.
+    var shownKind: ChatKind { kind == .other ? ChatKind(filename: body, mime: "") : kind }
+
     func attachment(in peer: String) -> URL? {
         guard kind != .text, FileStore.validName(body) else { return nil }
         return ConversationStore.directory(for: peer)
             .appendingPathComponent(id.uuidString, isDirectory: true).appendingPathComponent(body)
+    }
+}
+
+/// One row of a conversation: a message, a file, or several files sent together shown as one card.
+struct ChatItem: Identifiable {
+    let records: [ChatRecord]
+    var id: UUID { records[0].id }
+    var isGroup: Bool { records.count > 1 }
+
+    /// From this many files in a row on, they are folded into one card (the same rule on every platform).
+    static let groupMinimum = 6
+    /// Files in a row, all sent or all received, each within a minute of the one before, are one batch.
+    static func make(_ records: [ChatRecord]) -> [ChatItem] {
+        var items: [ChatItem] = [], run: [ChatRecord] = []
+        func flush() {
+            if run.count >= groupMinimum { items.append(ChatItem(records: run)) }
+            else { items += run.map { ChatItem(records: [$0]) } }
+            run = []
+        }
+        for record in records {
+            if record.kind == .text { flush(); items.append(ChatItem(records: [record])); continue }
+            if let last = run.last, last.outgoing != record.outgoing || record.date.timeIntervalSince(last.date) > 60 { flush() }
+            run.append(record)
+        }
+        flush()
+        return items
     }
 }
 

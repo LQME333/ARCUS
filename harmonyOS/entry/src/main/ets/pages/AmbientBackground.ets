@@ -1,3 +1,4 @@
+import { AMBIENT_RATE } from '../model/Protocol';
 // From Uiverse.io by Codewithvinay - https://uiverse.io/Codewithvinay/afraid-dodo-14
 // MIT License, Copyright (c) Codewithvinay (Anonymous)
 //
@@ -29,7 +30,8 @@ export struct AmbientBackground {
   private updateMotion(): void {
     if (this.animated === this.glowAtPeak) { return; }
     const options: AnimateParam = this.animated ?
-      { duration: 6200, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate } :
+      { duration: 6200, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate,
+        expectedFrameRateRange: AMBIENT_RATE } :
       { duration: 0 };
     this.getUIContext().animateTo(options, (): void => { this.glowAtPeak = this.animated; });
   }

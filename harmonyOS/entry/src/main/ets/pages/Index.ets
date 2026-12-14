@@ -5,11 +5,12 @@ import { display, KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
 import { Runtime, runtime, Snapshot } from '../common/Runtime';
-import { Offer, Peer, Phase, ReceivedFile, Transfer } from '../model/Protocol';
+import { Offer, Peer, Phase, ReceivedFile, SMOOTH_RATE, Transfer } from '../model/Protocol';
 import { AmbientBackground } from './AmbientBackground';
 import { ChatThumbnail, ConversationPanel, fileColor } from './ConversationPanel';
 import { chatKind } from '../common/ConversationStore';
 import { ChatButton } from './ChatButton';
+import { util } from '@kit.ArkTS';
 
 function appVersion(): string {
   try { return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName; }
@@ -40,6 +41,8 @@ struct Index {
   @State private activePeer: Peer | undefined = undefined;
   @State private visible: boolean = false;
   @State private themeOpacity: number = 1;
+  /** Full privacy policy on screen (from the first-launch prompt or Settings). */
+  @State private policyText: string = '';
   private readonly card: CardMaterial = new CardMaterial();
   private readonly peerMaterial: CardMaterial = new CardMaterial(true);
   private readonly titleOptions: NavigationTitleOptions = immersiveTitleOptions();
@@ -100,6 +103,8 @@ struct Index {
       .backgroundColor(Color.Transparent)
       .constraintSize({ maxWidth: this.wideWorkspace ? 1600 : 720 })
       .opacity(this.themeOpacity)
+      if (!this.view.privacyAccepted && this.view.privacyPrompt) { this.privacyPrompt() }
+      if (this.policyText !== '') { this.policyPage() }
 
       if (this.view.offer) {
         this.modalBackdrop()
@@ -237,11 +242,77 @@ struct Index {
     ForEach(this.view.peers, (peer: Peer) => {
       ListItem() { this.deviceCard(peer) }
         .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
-          .animation({ duration: 200 }))
+          .animation({ duration: 200, expectedFrameRateRange: SMOOTH_RATE }))
     }, (peer: Peer): string => `${peer.info.fingerprint}:${peer.online}:${peer.info.alias}`)
     ForEach(this.view.chatContacts, (peer: Peer) => {
       ListItem() { this.deviceCard(peer) }
     }, (peer: Peer): string => peer.info.fingerprint)
+  }
+
+  private showPolicy(): void {
+    try {
+      const file = this.service?.string('privacy_file') ?? 'privacy/en.txt';
+      const bytes = this.getUIContext().getHostContext()?.resourceManager.getRawFileContentSync(file);
+      this.policyText = bytes ? util.TextDecoder.create('utf-8').decodeToString(bytes) : '';
+    } catch (_) { this.policyText = ''; }
+  }
+
+  /** First launch: what Arcus does with data, with the full policy one tap away. Nothing runs before "Agree". */
+  @Builder
+  private privacyPrompt() {
+    Column() {
+      Column({ space: 14 }) {
+        Text($r('app.string.privacy_title')).fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+        Scroll() {
+          Text($r('app.string.privacy_summary')).fontSize(15).lineHeight(23).fontColor($r('app.color.ink'))
+        }
+        .constraintSize({ maxHeight: 360 }).scrollBar(BarState.Auto).align(Alignment.Top)
+        Button($r('app.string.privacy_read')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontSize(15).fontColor($r('app.color.accent')).padding(0)
+          .onClick((): void => this.showPolicy())
+        Row({ space: 10 }) {
+          Button($r('app.string.privacy_decline')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
+            .fontColor($r('app.color.ink')).backgroundColor($r('app.color.symbol_well'))
+            .onClick((): void => this.service?.declinePrivacy())
+          Button($r('app.string.privacy_agree'), { type: ButtonType.Capsule }).layoutWeight(1)
+            .fontColor(Color.White).backgroundColor(Color.Transparent)
+            .linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] })
+            .onClick((): void => this.service?.acceptPrivacy())
+        }
+        .width('100%')
+      }
+      .alignItems(HorizontalAlign.Start).padding(22).width('100%').constraintSize({ maxWidth: 520 })
+      .borderRadius(22).backgroundColor($r('app.color.card_background'))
+    }
+    .width('100%').height('100%').padding(18).justifyContent(FlexAlign.Center)
+    .backgroundColor('#99000000')
+  }
+
+  @Builder
+  private policyPage() {
+    Column() {
+      Column({ space: 10 }) {
+        Row() {
+          Text($r('app.string.privacy_title')).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+            .layoutWeight(1)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([$r('app.color.accent')])
+          }
+          .width(40).height(40).backgroundColor($r('app.color.symbol_well'))
+          .accessibilityText($r('app.string.settings_back'))
+          .onClick((): void => { this.policyText = ''; })
+        }
+        .width('100%')
+        Scroll() {
+          Text(this.policyText).fontSize(14).lineHeight(22).fontColor($r('app.color.ink')).width('100%')
+        }
+        .layoutWeight(1).scrollBar(BarState.Auto).align(Alignment.Top)
+      }
+      .width('100%').height('100%').constraintSize({ maxWidth: 760 })
+      .padding({ left: 20, right: 20, top: 46, bottom: 20 })
+    }
+    .width('100%').height('100%').alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.window_background'))
   }
 
   @Builder
@@ -375,9 +446,11 @@ struct Index {
     uiContext.animateTo({
       duration: 110,
       curve: Curve.EaseOut,
+      expectedFrameRateRange: SMOOTH_RATE,
       onFinish: (): void => {
         this.service?.setDarkMode(dark);
-        uiContext.animateTo({ duration: 220, curve: Curve.EaseInOut }, (): void => { this.themeOpacity = 1; });
+        uiContext.animateTo({ duration: 220, curve: Curve.EaseInOut, expectedFrameRateRange: SMOOTH_RATE },
+          (): void => { this.themeOpacity = 1; });
       }
     }, (): void => { this.themeOpacity = 0.8; });
   }
@@ -433,9 +506,9 @@ struct Index {
           Text(peer.info.alias).fontSize(this.narrowSplit ? 15 : 17).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.ink')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 5 }) {
-            Circle({ width: 6, height: 6 }).fill(peer.online ? '#409C78' : '#82909A')
-            Text(!peer.online ? $r('app.string.device_offline') :
-              peer.info.deviceType === 'web' ? $r('app.string.device_web') : $r('app.string.device_online'))
+            Circle({ width: 6, height: 6 }).fill(peer.online && peer.away !== true ? '#409C78' : '#82909A')
+            Text(!peer.online ? $r('app.string.device_offline') : peer.info.deviceType !== 'web' ? $r('app.string.device_online') :
+              peer.away === true ? $r('app.string.device_web_offline') : $r('app.string.device_web'))
               .fontSize(13).fontColor($r('app.color.muted'))
           }
         }
@@ -516,7 +589,7 @@ struct Index {
             .fontColor(this.view.flash ? $r('app.color.accent') : $r('app.color.ink'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .animation({ duration: 280 })
+            .animation({ duration: 280, expectedFrameRateRange: SMOOTH_RATE })
         }
       }
     }
@@ -721,6 +794,9 @@ struct Index {
         }
         .width('100%')
       }
+      Button($r('app.string.privacy_title')).buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(14).fontColor($r('app.color.accent')).padding(0)
+        .onClick((): void => this.showPolicy())
       Text('Arcus ' + APP_VERSION).fontSize(13).fontColor($r('app.color.muted')).margin({ top: 6 })
     }
     .alignItems(HorizontalAlign.Start)
@@ -983,7 +1059,7 @@ struct ReceivedFileRow {
   private deleting: boolean = false;
 
   private resetSwipe(): void {
-    this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseOut }, (): void => {
+    this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseOut, expectedFrameRateRange: SMOOTH_RATE }, (): void => {
       this.swipeOffset = 0;
     });
   }

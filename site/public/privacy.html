@@ -30,7 +30,7 @@
 
 <main class="policy">
   <h1>Arcus 隐私政策</h1>
-  <p class="meta">生效日期：2026 年 12 月 4 日</p>
+  <p class="meta">生效日期：2026 年 12 月 14 日</p>
 
   <p>Arcus 让同一个 Wi-Fi 下的设备之间直接传文件、聊天和同步剪贴板。Arcus 不需要注册账号，不包含广告、统计分析或其他第三方数据收集组件。本政策说明 Arcus 处理哪些信息、为什么处理以及保存在哪里。</p>
 
@@ -42,7 +42,12 @@
   <p>你发送的文件、聊天消息和附件直接从一台设备传到另一台设备，不经过任何服务器。接收文件前，默认会先请你确认；开启“自动保存”后才会自动接收。</p>
 
   <h3>2. 剪贴板</h3>
-  <p>剪贴板同步默认关闭。只有你在 Arcus 中开启后，Arcus 才会在你点击系统“粘贴”按钮时读取剪贴板中的文字，并发送给同一局域网中同样开启了剪贴板同步的设备；收到的文字会写入本机剪贴板。你可以随时关闭。</p>
+  <p>Arcus 只在你点击系统“粘贴”按钮时读取剪贴板：</p>
+  <ul>
+    <li>在对话中点击“粘贴”时，读取剪贴板中的文件、图片（例如截图）或文字，放入待发送列表或输入框，由你决定是否发送。</li>
+    <li>开启“同步剪贴板”（默认关闭）后，读取剪贴板中的文字，发送给同一局域网中同样开启了同步的设备；收到的文字会写入本机剪贴板。你可以随时关闭。</li>
+  </ul>
+  <p>在对话中长按文件选择“复制”时，Arcus 会把该文件写入剪贴板，方便你粘贴到其他应用。</p>
 
   <h3>3. 保存在本机的信息</h3>
   <p>以下信息只保存在本机的 Arcus 应用数据中，不会上传：设备名称和随机设备标识、见过的设备列表及你设置的备注名、聊天记录和附件副本、未读标记、已接收文件列表和各项设置。自动保存的文件放在“下载”里的 Arcus 文件夹（或你在其中选的子文件夹），由系统文件管理，不受 Arcus 控制。</p>
@@ -56,7 +61,7 @@
     <tr><td>后台持续运行（ohos.permission.KEEP_BACKGROUND_RUNNING）</td><td>仅在你开启“接收时段”后，在设定时间内于后台继续接收文件和消息。</td></tr>
     <tr><td>窗口置顶（ohos.permission.WINDOW_TOPMOST）</td><td>仅在电脑等大屏设备上，你点击“固定”时让 Arcus 窗口保持在最前。</td></tr>
   </table>
-  <p>发送图片或文件时，Arcus 使用系统的文件和图片选择器，只能访问你选中的内容。</p>
+  <p>Arcus 会发送通知，提醒你收到了消息和文件，可在系统设置中关闭。发送图片或文件时，Arcus 使用系统的文件和图片选择器，只能访问你选中的内容；保存到图库时由系统请你确认。首次打开 Arcus 时会先请你阅读并同意本政策，同意前不会在网络上发现或连接任何设备。</p>
 
   <h2>二、其他版本的“远程”与网页版</h2>
   <p>以下内容<strong>不适用于华为应用市场版</strong>。Mac、Windows、Linux、Android 版和网页版提供可选的“远程 / 网页版”功能。只有你在设备上配对网页版后，相关消息才会经过 Arcus 网页服务转发（运行在 Cloudflare 上）：</p>
@@ -86,13 +91,13 @@
   <p>本政策如有变更，会在本页面更新并修改生效日期。如有问题或建议，请在 <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a> 联系我们。Arcus 的源代码公开在 <a href="https://github.com/LQME333/ARCUS">GitHub</a>，可以查看上述说明的实现。</p>
 
   <h2 id="en">Privacy Policy (English summary)</h2>
-  <p><strong>The HarmonyOS edition on AppGallery only uses your local network.</strong> It never contacts an Arcus server and sends nothing to the developer. To let devices find each other it shares, only inside your local network, the device name, type and model, a random device ID and its local IP address and port. Files, messages and clipboard text (only when you turn clipboard sync on) go directly from one device to another. Chats, attachments and settings stay in the app's data on your device; uninstalling Arcus removes them.</p>
+  <p><strong>The HarmonyOS edition on AppGallery only uses your local network.</strong> It never contacts an Arcus server and sends nothing to the developer. To let devices find each other it shares, only inside your local network, the device name, type and model, a random device ID and its local IP address and port. Files, messages and clipboard text go directly from one device to another. Arcus only reads the clipboard when you tap the system Paste button: in a conversation, to put the files, pictures or text there in the tray, or, with clipboard sync turned on, to send the text to your other devices. Chats, attachments and settings stay in the app's data on your device; uninstalling Arcus removes them.</p>
   <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. No account is needed: your devices and browsers form a group of their own that nobody else can see. It keeps each device's name (browsers name themselves after the browser and system, such as "Chrome · macOS"), random ID, type and last-seen time; app devices not seen for 30 days are removed automatically, and any device of the group can remove one not seen for 7 days. It keeps the messages and attachments of web devices for at most 7 days (they are deleted at once when you remove that web device). It keeps the IP address of repeated failed pairing attempts for 5 minutes and counts new registrations per IP address for 1 hour. Questions: <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a>.</p>
 </main>
 
 <footer>
   <img src="/img/arcus.svg" width="22" height="22" alt="">
-  <span>Arcus 1.0.1</span>
+  <span>Arcus 1.0.2</span>
 </footer>
 </body>
 </html>

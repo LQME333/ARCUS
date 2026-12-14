@@ -38,6 +38,7 @@ export default class EntryAbility extends UIAbility {
         void this.tray.install();
       }
       this.services?.restoreColorMode();
+      void this.services?.checkPrivacy();
       this.services?.observeSystemBars((dark: boolean): void => {
         const contentColor = dark ? '#FFFFFFFF' : '#FF242128';
         mainWindow.setWindowSystemBarProperties({

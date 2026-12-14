@@ -583,9 +583,12 @@ export function mimeType(name: string): string {
   const dot = name.lastIndexOf('.');
   const extension = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
   const formats: Map<string, string> = new Map<string, string>([
-    ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['heic', 'image/heic'],
-    ['gif', 'image/gif'], ['webp', 'image/webp'], ['mp4', 'video/mp4'], ['mov', 'video/quicktime'],
-    ['pdf', 'application/pdf'], ['txt', 'text/plain']
+    ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['jpe', 'image/jpeg'], ['jfif', 'image/jpeg'],
+    ['heic', 'image/heic'], ['heif', 'image/heif'], ['avif', 'image/avif'], ['bmp', 'image/bmp'], ['tif', 'image/tiff'],
+    ['tiff', 'image/tiff'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['mp4', 'video/mp4'], ['m4v', 'video/x-m4v'],
+    ['mov', 'video/quicktime'], ['mkv', 'video/x-matroska'], ['webm', 'video/webm'], ['3gp', 'video/3gpp'],
+    ['mp3', 'audio/mpeg'], ['m4a', 'audio/mp4'], ['aac', 'audio/aac'], ['wav', 'audio/wav'], ['flac', 'audio/flac'],
+    ['pdf', 'application/pdf'], ['txt', 'text/plain'], ['zip', 'application/zip']
   ]);
   return formats.get(extension) ?? 'application/octet-stream';
 }

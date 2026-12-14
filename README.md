@@ -1,10 +1,10 @@
-# Arcus 1.0.1
+# Arcus 1.0.2
 
 Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Es compatible con LocalSend v2. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 
-La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.1:
+La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.2:
 
 | Plataforma | Paquete | Requisitos |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub R
 | Windows | `Arcus-Windows-x64.zip` o `Arcus-Windows-arm64.zip` | Windows 10 o posterior |
 | Linux | `Arcus-Linux-x64.tar.gz` o `Arcus-Linux-arm64.tar.gz` | Distribuciones de escritorio con X11 o Wayland |
 | Android | `Arcus-Android.apk` | Android 10 o posterior |
-| HarmonyOS | Próximamente en AppGallery | HarmonyOS 6.0 o posterior |
+| HarmonyOS | En revisión en AppGallery; `Arcus-HarmonyOS.hap` de depuración en Releases | HarmonyOS 6.0 o posterior |
 
 Los paquetes de escritorio superan el límite de 25 MiB de los archivos estáticos de Workers. Se guardan en el bucket privado de R2 `arcus-downloads` y los sirve `site/worker.js`, solo para esos cuatro nombres. `SHA256SUMS` contiene las sumas de comprobación de cada paquete. La copia de Mac no está notarizada y los paquetes de Windows no están firmados. La primera vez, macOS pide **Abrir igualmente** en Privacidad y seguridad, y Windows pide **Más información → Ejecutar de todas formas**.
 

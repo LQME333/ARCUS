@@ -55,6 +55,8 @@ export interface Peer {
   host: string;
   lastSeen: number;
   online: boolean;
+  /** Web devices only: the browser is closed. It can still be messaged; the service keeps messages for it. */
+  away?: boolean;
 }
 
 export enum Phase {
@@ -128,3 +130,7 @@ export function ipv4(host: string): boolean {
     return /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255;
   });
 }
+
+/** Frame rates: motion the user starts runs at up to 120 Hz; the ambient background glow needs only 30. */
+export const SMOOTH_RATE: ExpectedFrameRateRange = { min: 60, max: 120, expected: 120 };
+export const AMBIENT_RATE: ExpectedFrameRateRange = { min: 0, max: 30, expected: 30 };

@@ -10,13 +10,14 @@ const TEXT = {
     nearby: '附近的设备', searching: '正在同一 Wi-Fi 中寻找设备…', received: '收到的文件', open_folder: '打开文件夹', no_files: '收到的文件会保存在这里。',
     clipboard: '同步剪贴板', clipboard_title: '同步剪贴板', clipboard_explain: '开启后，你在这台电脑上复制的文字会发送给附近同样开启了同步的 Arcus 设备，它们复制的文字也会出现在这里的剪贴板中。只同步文字，单次最多 1 MiB。', turn_on: '开启',
     clipboard_large: '剪贴板文本超过 1 MiB，未同步',
-    send_short: '发送', send_files: '发送文件', chat: '聊天', online: '在线', offline: '离线', web_device: '网页',
+    send_short: '发送', send_files: '发送文件', chat: '聊天', online: '在线', offline: '离线', web_device: '网页', web_away: '网页 · 离线',
     choose_device: '选择一台设备，查看文件和聊天', no_messages: '还没有消息，可以发送文字或文件', message: '输入消息', device_offline: '设备不在线',
     no_chat: '这台设备不支持聊天，可以发送文件', clear_chat: '清空记录', clear_confirm: '删除本机上与它的消息和附件副本？', clear: '清空',
     delete_device: '删除设备', delete_title: '删除这台设备？', delete_local: '将删除本机上与这台设备的聊天记录和附件副本。如果它就在附近并打开着 Arcus，被重新发现后会再次出现。',
     delete_web: '这个网页设备会从所有电脑和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。',
     delete_final_title: '确定永久删除？', delete_final: '此操作无法撤销。', rename: '改名', enter_name: '请输入名称', cancel: '取消',
     decline: '拒绝', accept: '接收', wants: '%s 想发送 %s 个文件给你', show_in_folder: '在文件夹中显示', missing: '文件已不存在', open_file: '打开',
+    copy: '复制', copied: '已复制', save_as: '另存为…', saved: '已保存', remove: '移除', file_details: '文件详情', ok: '好', group_summary: '%s 个文件 · %s', d_name: '名称：%s', d_kind: '类型：%s', d_size: '大小：%s（%s 字节）', d_size_short: '大小：%s', d_dims: '尺寸：%s × %s 像素', d_sent: '发送时间：%s', d_received: '接收时间：%s', d_to: '发给：%s', d_from: '来自：%s', d_where: '位置：%s', tray_count: '已选 %s 个文件（最多 30 个）· 左右滑动查看', file_limit: '每次最多发送 30 个文件，已保留前 30 个', paste_failed: '无法粘贴这个文件',
     device_name: '设备名称', save: '保存', saved: '已保存', auto_save: '自动接收文件（不再询问）', save_folder: '保存位置', change: '更改',
     background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
     web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB，服务器保留 7 天）。',
@@ -37,13 +38,14 @@ const TEXT = {
     nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.',
     clipboard: 'Sincronizar portapapeles', clipboard_title: 'Sincronizar portapapeles', clipboard_explain: 'El texto que copies en este ordenador se enviará a los dispositivos Arcus cercanos que también tengan la sincronización activada, y lo que copien ellos aparecerá en tu portapapeles. Solo texto, hasta 1 MiB.', turn_on: 'Activar',
     clipboard_large: 'El texto del portapapeles supera 1 MiB y no se sincronizó',
-    send_short: 'Enviar', send_files: 'Enviar archivos', chat: 'Chat', online: 'En línea', offline: 'Sin conexión', web_device: 'Web',
+    send_short: 'Enviar', send_files: 'Enviar archivos', chat: 'Chat', online: 'En línea', offline: 'Sin conexión', web_device: 'Web', web_away: 'Web · sin conexión',
     choose_device: 'Elige un dispositivo para ver sus archivos y mensajes', no_messages: 'Aún no hay mensajes; envía un texto o un archivo', message: 'Mensaje', device_offline: 'El dispositivo no está conectado',
     no_chat: 'Este dispositivo no admite mensajes; puedes enviarle archivos', clear_chat: 'Borrar conversación', clear_confirm: '¿Borrar los mensajes y las copias de archivos de este dispositivo?', clear: 'Borrar',
     delete_device: 'Eliminar dispositivo', delete_title: '¿Eliminar este dispositivo?', delete_local: 'Se borrarán de este ordenador la conversación y las copias de archivos. Si está cerca con Arcus abierto, volverá a aparecer cuando se detecte.',
     delete_web: 'Este dispositivo web se quitará de Arcus en todos los ordenadores y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este ordenador. El navegador tendrá que vincularse de nuevo para volver.',
     delete_final_title: '¿Eliminar definitivamente?', delete_final: 'Esta acción no se puede deshacer.', rename: 'Cambiar nombre', enter_name: 'Escribe un nombre', cancel: 'Cancelar',
     decline: 'Rechazar', accept: 'Aceptar', wants: '%s quiere enviarte %s archivo(s)', show_in_folder: 'Mostrar en la carpeta', missing: 'El archivo ya no está disponible', open_file: 'Abrir',
+    copy: 'Copiar', copied: 'Copiado', save_as: 'Guardar como…', saved: 'Guardado', remove: 'Quitar', file_details: 'Detalles del archivo', ok: 'Aceptar', group_summary: '%s archivos · %s', d_name: 'Nombre: %s', d_kind: 'Tipo: %s', d_size: 'Tamaño: %s (%s bytes)', d_size_short: 'Tamaño: %s', d_dims: 'Dimensiones: %s × %s', d_sent: 'Enviado: %s', d_received: 'Recibido: %s', d_to: 'Para: %s', d_from: 'De: %s', d_where: 'Ubicación: %s', tray_count: '%s de hasta 30 archivos · desliza a los lados para verlos todos', file_limit: 'Puedes enviar hasta 30 archivos a la vez; se han conservado los 30 primeros', paste_failed: 'No se pudo pegar el archivo',
     device_name: 'Nombre del dispositivo', save: 'Guardar', saved: 'Guardado', auto_save: 'Aceptar archivos automáticamente', save_folder: 'Carpeta de destino', change: 'Cambiar',
     background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
     web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno; el servidor los guarda 7 días).',
@@ -64,13 +66,14 @@ const TEXT = {
     nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.',
     clipboard: 'Sync clipboard', clipboard_title: 'Sync clipboard', clipboard_explain: 'Text you copy on this computer is sent to nearby Arcus devices that also sync, and text they copy appears on your clipboard. Text only, up to 1 MiB.', turn_on: 'Turn on',
     clipboard_large: 'Clipboard text exceeds 1 MiB and was not synced',
-    send_short: 'Send', send_files: 'Send files', chat: 'Chat', online: 'Online', offline: 'Offline', web_device: 'Web',
+    send_short: 'Send', send_files: 'Send files', chat: 'Chat', online: 'Online', offline: 'Offline', web_device: 'Web', web_away: 'Web · offline',
     choose_device: 'Choose a device to see its files and messages', no_messages: 'No messages yet — send a text or a file', message: 'Message', device_offline: 'Device is offline',
     no_chat: 'This device can’t chat; you can send it files', clear_chat: 'Clear conversation', clear_confirm: 'Delete the messages and attachment copies on this computer?', clear: 'Clear',
     delete_device: 'Delete device', delete_title: 'Delete this device?', delete_local: 'The conversation and attachment copies for this device are deleted from this computer. If it is nearby with Arcus open, it appears again when it is discovered.',
     delete_web: 'This web device is removed from Arcus on every computer and phone, together with its messages and files on the Arcus service. The conversation on this computer is deleted too. The browser must pair again to return.',
     delete_final_title: 'Delete permanently?', delete_final: 'This can’t be undone.', rename: 'Rename', enter_name: 'Enter a name', cancel: 'Cancel',
     decline: 'Decline', accept: 'Accept', wants: '%s wants to send you %s file(s)', show_in_folder: 'Show in folder', missing: 'File no longer available', open_file: 'Open',
+    copy: 'Copy', copied: 'Copied', save_as: 'Save as…', saved: 'Saved', remove: 'Remove', file_details: 'File details', ok: 'OK', group_summary: '%s files · %s', d_name: 'Name: %s', d_kind: 'Kind: %s', d_size: 'Size: %s (%s bytes)', d_size_short: 'Size: %s', d_dims: 'Dimensions: %s × %s', d_sent: 'Sent: %s', d_received: 'Received: %s', d_to: 'To: %s', d_from: 'From: %s', d_where: 'Location: %s', tray_count: '%s of up to 30 files · scroll sideways to see them all', file_limit: 'You can send up to 30 files at a time; the first 30 were kept', paste_failed: 'Couldn’t paste the file',
     device_name: 'Device name', save: 'Save', saved: 'Saved', auto_save: 'Accept files automatically', save_folder: 'Save folder', change: 'Change',
     background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
     web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each; the server keeps them for 7 days).',
@@ -110,6 +113,8 @@ const ICON = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'
 };
+/** Web devices are reachable while paired; their dot is green only while the browser is open. */
+const statusText = d => !d?.online ? t('offline') : d.web ? t(d.away ? 'web_away' : 'web_device') : t('online');
 const glyph = type => ICON[{ mobile: 'phone', desktop: 'desktop', pc: 'desktop', laptop: 'laptop', tablet: 'tablet', widephone: 'widephone', web: 'web', phone: 'phone' }[type] || 'phone'];
 
 const toast = text => { const e = $('#toast'); e.textContent = text; e.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => e.classList.remove('show'), 3200); };
@@ -123,8 +128,9 @@ let state = {}, devices = [], current = null, currentName = '', offerId = null;
 const shown = new Set(); // cards and bubbles already on screen: only new ones fade in
 
 // ---- Small dialogs: confirm and prompt ----
-function ask({ title, text = '', yes, danger = false, input = null }) {
+function ask({ title, text = '', yes, no = null, danger = false, input = null }) {
   const d = $('#ask');
+  $('#askNo').textContent = no ?? t('cancel');
   $('#askTitle').textContent = title; $('#askText').textContent = text; $('#askText').hidden = !text;
   $('#askYes').textContent = yes; $('#askYes').classList.toggle('danger-fill', danger);
   $('#askInput').hidden = input === null; $('#askInput').value = input ?? '';
@@ -139,13 +145,15 @@ function ask({ title, text = '', yes, danger = false, input = null }) {
 }
 $('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#askYes').click(); });
 
-function menu(anchor, items) {
+function menu(anchor, items, event) {
   const m = $('#menu');
   m.replaceChildren(...items.map(([label, fn, danger]) => { const b = el('button', danger ? 'danger' : '', label); b.onclick = () => { m.hidden = true; fn(); }; return b; }));
   m.hidden = false;
   const r = anchor.getBoundingClientRect();
-  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
-  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+  // A right-click opens the menu where the pointer is; buttons open it under themselves.
+  const top = event ? event.clientY : r.bottom + 6, left = event ? event.clientX : r.right - m.offsetWidth;
+  m.style.top = Math.max(8, Math.min(top, innerHeight - m.offsetHeight - 8)) + 'px';
+  m.style.left = Math.max(8, Math.min(left, innerWidth - m.offsetWidth - 8)) + 'px';
 }
 document.addEventListener('mousedown', e => { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
 addEventListener('blur', () => { $('#menu').hidden = true; });
@@ -176,7 +184,7 @@ function drawDevices(list) {
     shown.add('d' + d.id);
     const icon = el('span', 'glyph'); icon.innerHTML = glyph(d.type);
     const who = el('div', 'who'); who.append(el('strong', '', d.name),
-      el('span', 'status-line' + (d.online ? '' : ' off'), d.online ? (d.web ? t('web_device') : t('online')) : t('offline')));
+      el('span', 'status-line' + (d.online && !d.away ? '' : ' off'), statusText(d)));
     const sendBtn = el('button', 'round accent'); sendBtn.innerHTML = ICON.send; sendBtn.title = t('send_files'); sendBtn.setAttribute('aria-label', d.name + ' · ' + t('send_files')); sendBtn.disabled = !d.online;
     sendBtn.onclick = async e => { e.stopPropagation(); report(await window.arcus.pickSend(d.id, d.web)); };
     const chatBtn = el('button', 'round'); chatBtn.innerHTML = ICON.chat; chatBtn.title = t('chat'); chatBtn.setAttribute('aria-label', d.name + ' · ' + t('chat'));
@@ -217,11 +225,12 @@ function drawChatHead() {
   if (d) currentName = d.name;
   const online = !!d?.online, canText = online && d.chat;
   $('#chatName').textContent = d?.name || currentName;
-  $('#chatStatus').textContent = online ? (d.web ? t('web_device') : t('online')) : t('offline');
-  $('#chatStatus').classList.toggle('off', !online);
+  $('#chatStatus').textContent = statusText(d);
+  $('#chatStatus').classList.toggle('off', !online || !!d?.away);
   $('#attach').disabled = !online;
-  $('#draft').disabled = !canText; $('#sendText').disabled = !canText;
+  $('#draft').disabled = !online; $('#draft').readOnly = !canText; $('#sendText').disabled = !canText;
   $('#draft').placeholder = canText ? t('message') : !online ? t('device_offline') : t('no_chat');
+  drawTray();
 }
 async function loadMessages() {
   if (!current) return;
@@ -234,7 +243,7 @@ async function loadMessages() {
   const box = $('#messages');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   if (!list.length) { box.replaceChildren(el('li', 'none', all.length ? t('chat_empty') : t('no_messages'))); return; }
-  box.replaceChildren(...list.map(m => bubble(peer, m)));
+  box.replaceChildren(...chatItems(list).map(items => items.length > 1 ? groupCard(peer, items) : bubble(peer, items[0])));
   if (nearBottom || loadMessages.peer !== peer) box.scrollTop = box.scrollHeight;
   loadMessages.peer = peer;
 }
@@ -275,17 +284,138 @@ function bubble(peer, m) {
   const li = el('li', 'bubble' + (m.out ? ' out' : '') + (shown.has('m' + m.id) ? '' : ' new'));
   shown.add('m' + m.id);
   li.title = new Date(m.date).toLocaleString(document.documentElement.lang);
-  if (m.kind === 'text') { li.append(document.createTextNode(m.body), el('time', '', clock(m.date))); return li; }
+  if (m.kind === 'text') {
+    li.append(document.createTextNode(m.body), el('time', '', clock(m.date)));
+    li.oncontextmenu = e => {
+      const selected = getSelection().toString();
+      e.preventDefault();
+      menu(li, [[t('copy'), async () => { await window.arcus.copy(selected || m.body); toast(t('copied')); }]], e);
+    };
+    return li;
+  }
   li.classList.add('attachment');
   if (m.url) { const img = el('img'); img.src = m.url; img.alt = ''; li.append(img); }
   li.append(el('strong', '', '📎 ' + m.body), el('span', 'meta', (m.size ? size(m.size) + ' · ' : '') + (m.available ? clock(m.date) : t('missing'))));
   if (!m.available) { li.classList.add('missing'); return li; }
-  li.onclick = async () => { const r = await window.arcus.attachment(peer, m.id, 'open'); if (!r.ok) toast(t('missing')); };
-  li.oncontextmenu = e => { e.preventDefault(); menu(li, [[t('open_file'), () => li.onclick()], [t('show_in_folder'), () => window.arcus.attachment(peer, m.id, 'show')]]); };
+  li.onclick = () => openFile(peer, m);
+  li.oncontextmenu = e => fileMenu(peer, m, li, e);
   return li;
 }
+async function openFile(peer, m) { const r = await window.arcus.attachment(peer, m.id, 'open'); if (!r.ok) toast(t('missing')); }
+function fileMenu(peer, m, anchor, e) {
+  e.preventDefault();
+  menu(anchor, [
+    [t('open_file'), () => openFile(peer, m)],
+    [t('copy'), async () => { const r = await window.arcus.attachment(peer, m.id, 'copy'); toast(r.ok ? t('copied') : t('missing')); }],
+    [t('save_as'), async () => { const r = await window.arcus.attachment(peer, m.id, 'save'); if (r.ok) toast(t('saved')); else if (!r.canceled) toast(t('missing')); }],
+    [t('show_in_folder'), () => window.arcus.attachment(peer, m.id, 'show')],
+    [t('file_details'), () => fileDetails(peer, m)]
+  ], e);
+}
+/** Name, kind, exact size, picture size, when, with whom and where the copy is kept. */
+async function fileDetails(peer, m) {
+  const r = await window.arcus.attachment(peer, m.id, 'details');
+  if (!r.ok) return toast(t('missing'));
+  const lines = [t('d_name', m.body), t('d_kind', r.kind || '—'), r.size < 1000 ? t('d_size_short', size(r.size)) : t('d_size', size(r.size), r.size.toLocaleString(document.documentElement.lang))];
+  if (r.width && r.height) lines.push(t('d_dims', r.width, r.height));
+  lines.push(t(m.out ? 'd_sent' : 'd_received', new Date(m.date).toLocaleString(document.documentElement.lang)));
+  lines.push(t(m.out ? 'd_to' : 'd_from', currentName || peer));
+  if (r.path) lines.push(t('d_where', r.path));
+  if (await ask({ title: t('file_details'), text: lines.join('\n'), yes: t('show_in_folder'), no: t('ok') })) window.arcus.attachment(peer, m.id, 'show');
+}
+// ---- Several files sent together: one card (same rule as the Mac, Android and HarmonyOS apps) ----
+const GROUP_MIN = 6, expandedGroups = new Set();
+/** Files in a row, all sent or all received, each within a minute of the one before, from 6 on. */
+function chatItems(list) {
+  const items = []; let run = [];
+  const flush = () => { if (run.length >= GROUP_MIN) items.push(run); else items.push(...run.map(m => [m])); run = []; };
+  for (const m of list) {
+    if (m.kind === 'text') { flush(); items.push([m]); continue; }
+    const last = run[run.length - 1];
+    if (last && (last.out !== m.out || m.date - last.date > 60000)) flush();
+    run.push(m);
+  }
+  flush();
+  return items;
+}
+function tile(m, more = 0) {
+  const box = el('span', 'tile kind-' + fileKind(m));
+  if (m.url) { const img = el('img'); img.src = m.url; img.alt = ''; img.loading = 'lazy'; box.append(img); }
+  else box.append(el('b', '', ((/\.([^.]+)$/.exec(m.body || '') || [])[1] || '?').slice(0, 4).toUpperCase()));
+  if (more > 0) box.append(el('i', 'more', '+' + more));
+  return box;
+}
+function groupCard(peer, items) {
+  const key = 'g' + items[0].id, last = items[items.length - 1];
+  const li = el('li', 'bubble group' + (items[0].out ? ' out' : '') + (shown.has(key) ? '' : ' new') + (expandedGroups.has(key) ? ' open' : ''));
+  shown.add(key);
+  const head = el('button', 'group-head'); head.type = 'button';
+  const tiles = el('span', 'tiles'); items.slice(0, 4).forEach((m, i) => tiles.append(tile(m, i === 3 ? items.length - 4 : 0)));
+  const line = el('span', 'line');
+  line.append(el('strong', '', t('group_summary', items.length, size(items.reduce((n, m) => n + (m.size || 0), 0)))), el('span', 'chevron'));
+  head.append(tiles, line);
+  head.onclick = () => {
+    if (expandedGroups.has(key)) expandedGroups.delete(key); else expandedGroups.add(key);
+    li.classList.toggle('open', expandedGroups.has(key));
+  };
+  const rows = el('div', 'rows'), list = el('ul'); rows.append(list);
+  for (const m of items) {
+    const row = el('li', m.available ? '' : 'missing'); row.title = m.body;
+    const text = el('span', 'text'); text.append(el('span', 'name', m.body), el('span', 'meta', m.size ? size(m.size) : ''));
+    row.append(tile(m), text);
+    if (m.available) { row.onclick = () => openFile(peer, m); row.oncontextmenu = e => fileMenu(peer, m, row, e); }
+    list.append(row);
+  }
+  li.append(head, rows, el('time', '', clock(last.date)));
+  li.title = new Date(last.date).toLocaleString(document.documentElement.lang);
+  return li;
+}
+// ---- Tray: files waiting to be sent from the conversation (chosen, dropped or pasted) ----
+let staged = [], stagedPeer = null;
+function stage(files) {
+  if (stagedPeer !== current) { staged = []; stagedPeer = current; }
+  for (const f of files) if (f && !staged.some(x => x.path === f.path)) staged.push(f);
+  if (staged.length > 30) { staged = staged.slice(0, 30); toast(t('file_limit')); }
+  drawTray();
+}
+function drawTray() {
+  if (stagedPeer !== current) staged = [];
+  const tray = $('#tray');
+  tray.hidden = !staged.length;
+  $('#trayCount').textContent = t('tray_count', staged.length);
+  $('#trayFiles').replaceChildren(...staged.map(f => {
+    const li = el('li'); li.title = f.name;
+    if (f.url) { const img = el('img'); img.src = f.url; img.alt = ''; li.append(img); }
+    else li.append(el('span', 'name', f.name));
+    const x = el('button', 'remove', '×'); x.type = 'button'; x.title = t('remove'); x.setAttribute('aria-label', t('remove') + ' ' + f.name);
+    x.onclick = () => { staged = staged.filter(s => s !== f); drawTray(); };
+    li.append(x);
+    return li;
+  }));
+  const d = devices.find(x => x.id === current);
+  $('#sendText').disabled = !(staged.length ? d?.online : d?.online && d.chat);
+}
+$('#trayFiles').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('#trayFiles').scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+$('#draft').addEventListener('paste', async e => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length || !current) return;
+  e.preventDefault();
+  const out = [];
+  for (const f of files) {
+    const p = window.arcus.pathOf(f);
+    const described = p ? (await window.arcus.describeFiles([p]))[0] : await window.arcus.pasteFile(f.name, new Uint8Array(await f.arrayBuffer()));
+    if (described) out.push(described); else toast(t('paste_failed'));
+  }
+  stage(out);
+});
 $('#composer').onsubmit = async e => {
   e.preventDefault();
+  if (staged.length && current) {
+    const d = devices.find(x => x.id === current);
+    if (!d?.online) return toast(t('offline_toast'));
+    const paths = staged.map(f => f.path); staged = []; drawTray();
+    report(await window.arcus.dropSend(current, paths, true));
+  }
   const text = $('#draft').value.trim();
   if (!text || !current) return;
   $('#draft').value = ''; $('#sendText').disabled = true;
@@ -294,9 +424,16 @@ $('#composer').onsubmit = async e => {
   if (!r.ok) { $('#draft').value = text; toast(r.error === 'length' ? t('send_failed') : failure(r.error)); }
   $('#draft').focus();
 };
-$('#attach').onclick = async () => { if (current) report(await window.arcus.pickSend(current, true)); };
+$('#attach').onclick = async () => { if (current) stage(await window.arcus.pickFiles()); };
 $('#back').onclick = closeChat;
-dropTarget($('#chat'), () => current, true);
+// Files dropped on the conversation wait in the tray, like chosen and pasted ones.
+$('#chat').addEventListener('dragover', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); $('#chat').classList.add('drop'); });
+$('#chat').addEventListener('dragleave', () => $('#chat').classList.remove('drop'));
+$('#chat').addEventListener('drop', async e => {
+  e.preventDefault(); $('#chat').classList.remove('drop');
+  const paths = [...e.dataTransfer.files].map(f => window.arcus.pathOf(f)).filter(Boolean);
+  if (paths.length && current) stage(await window.arcus.describeFiles(paths));
+});
 $('#chatMenuBtn').onclick = () => {
   const d = devices.find(x => x.id === current), peer = current, name = d?.name || currentName;
   const items = [];

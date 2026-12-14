@@ -1,12 +1,12 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Tray, Menu, clipboard, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Tray, Menu, clipboard, net, nativeImage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { Lan } = require('./lan');
-const { Chats, kind } = require('./chats');
+const { Chats, kind, mime } = require('./chats');
 const { Web } = require('./web');
 const { ClipboardSync } = require('./clipboard');
 
@@ -77,13 +77,15 @@ function devices() {
     if (chats.list(p.id).length && chats.types[p.id] !== p.type) { chats.types[p.id] = p.type; chats.save(); }
     out.push({ id: p.id, name: p.alias, type: p.type, online: true, chat: p.chat, web: false });
   }
-  for (const p of web?.peers || []) { seen.add(p.id); out.push({ id: p.id, name: p.name, type: 'web', online: true, chat: true, web: true }); }
+  // A web device can always be messaged (the service keeps messages for it); `away` only says its browser is closed.
+  for (const p of web?.peers || []) { seen.add(p.id); out.push({ id: p.id, name: p.name, type: 'web', online: true, away: !p.online, chat: true, web: true }); }
   for (const [id, name] of Object.entries(chats.contacts)) {
     if (seen.has(id) || id.startsWith('web-') || !chats.list(id).length) continue;
     out.push({ id, name, type: chats.types[id] || 'phone', online: false, chat: true, web: false });
   }
   for (const d of out) d.unread = chats.unread.has(d.id);
-  return out.sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+  const live = d => d.online && !d.away ? 1 : 0;
+  return out.sort((a, b) => (live(b) - live(a)) || a.name.localeCompare(b.name));
 }
 let devicesTimer;
 const pushDevices = () => { clearTimeout(devicesTimer); devicesTimer = setTimeout(() => send('devices', devices()), 80); };
@@ -97,8 +99,31 @@ const state = () => ({
 
 function view(peer, m) {
   const exists = !!m.path && fs.existsSync(m.path);
-  return { id: m.id, out: m.out, kind: m.kind, body: m.body, size: m.size, date: m.date, available: exists || (peer.startsWith('web-') && !m.out),
-    url: exists && m.kind === 'image' ? pathToFileURL(m.path).href : null };
+  const k = m.kind === 'file' ? kind(m.body) : m.kind; // older versions kept some photos (.jpe, .heif…) as plain files
+  return { id: m.id, out: m.out, kind: k, body: m.body, size: m.size, date: m.date, available: exists || (peer.startsWith('web-') && !m.out),
+    url: exists && k === 'image' ? pathToFileURL(m.path).href : null };
+}
+
+/** A file waiting in the conversation tray: name, size and a preview address for pictures. */
+function describe(p) {
+  try {
+    const stat = fs.statSync(p);
+    if (!stat.isFile()) return null;
+    const name = path.basename(p);
+    return { path: p, name, size: stat.size, url: kind(name) === 'image' ? pathToFileURL(p).href : null };
+  } catch { return null; }
+}
+
+/** Puts a file on the system clipboard: pictures as pictures (paste into chats and documents), other files as files. */
+function copyFile(file) {
+  if (kind(path.basename(file)) === 'image') {
+    const image = nativeImage.createFromPath(file);
+    if (!image.isEmpty()) { clipboard.writeImage(image); return; }
+  }
+  const url = pathToFileURL(file).href;
+  if (process.platform === 'win32') clipboard.writeBuffer('FileNameW', Buffer.from(file + '\0', 'ucs2'));
+  else if (process.platform === 'darwin') clipboard.writeBuffer('public.file-url', Buffer.from(url));
+  else clipboard.writeBuffer('x-special/gnome-copied-files', Buffer.from('copy\n' + url));
 }
 
 function chatChanged(peer) { send('chat-changed', peer); pushDevices(); }
@@ -254,6 +279,28 @@ ipcMain.handle('pick-send', async (_e, peerId, conversation) => {
   return sendFiles(String(peerId), result.filePaths, !!conversation);
 });
 ipcMain.handle('drop-send', (_e, peerId, paths, conversation) => sendFiles(String(peerId), Array.isArray(paths) ? paths.map(String) : [], !!conversation));
+// Conversation tray: choose files without sending yet, describe dropped or pasted ones, keep pasted pictures in a temporary file.
+ipcMain.handle('pick-files', async () => {
+  const result = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
+  return result.canceled ? [] : result.filePaths.map(describe).filter(Boolean);
+});
+ipcMain.handle('describe-files', (_e, paths) => (Array.isArray(paths) ? paths : []).map(p => describe(String(p))).filter(Boolean));
+ipcMain.handle('paste-file', (_e, name, data) => {
+  try {
+    const bytes = Buffer.from(data);
+    if (!bytes.length || bytes.length > 512 * 1024 * 1024) return null;
+    let safe = String(name || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 120);
+    if (!safe || safe === 'image.png') {
+      const d = new Date(), two = n => String(n).padStart(2, '0');
+      safe = `Arcus ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.png`;
+    }
+    const dir = path.join(app.getPath('temp'), 'Arcus-pasted', crypto.randomUUID());
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, safe);
+    fs.writeFileSync(file, bytes);
+    return describe(file);
+  } catch { return null; }
+});
 ipcMain.handle('send-text', async (_e, peerId, text) => {
   text = String(text || '').trim();
   if (!text || Buffer.byteLength(text) > 4096) return { ok: false, error: 'length' };
@@ -290,7 +337,19 @@ ipcMain.handle('attachment', async (_e, peerId, id, action) => {
   try {
     const file = peerId.startsWith('web-') && !m.out ? await web.download(peerId, m) : m.path;
     if (!file || !fs.existsSync(file)) return { ok: false, error: 'missing' };
+    if (action === 'details') {
+      const ext = path.extname(file).slice(1).toUpperCase(), type = mime(path.basename(file));
+      const picture = kind(path.basename(file)) === 'image' ? nativeImage.createFromPath(file).getSize() : null;
+      return { ok: true, size: (await fs.promises.stat(file)).size, kind: [ext, type !== 'application/octet-stream' ? type : ''].filter(Boolean).join(' · '),
+        width: picture?.width || 0, height: picture?.height || 0, path: file };
+    }
     if (action === 'open') { const error = await shell.openPath(file); if (error) shell.showItemInFolder(file); }
+    else if (action === 'copy') copyFile(file);
+    else if (action === 'save') {
+      const target = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), path.basename(file)) });
+      if (target.canceled || !target.filePath) return { ok: false, canceled: true };
+      await fs.promises.copyFile(file, target.filePath);
+    }
     else shell.showItemInFolder(file);
     return { ok: true };
   } catch (e) { return { ok: false, error: e.code || e.message }; }

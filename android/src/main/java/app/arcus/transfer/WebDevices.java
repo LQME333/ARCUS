@@ -31,6 +31,8 @@ final class WebDevices {
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
     private boolean running, polling;
+    /** Failed polls in a row: retried after 5, 10, 20… up to 60 s instead of waiting the full interval. */
+    private int failures;
     /**
      * Every request counts against the free service limits: ask every 3 s only for 2 minutes after web activity
      * (pairing, sending, receiving), every 30 s while web devices are paired, and every 10 minutes when there are none.
@@ -51,6 +53,8 @@ final class WebDevices {
         this.context = link.context;
         db = context.openOrCreateDatabase("web-chat", 0, null);
         db.execSQL("CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,peer TEXT,body TEXT,file TEXT,outgoing INTEGER)");
+        // The last list, so paired browsers show at once after a restart (grey until the service confirms them).
+        try{JSONArray saved=new JSONArray(link.prefs.getString("webPeers","[]"));for(int i=0;i<saved.length();i++)saved.getJSONObject(i).put("online",false);peers=saved;}catch(Exception ignored){}
     }
     private JSONObject request(String operation, JSONObject payload, String token) throws Exception {
         URL url=new URL(SERVICE + "/api/" + operation);
@@ -165,9 +169,11 @@ final class WebDevices {
         io.execute(()->{
             // Some phones cut background network silently; bound each poll so the loop always continues.
             java.util.concurrent.Future<?> f=fetch.submit(()->{poll();return null;});
-            try{f.get(25,java.util.concurrent.TimeUnit.SECONDS);}
-            catch(Exception e){f.cancel(true);android.util.Log.w("ArcusWeb","sync failed: "+e);}
-            finally{main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,delay());}});}
+            boolean failed=false;
+            try{f.get(25,java.util.concurrent.TimeUnit.SECONDS);failures=0;}
+            catch(Exception e){f.cancel(true);failed=true;failures++;android.util.Log.w("ArcusWeb","sync failed: "+e);}
+            long wait=failed?Math.min(delay(),Math.min(60000,5000L<<Math.min(failures-1,4))):delay();
+            main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,wait);}});
         });
     }};
     void start(){running=true;main.removeCallbacks(tick);main.post(tick);}
@@ -203,6 +209,7 @@ final class WebDevices {
             if(!running)return;
             boolean changed=!peers.toString().equals(next.toString());
             peers=next;
+            if(changed)link.prefs.edit().putString("webPeers",next.toString()).apply();
             Home h=home;if(h!=null&&(changed||rows.length()>0))h.refresh();
         });
     }
@@ -229,7 +236,7 @@ final class WebDevices {
                     // Drop it from the list at once; the next poll may wait behind a slow request (B23).
                     main.post(()->{JSONArray left=new JSONArray();
                         for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);if(p!=null&&!id.equals(p.optString("id")))left.put(p);}
-                        peers=left;after.run();});
+                        peers=left;link.prefs.edit().putString("webPeers",left.toString()).apply();after.run();});
                     try{poll();}catch(Exception ignored){}
                 })).show())
             .show();
@@ -250,6 +257,11 @@ final class WebDevices {
         List<String[]> out=new ArrayList<>();
         for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);out.add(new String[]{p.optString("id"),p.optString("name")});}
         return out;
+    }
+    /** Whether that browser is open right now (the service saw it in the last 75 s). Messages reach it either way. */
+    boolean online(String id){
+        for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);if(p!=null&&id.equals(p.optString("id")))return p.optBoolean("online");}
+        return false;
     }
     String name(String id){for(String[] p:list())if(p[0].equals(id))return p[1];return null;}
     /** Conversation rows with a web device, in the same shape as local chats. */

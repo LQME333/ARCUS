@@ -39,12 +39,44 @@ export function chatKind(filename: string, mime: string): string {
   if (['xls', 'xlsx', 'xlsm', 'csv', 'tsv', 'ods', 'numbers'].includes(ext)) { return 'spreadsheet'; }
   if (['doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'pages', 'ppt', 'pptx', 'key'].includes(ext)) { return 'document'; }
   if (['zip', 'rar', '7z', 'gz', 'tar', 'bz2', 'xz'].includes(ext)) { return 'archive'; }
-  if (mime.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'bmp', 'tiff', 'avif'].includes(ext)) {
+  if (mime.startsWith('image/') ||
+    ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'heic', 'heif', 'bmp', 'tif', 'tiff', 'avif'].includes(ext)) {
     return 'image';
   }
-  if (mime.startsWith('video/') || ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm'].includes(ext)) { return 'video'; }
+  if (mime.startsWith('video/') || ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm', '3gp'].includes(ext)) { return 'video'; }
   if (mime.startsWith('audio/') || ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg'].includes(ext)) { return 'audio'; }
   return 'other';
+}
+
+/** Older versions stored some photos (for example .jpe or .heif sent as plain files) as "other". */
+/** From this many files in a row on, they are shown as one card (the same rule on every platform). */
+export const GROUP_MIN: number = 6;
+export interface ChatItem { key: string; records: ChatRecord[]; }
+/** Files in a row, all sent or all received, each within a minute of the one before, are one batch. */
+export function chatItems(list: ChatRecord[]): ChatItem[] {
+  const items: ChatItem[] = [];
+  let run: ChatRecord[] = [];
+  const one = (record: ChatRecord): ChatItem => ({ key: record.id + (record.outgoing ? 'sent' : 'received'), records: [record] });
+  const flush = (): void => {
+    if (run.length >= GROUP_MIN) {
+      items.push({ key: 'group-' + run[0].id + '-' + run.length, records: run });
+    } else {
+      run.forEach((record: ChatRecord): void => { items.push(one(record)); });
+    }
+    run = [];
+  };
+  for (const record of list) {
+    if (record.kind === 'text') { flush(); items.push(one(record)); continue; }
+    const last = run.length > 0 ? run[run.length - 1] : undefined;
+    if (last && (last.outgoing !== record.outgoing || record.date - last.date > 60000)) { flush(); }
+    run.push(record);
+  }
+  flush();
+  return items;
+}
+
+export function shownKind(record: ChatRecord): string {
+  return record.kind === 'other' ? chatKind(record.body, '') : record.kind;
 }
 
 export class ConversationStore {

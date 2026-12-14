@@ -9,6 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
+const { mime } = require('./chats');
 
 const PORT = 53317;
 const GROUP = '224.0.0.167';
@@ -348,7 +349,7 @@ class Lan extends EventEmitter {
       const entries = paths.map((p, i) => {
         const stat = fs.statSync(p);
         if (!stat.isFile()) throw new Error('file');
-        return { id: 'f' + (i + 1), fileName: path.basename(p), size: stat.size, fileType: 'application/octet-stream', path: p };
+        return { id: 'f' + (i + 1), fileName: path.basename(p), size: stat.size, fileType: mime(path.basename(p)), path: p };
       });
       const files = Object.fromEntries(entries.map(({ path: _p, ...f }) => [f.id, f]));
       // The receiver may wait up to 60 s for the user to accept.

@@ -95,6 +95,32 @@ li.out .file{background:var(--gradient);color:#fff}
 .file small{opacity:.75}
 .thumb{display:block;padding:0;border-radius:16px;overflow:hidden;background:var(--well-strong);max-width:260px}
 .thumb img{display:block;max-width:260px;max-height:260px;object-fit:cover}
+.group{width:296px;max-width:100%;padding:10px;border-radius:16px;background:var(--well-strong);color:var(--ink)}
+li.out .group{background:var(--gradient);color:#fff}
+.group-head{display:block;width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+.group-head:hover{background:none}
+.group .tiles{display:flex;gap:6px}
+.tile{position:relative;flex:none;width:64px;height:64px;border-radius:11px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--well-strong)}
+li.out .tile{background:#ffffff33}
+.tile img{width:100%;height:100%;object-fit:cover}
+.tile b{font-size:.72rem}
+.tile .more{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#140c2480;color:#fff;font-style:normal;font-weight:600;font-size:1.05rem}
+.group .line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.group .line b{font-weight:600;font-size:.92rem}
+.group .chevron{width:7px;height:7px;margin:0 4px 3px 0;border-right:2px solid currentColor;border-bottom:2px solid currentColor;opacity:.65;transform:rotate(45deg);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.group.open .chevron{transform:translateY(3px) rotate(-135deg)}
+.group .rows{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s cubic-bezier(.2,.8,.2,1)}
+.group.open .rows{grid-template-rows:1fr}
+.group .list{min-height:0;overflow:hidden}
+.group .list::before{content:"";display:block;margin:8px 0 4px;border-top:1px solid var(--line)}
+.group .row{display:flex;align-items:center;gap:9px;width:100%;padding:5px 4px;border:0;border-radius:9px;background:none;color:inherit;text-align:left}
+.group .row:hover{background:#8053b31a}
+li.out .group .row:hover{background:#ffffff24}
+.group .row .tile{width:36px;height:36px;border-radius:8px}
+.group .row .tile b{font-size:.58rem}
+.group .row span{display:flex;flex-direction:column;min-width:0}
+.group .row span b{font-weight:500;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group .row small{opacity:.75;font-size:.74rem}
 #compose{flex-wrap:nowrap;align-items:flex-end;padding:12px 14px;border-top:1px solid var(--line)}
 #draft{resize:none;max-height:9.5em;line-height:1.45;padding:10px 14px}
 .attach{position:relative;overflow:hidden;display:grid;place-items:center;width:42px;height:42px;padding:0;flex:none}

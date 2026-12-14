@@ -57,6 +57,7 @@
       "value": "Sin conexión"
     },
     {"name": "device_web", "value": "Web"},
+    {"name": "device_web_offline", "value": "Web · sin conexión"},
     {
       "name": "device_online",
       "value": "En línea"
@@ -524,6 +525,34 @@
     {"name": "port_moved", "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."},
     {"name": "web_err_code", "value": "El código es incorrecto o ha caducado; pide otro en el otro dispositivo."},
     {"name": "web_err_full", "value": "El almacenamiento del servidor está lleno. Inténtalo más tarde."},
-    {"name": "web_pair_join_hint", "value": "Vincula cualquier navegador con este teléfono para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Mostrar código». Si ya usas la web en otro dispositivo, introduce antes el código que muestra para compartir los mismos dispositivos web."}
+    {"name": "web_pair_join_hint", "value": "Vincula cualquier navegador con este teléfono para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Mostrar código». Si ya usas la web en otro dispositivo, introduce antes el código que muestra para compartir los mismos dispositivos web."},
+    {"name": "file_open", "value": "Abrir"},
+    {"name": "file_copy", "value": "Copiar"},
+    {"name": "file_copied", "value": "Copiado"},
+    {"name": "file_save", "value": "Guardar en Archivos"},
+    {"name": "file_save_gallery", "value": "Guardar en la Galería"},
+    {"name": "file_details", "value": "Detalles del archivo"},
+    {"name": "details_name", "value": "Nombre: %s"},
+    {"name": "details_kind", "value": "Tipo: %s"},
+    {"name": "details_size", "value": "Tamaño: %s (%s bytes)"},
+    {"name": "details_size_short", "value": "Tamaño: %s"},
+    {"name": "details_dimensions", "value": "Dimensiones: %s × %s"},
+    {"name": "details_sent", "value": "Enviado: %s"},
+    {"name": "details_received", "value": "Recibido: %s"},
+    {"name": "details_to", "value": "Para: %s"},
+    {"name": "details_from", "value": "De: %s"},
+    {"name": "details_ok", "value": "Aceptar"},
+    {"name": "group_summary", "value": "%s archivos · %s"},
+    {"name": "file_saved", "value": "Guardado"},
+    {"name": "file_remove", "value": "Quitar"},
+    {"name": "tray_count", "value": "%s de hasta 30 archivos · desliza para verlos todos"},
+    {"name": "tray_limit", "value": "Puedes enviar hasta 30 archivos a la vez. Se han conservado los 30 primeros."},
+    {"name": "paste_failed", "value": "No hay nada que pegar o no se pudo leer."},
+    {"name": "privacy_title", "value": "Política de privacidad"},
+    {"name": "privacy_read", "value": "Leer la política de privacidad completa"},
+    {"name": "privacy_agree", "value": "Aceptar"},
+    {"name": "privacy_decline", "value": "No acepto y salir"},
+    {"name": "privacy_file", "value": "privacy/es.txt"},
+    {"name": "privacy_summary", "value": "Te damos la bienvenida a Arcus. Arcus envía archivos y mensajes directamente entre dispositivos de tu red local. No necesita cuenta y nunca sube tus archivos, mensajes ni portapapeles a ningún servidor.\n\nPara funcionar, Arcus:\n• usa la red para encontrar dispositivos en la misma Wi-Fi e intercambia con ellos el nombre, el tipo, un identificador aleatorio y la dirección local;\n• lee el portapapeles solo cuando tocas el botón Pegar (archivos, imágenes o texto para enviar, o texto para sincronizar si activas Sincronizar portapapeles);\n• solo lee o guarda los archivos e imágenes que elijas;\n• muestra notificaciones de mensajes y archivos nuevos.\n\nLee la política de privacidad completa. Toca Aceptar para aceptarla y empezar a usar Arcus."}
   ]
 }

@@ -170,6 +170,40 @@ body.chatting #chat { display: flex; }
 .bubble.attachment strong { display: block; }
 .bubble.attachment .meta { font-size: .78rem; opacity: .8; }
 .bubble.missing { opacity: .6; cursor: default; }
+/* Several files sent together: one card with four squares and the count; a click lists them all. */
+.bubble.group { padding: 10px; white-space: normal; width: 296px; max-width: 100%; }
+.group-head { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.group .tiles { display: flex; gap: 6px; }
+.tile { position: relative; flex: none; width: 64px; height: 64px; border-radius: 11px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(124, 58, 237, .14); }
+.bubble.out .tile { background: rgba(255, 255, 255, .2); }
+.tile img { width: 100%; height: 100%; object-fit: cover; }
+.tile b { font-size: .72rem; letter-spacing: .02em; opacity: .85; }
+.tile .more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 12, 36, .5); color: #fff; font-style: normal; font-weight: 600; font-size: 1.05rem; }
+.kind-pdf { background: rgba(239, 68, 68, .16); } .kind-document { background: rgba(59, 130, 246, .16); }
+.kind-spreadsheet { background: rgba(34, 197, 94, .16); } .kind-archive { background: rgba(249, 115, 22, .16); } .kind-audio { background: rgba(168, 85, 247, .16); }
+.group .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.group .line strong { font-size: .92rem; font-weight: 600; }
+.group .chevron { width: 7px; height: 7px; margin: 0 4px 3px 0; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; opacity: .65; transform: rotate(45deg); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+.group.open .chevron { transform: translateY(3px) rotate(-135deg); }
+.group .rows { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s cubic-bezier(.2, .8, .2, 1); }
+.group.open .rows { grid-template-rows: 1fr; }
+.group .rows ul { list-style: none; margin: 0; padding: 0; min-height: 0; overflow: hidden; }
+.group .rows ul::before { content: ""; display: block; margin: 8px 0 4px; border-top: 1px solid var(--edge); }
+.group .rows li { display: flex; align-items: center; gap: 9px; padding: 5px 4px; border-radius: 9px; cursor: pointer; }
+.group .rows li:hover { background: rgba(124, 58, 237, .08); }
+.bubble.out.group .rows li:hover { background: rgba(255, 255, 255, .14); }
+.group .rows li.missing { opacity: .55; cursor: default; }
+.group .rows .tile { width: 36px; height: 36px; border-radius: 8px; }
+.group .rows .tile b { font-size: .58rem; }
+.group .rows .text { display: flex; flex-direction: column; min-width: 0; }
+.group .rows .name { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group .rows .meta { font-size: .74rem; opacity: .75; }
+#tray { padding: 8px 14px 0; }
+#trayFiles { list-style: none; margin: 4px 0 0; padding: 0 0 6px; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; }
+#trayFiles li { position: relative; flex: 0 0 76px; height: 76px; border-radius: 12px; background: var(--well); overflow: hidden; scroll-snap-align: start; display: flex; align-items: center; justify-content: center; }
+#trayFiles img { width: 100%; height: 100%; object-fit: cover; }
+#trayFiles .name { font-size: .72rem; padding: 6px; text-align: center; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#trayFiles .remove { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgba(40, 31, 49, .7); color: #fff; font-size: 15px; line-height: 22px; cursor: pointer; }
 #composer { display: flex; align-items: center; gap: 8px; padding: 10px 14px 14px; }
 #composer input { flex: 1; }
 .send { color: #fff; background: var(--gradient); border-radius: 12px; padding: 9px 16px; font-weight: 600; white-space: nowrap; }

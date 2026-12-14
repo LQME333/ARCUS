@@ -57,6 +57,7 @@
       "value": "Offline"
     },
     {"name": "device_web", "value": "Web"},
+    {"name": "device_web_offline", "value": "Web · offline"},
     {
       "name": "device_online",
       "value": "Online"
@@ -524,6 +525,34 @@
     {"name": "port_moved", "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."},
     {"name": "web_err_code", "value": "The code is wrong or has expired; get a new one on the other device."},
     {"name": "web_err_full", "value": "The server storage is full. Try again later."},
-    {"name": "web_pair_join_hint", "value": "Pair any browser with this phone to exchange messages and files (32 MB per file, kept on the server for 7 days). Just tap Show code. If you already use the web feature on another device, enter the code it shows first so both share the same web devices."}
+    {"name": "web_pair_join_hint", "value": "Pair any browser with this phone to exchange messages and files (32 MB per file, kept on the server for 7 days). Just tap Show code. If you already use the web feature on another device, enter the code it shows first so both share the same web devices."},
+    {"name": "file_open", "value": "Open"},
+    {"name": "file_copy", "value": "Copy"},
+    {"name": "file_copied", "value": "Copied"},
+    {"name": "file_save", "value": "Save to Files"},
+    {"name": "file_save_gallery", "value": "Save to Gallery"},
+    {"name": "file_details", "value": "File details"},
+    {"name": "details_name", "value": "Name: %s"},
+    {"name": "details_kind", "value": "Kind: %s"},
+    {"name": "details_size", "value": "Size: %s (%s bytes)"},
+    {"name": "details_size_short", "value": "Size: %s"},
+    {"name": "details_dimensions", "value": "Dimensions: %s × %s"},
+    {"name": "details_sent", "value": "Sent: %s"},
+    {"name": "details_received", "value": "Received: %s"},
+    {"name": "details_to", "value": "To: %s"},
+    {"name": "details_from", "value": "From: %s"},
+    {"name": "details_ok", "value": "OK"},
+    {"name": "group_summary", "value": "%s files · %s"},
+    {"name": "file_saved", "value": "Saved"},
+    {"name": "file_remove", "value": "Remove"},
+    {"name": "tray_count", "value": "%s of up to 30 files · swipe to see them all"},
+    {"name": "tray_limit", "value": "You can send up to 30 files at a time. The first 30 were kept."},
+    {"name": "paste_failed", "value": "Nothing to paste, or it could not be read."},
+    {"name": "privacy_title", "value": "Privacy Policy"},
+    {"name": "privacy_read", "value": "Read the full Privacy Policy"},
+    {"name": "privacy_agree", "value": "Agree"},
+    {"name": "privacy_decline", "value": "Disagree and exit"},
+    {"name": "privacy_file", "value": "privacy/en.txt"},
+    {"name": "privacy_summary", "value": "Welcome to Arcus. Arcus sends files and messages directly between devices on your local network. It needs no account and never uploads your files, messages or clipboard to any server.\n\nTo work, Arcus:\n• uses the network to find devices on the same Wi-Fi and exchanges the device name, type, a random ID and the local address with them;\n• reads the clipboard only when you tap the Paste button (files, pictures or text to send, or text to sync if you turn on Sync clipboard);\n• reads or saves only the files and pictures you choose;\n• shows notifications for new messages and files.\n\nPlease read the full Privacy Policy. Tap Agree to accept it and start using Arcus."}
   ]
 }

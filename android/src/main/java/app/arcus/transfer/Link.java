@@ -116,6 +116,7 @@ final class Link {
     void report(String s){status=s;changed();}
     synchronized void start(){
         clipboard.update();
+        long now=SystemClock.elapsedRealtime();if(peers.values().removeIf(p->now-p.seen>25000))changed();
         if(server!=null)return;
         try{
             ServerSocket ss=listen();server=ss;
@@ -126,7 +127,10 @@ final class Link {
             WifiManager wifi=(WifiManager)context.getSystemService(Context.WIFI_SERVICE);
             lock=wifi.createMulticastLock("Arcus discovery");lock.acquire();
             openUdp();
-            timer.execute(()->{try{announce(true);}catch(Exception ignored){}});
+            // Back from the background the list is empty: ask known devices directly too, so a lost multicast
+            // packet does not leave them offline until the next probe.
+            lastProbe=0;
+            timer.execute(()->{try{announce(true);}catch(Exception ignored){}synchronized(this){probeKnown();}});
         }catch(Exception e){stop();report(e.toString());}
     }
     /** Discovery socket on 53317, shared with other apps there (LocalSend sets address reuse too).
@@ -176,7 +180,9 @@ final class Link {
     synchronized void idle(){if(ui==null)clipboard.stop();if(ui==null&&!background&&!sending&&offer==null)stop();}
     private synchronized void stop(){
         if(server!=null){try{server.close();}catch(Exception ignored){}server=null;}
-        if(udp!=null){udp.close();udp=null;}if(lock!=null&&lock.isHeld())lock.release();peers.clear();
+        // Peers stay listed: back within 25 s (say, after viewing a photo) they are not shown offline for a
+        // moment; tick() and start() drop the ones not heard from since.
+        if(udp!=null){udp.close();udp=null;}if(lock!=null&&lock.isHeld())lock.release();
     }
     private void accept(ServerSocket ss){
         while(!ss.isClosed())try{
@@ -198,7 +204,52 @@ final class Link {
         String f=j.optString("fingerprint");int port=j.optInt("port");
         if(!local(address)||f.isEmpty()||f.equals(fingerprint)||!j.optString("protocol").equals("http")||!j.optString("version").equals("2.0")||port<1||port>65535)return;
         String kind=Peer.kind(j);if(!kind.equals(prefs.getString("kind:"+f,"")))prefs.edit().putString("kind:"+f,kind).apply(); // icon while offline
+        String where=address.getHostAddress()+":"+port;if(!where.equals(prefs.getString("addr:"+f,"")))prefs.edit().putString("addr:"+f,where).apply(); // reached directly when multicast is lost
         Peer old=peers.put(f,new Peer(address.getHostAddress(),j));if(old==null||!old.name.equals(j.optString("alias")))changed();
+    }
+    /** Multicast often gets lost on Wi-Fi (power saving, routers that filter it), so the other device looks offline
+     *  although it is on. Like LocalSend, also ask known devices directly over HTTP at their last address and,
+     *  when that fails, every address of the local /24 network on the standard port. */
+    private final ExecutorService probes=Executors.newFixedThreadPool(24,r->{Thread t=new Thread(r,"Arcus probe");t.setDaemon(true);return t;});
+    private long lastProbe,lastScan;
+    private void probeKnown(){
+        long now=SystemClock.elapsedRealtime();if(now-lastProbe<9000||server==null)return;lastProbe=now;
+        boolean missing=false;
+        for(String f:chats.contacts().keySet()){
+            if(f.startsWith("web-"))continue;
+            Peer p=peers.get(f);if(p!=null&&now-p.seen<9000)continue;
+            String where=prefs.getString("addr:"+f,"");int colon=where.lastIndexOf(':');
+            if(colon<1){missing|=p==null;continue;}
+            String host=where.substring(0,colon);int port;try{port=Integer.parseInt(where.substring(colon+1));}catch(NumberFormatException e){continue;}
+            if(p==null)missing=true;
+            probes.execute(()->probe(host,port,1500));
+        }
+        // An offline contact may have a new address: scan the network, at most once a minute.
+        if(missing&&now-lastScan>60000){lastScan=now;scan();}
+    }
+    private void scan(){
+        for(NetworkInterface n:cards())for(InterfaceAddress a:n.getInterfaceAddresses()){
+            if(!(a.getAddress() instanceof Inet4Address)||!a.getAddress().isSiteLocalAddress()||a.getNetworkPrefixLength()<24)continue;
+            byte[] b=a.getAddress().getAddress();int self=b[3]&255;
+            for(int i=1;i<255;i++){
+                if(i==self)continue;
+                String host=(b[0]&255)+"."+(b[1]&255)+"."+(b[2]&255)+"."+i;
+                probes.execute(()->probe(host,PORT,400));
+            }
+        }
+    }
+    private void probe(String host,int port,int connectTimeout){
+        try{
+            byte[] me=identity().toString().getBytes(StandardCharsets.UTF_8);
+            HttpURLConnection c=(HttpURLConnection)new URL("http",host,port,ROOT+"register").openConnection(Proxy.NO_PROXY);
+            try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(connectTimeout);c.setReadTimeout(3000);c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(me.length);
+                try(OutputStream out=c.getOutputStream()){out.write(me);}
+                if(c.getResponseCode()!=200)return;
+                try(InputStream in=c.getInputStream()){byte[] body=read(in,Math.min(Math.max(c.getContentLength(),0),65536));
+                    if(body.length==0){ByteArrayOutputStream all=new ByteArrayOutputStream();byte[] buf=new byte[2048];int k;while((k=in.read(buf))>0&&all.size()<65536)all.write(buf,0,k);body=all.toByteArray();}
+                    remember(InetAddress.getByName(host),new JSONObject(new String(body,StandardCharsets.UTF_8)));}
+            }finally{c.disconnect();}
+        }catch(Exception ignored){}
     }
     void announce(boolean request)throws Exception{
         MulticastSocket ms=udp;if(ms==null)return;
@@ -232,6 +283,7 @@ final class Link {
         receipts.values().removeIf(o -> now-o.last>90000);
         if(peers.values().removeIf(p->now-p.seen>25000))changed();
         MulticastSocket ms=udp;if(ms==null)openUdp();else joinGroups(ms);
+        probeKnown();
         announce(true);
         clipboard.update();
     }
@@ -409,8 +461,20 @@ final class Link {
         try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
             if(c==null||!c.moveToFirst()||c.isNull(1))throw new IOException("Unknown file size");
             String name=c.getString(0);long size=c.getLong(1);if(!validName(name)||size<0)throw new IOException("Invalid file");
-            return new JSONObject().put("id",key).put("fileName",name).put("size",size).put("fileType","application/octet-stream");
+            return new JSONObject().put("id",key).put("fileName",name).put("size",size).put("fileType",mime(uri,name));
         }
+    }
+    /** Real MIME type, so receivers show photos and videos as such instead of as plain files. */
+    String mime(Uri uri,String name){
+        String type=null;try{type=context.getContentResolver().getType(uri);}catch(Exception ignored){}
+        if(type==null||type.isEmpty()||type.equals("application/octet-stream"))type=mimeFor(name);
+        return type;
+    }
+    static String mimeFor(String name){
+        int dot=name.lastIndexOf('.');String ext=dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
+        if(ext.matches("jpe|jfif|pjpeg"))return "image/jpeg";
+        String type=android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return type==null?"application/octet-stream":type;
     }
     JSONObject post(Peer peer,String route,long size,InputStream input)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL("http",peer.host,peer.port,ROOT+route).openConnection(Proxy.NO_PROXY);

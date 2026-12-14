@@ -1,7 +1,7 @@
 import { LAN_ONLY } from './Edition';
 import { WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
-import { common, ConfigurationConstant, wantAgent } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
@@ -13,6 +13,8 @@ import { fileIo as fs, fileShare, fileUri, picker } from '@kit.CoreFileKit';
 import lazy { filePreview } from '@kit.PreviewKit';
 import { i18n, intl } from '@kit.LocalizationKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { image } from '@kit.ImageKit';
+import { privacyManager } from '@kit.AppGalleryKit';
 import { DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, ROOT, Transfer, text, utf8,
   ipv4, validDevice, validName } from '../model/Protocol';
 import { ClipboardChannel, ClipboardResult } from '../network/ClipboardChannel';
@@ -20,7 +22,13 @@ import { Discovery } from '../network/Discovery';
 import { LocalizedStrings } from './LocalizedStrings';
 import { FileTransfer, mimeType } from '../network/FileTransfer';
 import { HttpClient, HttpServer, HttpStream, Request } from '../network/Http';
-import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, validChat } from './ConversationStore';
+import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, shownKind, validChat } from './ConversationStore';
+
+export interface PastedContent {
+  uris: string[];
+  text: string;
+  failed?: boolean;
+}
 
 interface ChatContact {
   id: string;
@@ -51,6 +59,10 @@ export interface Snapshot {
   alias: string;
   clipboard: boolean;
   explained: boolean;
+  /** The user agreed to the privacy policy on first launch; nothing starts on the network before that. */
+  privacyAccepted: boolean;
+  /** Show Arcus's own consent screen: the AppGallery hosted privacy pop-up is not available (debug builds, sideloads). */
+  privacyPrompt: boolean;
   preview: string;
   flash: boolean;
   peers: Peer[];
@@ -81,7 +93,7 @@ export interface Snapshot {
 }
 
 const EMPTY: Snapshot = {
-  alias: 'Arcus', clipboard: false, explained: false, preview: '', flash: false,
+  alias: 'Arcus', clipboard: false, explained: false, privacyAccepted: true, privacyPrompt: false, preview: '', flash: false,
   peers: [], recent: [], language: 'default', darkMode: false, notice: '', autoSave: false, receiveMinutes: 0, receiveUntil: 0, folderLabel: '', nativeFolderPicker: false, choosingAutoSave: false, lastSaved: '',
   desktopTray: false, keepReceivingOnClose: false, desktopReceiving: false, desktopPaused: false,
   windowPinAvailable: false, windowPinned: false, chatRecords: [], chatContacts: [], unreadChats: []
@@ -158,6 +170,8 @@ export class Runtime {
       alias: this.preferences.getSync('alias', deviceInfo.marketName || 'Huawei') as string,
       clipboard: this.preferences.getSync('clipboard', false) as boolean,
       explained: this.preferences.getSync('explained', false) as boolean,
+      privacyAccepted: this.preferences.getSync('privacyAccepted', false) === true,
+      privacyPrompt: false,
       preview: '', flash: false, peers: [], recent: [], notice: '',
       autoSave: this.autoSaveUri !== '' && this.preferences.getSync('autoSaveEnabled', true) === true,
       // The AppGallery edition cannot keep access to folders chosen with the picker (see entry/hvigorfile.ts).
@@ -234,7 +248,9 @@ export class Runtime {
   private publish(): void {
     const s = this.state;
     const snapshot: Snapshot = {
-      alias: s.alias, clipboard: s.clipboard, explained: s.explained, preview: s.preview, flash: s.flash,
+      alias: s.alias, clipboard: s.clipboard, explained: s.explained, privacyAccepted: s.privacyAccepted,
+      privacyPrompt: s.privacyPrompt,
+      preview: s.preview, flash: s.flash,
       peers: [...s.peers,...this.web.peers], offer: s.offer, transfer: s.transfer, recent: s.recent, shared: s.shared,
       language: s.language, darkMode: s.darkMode, notice: s.notice,
       autoSave: s.autoSave, receiveMinutes: s.receiveMinutes, receiveUntil: s.receiveUntil, folderLabel: s.folderLabel,
@@ -358,8 +374,43 @@ export class Runtime {
     if (!this.desiredForeground) { this.setForeground(false); }
   }
 
+  /**
+   * First launch: the standard privacy pop-up of AppGallery's privacy hosting (the policy hosted in AppGallery
+   * Connect). Where that service is not available, Arcus shows its own consent screen instead.
+   */
+  async checkPrivacy(): Promise<void> {
+    if (this.state.privacyAccepted || this.privacyChecking) { return; }
+    this.privacyChecking = true;
+    try {
+      const agreed = (results: privacyManager.AppPrivacyResult[]): boolean => results.some(
+        (item: privacyManager.AppPrivacyResult): boolean => item.type === privacyManager.AppPrivacyType.PRIVACY_AGREEMENT &&
+          item.result === privacyManager.AppPrivacyResultType.FULL_MODE_AGREED);
+      if (agreed(privacyManager.getAppPrivacyResult())) { this.acceptPrivacy(); return; }
+      const consent = await privacyManager.requestAppPrivacyConsent(this.context);
+      if (agreed(consent.results)) { this.acceptPrivacy(); }
+      else { this.declinePrivacy(); }
+    } catch (_) {
+      this.state.privacyPrompt = true;
+      this.publish();
+    } finally { this.privacyChecking = false; }
+  }
+
+  private privacyChecking: boolean = false;
+
+  acceptPrivacy(): void {
+    this.state.privacyAccepted = true;
+    this.state.privacyPrompt = false;
+    this.set('privacyAccepted', true);
+    this.publish();
+    this.setForeground(this.desiredForeground);
+  }
+
+  declinePrivacy(): void { void this.context.terminateSelf(); }
+
   setForeground(value: boolean): void {
     this.desiredForeground = value;
+    // Until the user agrees to the privacy policy, Arcus does not announce itself or listen on the network.
+    if (value && !this.state.privacyAccepted) { return; }
     if (value) { this.backgroundFiles = 0; }
     let read = false;
     if (value && this.state.chatPeer) { read = this.markChatRead(this.state.chatPeer.info.fingerprint); }
@@ -720,7 +771,7 @@ export class Runtime {
         await this.web.accepted(m.seq);
       }
       this.publish();
-    }catch(_){ /* Retry after connectivity returns. */ }finally{this.webBusy=false;}
+    }catch(_){ this.web.failures++; /* Retried soon: see WebConnection.syncDelay. */ }finally{this.webBusy=false;}
   }
 
   async chooseFile(peer: Peer, conversation: boolean = false, visuals: boolean = false): Promise<void> {
@@ -980,12 +1031,26 @@ export class Runtime {
   async openChatAttachment(peer: string, record: ChatRecord): Promise<void> {
     const path = this.chatAttachment(peer, record);
     if (path === '') { return; }
+    const uri = fileUri.getUriFromPath(path);
     try {
-      const uri = fileUri.getUriFromPath(path);
       if (canIUse('SystemCapability.FileManagement.FilePreview.Core') && await filePreview.canPreview(this.context, uri)) {
-        await filePreview.openPreview(this.context, { uri: uri, title: record.body, mimeType: mimeType(record.body) });
+        const info: filePreview.PreviewInfo = { uri: uri, title: record.body, mimeType: mimeType(record.body) };
+        // Going back from the preview leaves its window alive in the background: opening again then fails
+        // silently, and loading new data into it does not bring it back. Close it and open a fresh one.
+        if (await filePreview.hasDisplayed(this.context)) {
+          await filePreview.closePreview(this.context).catch((): void => {});
+          await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 250); });
+        }
+        await filePreview.openPreview(this.context, info);
         return;
       }
+    } catch (_) {}
+    // No preview for this type (or it failed): let the user pick an app that can open it.
+    try {
+      const want: Want = { action: 'ohos.want.action.viewData', uri: uri, type: mimeType(record.body),
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION };
+      await this.context.startAbility(want);
+      return;
     } catch (_) {}
     try {
       const options = new picker.DocumentSaveOptions();
@@ -993,6 +1058,149 @@ export class Runtime {
       const result = await new picker.DocumentViewPicker(this.context).save(options);
       if (result.length > 0) { await this.copy(path, result[0]); }
     } catch (_) { this.notice('transfer_failed'); }
+  }
+
+  /** Copy: other apps can paste the file; pictures are also copied as a picture for chat and note apps. */
+  async copyChatAttachment(peer: string, record: ChatRecord): Promise<boolean> {
+    const path = this.chatAttachment(peer, record);
+    if (path === '') { return false; }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_URI, fileUri.getUriFromPath(path));
+      if (shownKind(record) === 'image') {
+        const source = image.createImageSource(path);
+        try {
+          const picture = await source.createPixelMap();
+          data.addRecord(pasteboard.MIMETYPE_PIXELMAP, picture);
+        } catch (_) {} finally { await source.release().catch((): void => {}); }
+      }
+      const property = data.getProperty();
+      property.shareOption = pasteboard.ShareOption.CROSSDEVICE;
+      data.setProperty(property);
+      await pasteboard.getSystemPasteboard().setData(data);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  /** Save a conversation attachment where the user chooses (Files app). */
+  async saveChatAttachment(peer: string, record: ChatRecord): Promise<boolean> {
+    const path = this.chatAttachment(peer, record);
+    if (path === '') { return false; }
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [record.body];
+      const result = await new picker.DocumentViewPicker(this.context).save(options);
+      if (result.length === 0) { return false; }
+      await this.copy(path, result[0]);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  /** Save a photo or video to the Gallery; the system asks the user to confirm. */
+  async saveChatToGallery(peer: string, record: ChatRecord): Promise<boolean> {
+    const path = this.chatAttachment(peer, record);
+    if (path === '') { return false; }
+    try {
+      const video = shownKind(record) === 'video';
+      const dot = record.body.lastIndexOf('.');
+      const config: photoAccessHelper.PhotoCreationConfig = {
+        title: dot > 0 ? record.body.slice(0, dot) : record.body,
+        fileNameExtension: dot > 0 ? record.body.slice(dot + 1).toLowerCase() : (video ? 'mp4' : 'jpg'),
+        photoType: video ? photoAccessHelper.PhotoType.VIDEO : photoAccessHelper.PhotoType.IMAGE
+      };
+      const targets = await photoAccessHelper.getPhotoAccessHelper(this.context)
+        .showAssetsCreationDialog([fileUri.getUriFromPath(path)], [config]);
+      if (targets.length === 0) { return false; }
+      await this.copy(path, targets[0]);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  /** Files for the conversation tray: the picker returns them, Send sends them later. */
+  async pickFiles(visuals: boolean): Promise<string[]> {
+    try {
+      if (visuals) {
+        const options = new photoAccessHelper.PhotoSelectOptions();
+        options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
+        options.maxSelectNumber = MAX_FILES;
+        return (await new photoAccessHelper.PhotoViewPicker().select(options)).photoUris;
+      }
+      const selection = new picker.DocumentSelectOptions();
+      selection.maxSelectNumber = MAX_FILES;
+      return await new picker.DocumentViewPicker(this.context).select(selection);
+    } catch (_) {
+      this.notice('transfer_failed');
+      return [];
+    }
+  }
+
+  sendStaged(peer: Peer, uris: string[]): void {
+    const target = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean =>
+      candidate.online && candidate.info.fingerprint === peer.info.fingerprint);
+    if (!target) { this.notice('transfer_failed'); return; }
+    this.send(uris, target, undefined, true);
+  }
+
+  /**
+   * Paste button in a conversation: files and pictures (for example a screenshot) go to the tray as copies in
+   * the cache, because the permission to read them ends soon; text is returned for the message field.
+   */
+  async pasteForChat(): Promise<PastedContent> {
+    const result: PastedContent = { uris: [], text: '' };
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData();
+      // A copied picture often carries both its file and its pixels; the file wins so it is staged once.
+      let hasFiles = false;
+      for (let i = 0; i < data.getRecordCount(); i++) {
+        if (data.getRecord(i).uri) { hasFiles = true; }
+      }
+      for (let i = 0; i < data.getRecordCount(); i++) {
+        const record = data.getRecord(i);
+        if (record.uri) {
+          const copy = await this.cacheCopy(record.uri);
+          if (copy !== '') { result.uris.push(copy); }
+        } else if (record.pixelMap && !hasFiles) {
+          const packed = await image.createImagePacker().packToData(record.pixelMap, { format: 'image/png', quality: 100 });
+          const copy = await this.cacheBytes(this.pastedName('png'), new Uint8Array(packed));
+          if (copy !== '') { result.uris.push(copy); }
+        } else if (typeof record.plainText === 'string' && result.text === '') {
+          result.text = record.plainText;
+        }
+      }
+    } catch (_) { result.failed = true; }
+    return result;
+  }
+
+  private pastedName(extension: string): string {
+    const d = new Date();
+    const two = (n: number): string => (n < 10 ? '0' : '') + n;
+    return `Arcus ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ` +
+      `${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.${extension}`;
+  }
+
+  private async pastedFolder(): Promise<string> {
+    const folder = this.context.cacheDir + '/pasted/' + util.generateRandomUUID();
+    await fs.mkdir(folder, true);
+    return folder;
+  }
+
+  private async cacheCopy(uri: string): Promise<string> {
+    try {
+      let name = decodeURIComponent(uri.slice(uri.lastIndexOf('/') + 1));
+      if (!validName(name)) { name = this.pastedName('bin'); }
+      const target = (await this.pastedFolder()) + '/' + name;
+      const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
+      try { await fs.copyFile(file.fd, target); } finally { await fs.close(file); }
+      return fileUri.getUriFromPath(target);
+    } catch (_) { return ''; }
+  }
+
+  private async cacheBytes(name: string, bytes: Uint8Array): Promise<string> {
+    try {
+      const target = (await this.pastedFolder()) + '/' + name;
+      const file = await fs.open(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try { await fs.write(file.fd, bytes.buffer); } finally { await fs.close(file); }
+      return fileUri.getUriFromPath(target);
+    } catch (_) { return ''; }
   }
 
   decide(id: string, accept: boolean): void { this.files.decide(id, accept); }

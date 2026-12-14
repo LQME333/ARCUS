@@ -142,12 +142,39 @@ function attachment(m){
   const img=document.createElement('img');img.alt=m.file;b.append(img);b.onclick=()=>download(m);
   // A thumbnail that finishes loading near the bottom keeps the conversation scrolled to the end.
   img.onload=()=>{const list=$('#messages');if(list.scrollHeight-list.scrollTop-list.clientHeight<img.clientHeight+120)list.scrollTop=list.scrollHeight};
-  if(thumbs.has(m.seq))img.src=thumbs.get(m.seq);
-  else{
-    if(!loading.has(m.seq))loading.set(m.seq,api('file',{seq:m.seq}).then(blob=>{const url=URL.createObjectURL(blob);thumbs.set(m.seq,url);return url}).finally(()=>loading.delete(m.seq)));
-    loading.get(m.seq).then(url=>{img.src=url}).catch(()=>{if(b.isConnected)b.replaceWith(fileCard(m,'附件已过期（服务器只保留 7 天）'))});
-  }
+  picture(img,m,()=>{if(b.isConnected)b.replaceWith(fileCard(m,'附件已过期（服务器只保留 7 天）'))});
   return b;
+}
+function picture(img,m,expired){
+  if(thumbs.has(m.seq)){img.src=thumbs.get(m.seq);return}
+  if(!loading.has(m.seq))loading.set(m.seq,api('file',{seq:m.seq}).then(blob=>{const url=URL.createObjectURL(blob);thumbs.set(m.seq,url);return url}).finally(()=>loading.delete(m.seq)));
+  loading.get(m.seq).then(url=>{img.src=url}).catch(()=>expired?.());
+}
+// Several files sent together (6 or more in a row, each within a minute): one card with four squares and the
+// count; a click lists them all. The same rule as the Mac, Windows, Android and HarmonyOS apps.
+const GROUP_MIN=6, opened=new Set();
+function tile(m,more){
+  const t=element('span','tile');
+  if(IMAGE.test(m.file)&&(m.size||0)<=8388608){const img=document.createElement('img');img.alt='';t.append(img);picture(img,m)}
+  else t.append(element('b',null,((/\.([^.]+)$/.exec(m.file)||[])[1]||'?').slice(0,4).toUpperCase()));
+  if(more>0)t.append(element('i','more','+'+more));
+  return t;
+}
+function groupCard(files){
+  const key=files[0].seq, card=element('div','group'+(opened.has(key)?' open':''));
+  const head=element('button','group-head');head.type='button';
+  const tiles=element('span','tiles');files.slice(0,4).forEach((m,i)=>tiles.append(tile(m,i===3?files.length-4:0)));
+  const line=element('span','line');line.append(element('b',null,files.length+' 个文件 · '+size(files.reduce((n,m)=>n+(m.size||0),0))),element('i','chevron'));
+  head.append(tiles,line);
+  const rows=element('div','rows'),list=element('div','list');rows.append(list);
+  const fill=()=>{if(list.childElementCount)return;for(const m of files){
+    const row=element('button','row');row.type='button';row.title=m.file;
+    const text=element('span');text.append(element('b',null,m.file),element('small',null,size(m.size)));
+    row.append(tile(m,0),text);row.onclick=()=>download(m);list.append(row);
+  }};
+  if(opened.has(key))fill();
+  head.onclick=()=>{if(opened.has(key))opened.delete(key);else{opened.add(key);fill()}card.classList.toggle('open',opened.has(key))};
+  card.append(head,rows);return card;
 }
 
 async function draw(jump){
@@ -156,10 +183,16 @@ async function draw(jump){
   const items=cache=await records();if(!session)return;
   const list=$('#messages'), nodes=[];let day='';
   const conversation=items.filter(x=>x.sender===peer||x.recipient===peer);
-  for(const m of conversation){
+  for(let i=0;i<conversation.length;i++){
+    const m=conversation[i];
+    let end=i;
+    if(m.file)while(end+1<conversation.length&&conversation[end+1].file&&conversation[end+1].sender===m.sender&&
+      (conversation[end+1].date||0)-(conversation[end].date||0)<=60000)end++;
+    const batch=end-i+1>=GROUP_MIN?conversation.slice(i,end+1):null;
     const date=new Date(m.date||Date.now()), key=date.toDateString();
     if(key!==day){day=key;nodes.push(element('li','day',dayText(date)))}
     const li=element('li',m.sender===session.id?'out':'in');
+    if(batch){i=end;li.append(groupCard(batch),element('span','time',timeText.format(new Date(batch[batch.length-1].date||Date.now()))));nodes.push(li);continue}
     li.append(m.file?attachment(m):element('div','bubble',m.body),element('span','time',timeText.format(date)));
     nodes.push(li);
   }

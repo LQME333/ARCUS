@@ -42,15 +42,20 @@ public final class Home extends Activity {
     final Handler main=new Handler(Looper.getMainLooper());
     String t(String en,String es,String zh){return link.tr(en,es,zh);}
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    /** 120 Hz while touching, scrolling or animating (see Smooth). */
+    final Smooth smooth=new Smooth(this);
+    @Override public boolean dispatchTouchEvent(MotionEvent e){smooth.poke();return super.dispatchTouchEvent(e);}
     @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;askNotifications();
-        if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);}
+        getWindow().getDecorView().getViewTreeObserver().addOnScrollChangedListener(smooth::poke); // flings go on after the finger lifts
+        if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);
+            ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}}
         openFromNotification(getIntent());
         draw();
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);openFromNotification(i);draw();}
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
-    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());}
+    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);}
     @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
     @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
@@ -131,7 +136,7 @@ public final class Home extends Activity {
         for(String[] w:web.list()){
             LinearLayout c=card(),r=row();c.addView(r);
             r.addView(deviceTile(R.drawable.arcus_action_web,accent),dp(42),dp(42));
-            LinearLayout name=column();pad(name,10,0);name.addView(label(w[1],17,ink));name.addView(status(true,t("Web","Web","网页")));grow(r,name);
+            LinearLayout name=column();pad(name,10,0);name.addView(label(w[1],17,ink));name.addView(status(web.online(w[0]),web.online(w[0])?t("Web","Web","网页"):t("Web · offline","Web · sin conexión","网页 · 离线")));grow(r,name);
             iconAt(r,icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(w[0])));
             gap(r);iconAt(r,chatButton(w[0]));
             selectable(c,w[0]);add(c,8);
@@ -171,7 +176,8 @@ public final class Home extends Activity {
         File[] files=link.inbox.listFiles(f -> f.isFile() && !link.autoSaving.contains(f));
         if(files!=null&&files.length>0){heading(t("Received files","Archivos recibidos","收到的文件"));Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
             for(File f:files){LinearLayout c=card(),r=row();grow(r,label(f.getName(),16,ink));iconAt(r,icon(android.R.drawable.stat_sys_download,t("Save","Guardar","保存"),()->exportFile(f)));c.addView(r);add(c,6);
-                c.setOnLongClickListener(v->{new AlertDialog.Builder(this).setMessage(f.getName()).setPositiveButton(t("Discard","Descartar","丢弃"),(d,k)->{if(f.delete())draw();}).setNegativeButton(android.R.string.cancel,null).show();return true;});}
+                c.setOnClickListener(v->openFile(f));
+                c.setOnLongClickListener(v->{fileMenu(f,()->new AlertDialog.Builder(this).setMessage(f.getName()).setPositiveButton(t("Discard","Descartar","丢弃"),(d,k)->{if(f.delete())draw();}).setNegativeButton(android.R.string.cancel,null).show());return true;});}
         }
         if(!link.status.isEmpty())add(label(link.status,14,muted),14);
     }
@@ -213,6 +219,8 @@ public final class Home extends Activity {
     void exportFile(File f,boolean keep){exporting=f;exportKeep=keep;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,f.getName()),3);}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;
         if(req==1){ArrayList<Uri> list=new ArrayList<>();ClipData clip=data.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++)list.add(clip.getItemAt(i).getUri());else if(data.getData()!=null)list.add(data.getData());
+            // From a conversation, chosen files wait in the tray above the message field until Send.
+            if(pickConversation&&target!=null&&target.equals(chatPeer)){stage(target,list);return;}
             if(target!=null&&target.startsWith("web-")){web.sendFiles(target,list);return;}
             Link.Peer p=target==null?null:link.peers.get(target);if(p==null)p=pickerPeer;
             if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null)link.send(p,list,pickConversation);else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
@@ -289,7 +297,8 @@ public final class Home extends Activity {
         LinearLayout head=row();
         if(!split){TextView back=action("‹",()->{chatPeer=null;draw();});back.setTextSize(26);head.addView(back);}
         LinearLayout titles=column();TextView n=label(name,19,ink);n.setTypeface(null,Typeface.BOLD);n.setMaxLines(1);n.setEllipsize(TextUtils.TruncateAt.END);titles.addView(n);
-        titles.addView(status(online,isWeb?t("Web device","Dispositivo web","网页设备"):online?t("Online","En línea","在线"):t("Offline","Sin conexión","离线")));
+        boolean webOnline=isWeb&&web.online(id);
+        titles.addView(status(isWeb?webOnline:online,isWeb?(webOnline?t("Web device","Dispositivo web","网页设备"):t("Web · offline","Web · sin conexión","网页 · 离线")):online?t("Online","En línea","在线"):t("Offline","Sin conexión","离线")));
         grow(head,titles);
         TextView more=action("⋯",()->menu(id,name,isWeb));more.setTextSize(22);head.addView(more);
         col.addView(head);
@@ -300,23 +309,39 @@ public final class Home extends Activity {
         List<Chats.Msg> msgs=filtered(all);
         if(filtering()){LinearLayout bar=row();grow(bar,label(filterSummary(),13,muted));bar.addView(action(t("Clear","Borrar","清除"),()->{filterQuery="";filterDays=0;filterKind="";draw();}));list.addView(bar);}
         if(msgs.isEmpty()){TextView empty=label(all.isEmpty()?t("No messages yet","Aún no hay mensajes","还没有消息"):t("No matching messages","No hay mensajes que coincidan","没有符合条件的记录"),14,muted);empty.setGravity(Gravity.CENTER);pad(empty,0,40);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));}
-        for(Chats.Msg m:msgs){
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=m.out?Gravity.END:Gravity.START;lp.topMargin=dp(8);
-            list.addView(bubble(m,isWeb),lp);
+        for(List<Chats.Msg> item:Chats.items(msgs)){
+            Chats.Msg m=item.get(0);boolean group=item.size()>1;
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(group?dp(GROUP_WIDTH):-2,-2);lp.gravity=m.out?Gravity.END:Gravity.START;lp.topMargin=dp(8);
+            list.addView(group?groupCard(item,isWeb,sv):bubble(m,isWeb),lp);
         }
         col.addView(sv,new LinearLayout.LayoutParams(-1,0,1));sv.post(()->sv.fullScroll(View.FOCUS_DOWN));
+        if(!id.equals(stagedPeer)){staged.clear();stagedPeer=id;}
+        if(!staged.isEmpty())col.addView(tray(),new LinearLayout.LayoutParams(-1,-2));
         LinearLayout composer=row();pad(composer,0,6);
         boolean canSend=online&&(isWeb||peer.chat);
         ImageButton attach=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(id,true));
         attach.setEnabled(online);attach.setAlpha(online?1f:.4f);iconAt(composer,attach);
         EditText input=new EditText(this);input.setHint(canSend?t("Message","Mensaje","输入消息"):t("Device is offline","El dispositivo no está conectado","设备不在线"));
         input.setEnabled(canSend);input.setTextColor(ink);input.setHintTextColor(muted);input.setBackground(shape(well,14));pad(input,14,10);input.setMaxLines(4);
+        if(Build.VERSION.SDK_INT>=31&&online)input.setOnReceiveContentListener(new String[]{"image/*","video/*","audio/*","application/*","text/uri-list"},(v,payload)->{
+            // Pasted photos, screenshots and files go to the tray; pasted text stays in the field.
+            ClipData c=payload.getClip();ClipData rest=null;
+            for(int i=0;i<c.getItemCount();i++){ClipData.Item item=c.getItemAt(i);
+                if(item.getUri()!=null)pasteFile(id,item.getUri(),c.getDescription());
+                else if(rest==null)rest=new ClipData(c.getDescription(),item);else rest.addItem(item);}
+            return rest==null?null:new ContentInfo.Builder(payload).setClip(rest).build();});
         draftView=input;LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.setMargins(dp(8),0,dp(8),0);composer.addView(input,ip);
         TextView send=label(t("Send","Enviar","发送"),15,0xffffffff);send.setTypeface(null,Typeface.BOLD);pad(send,16,10);
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});g.setCornerRadius(dp(14));send.setBackground(g);
-        send.setAlpha(canSend?1f:.4f);
+        send.setAlpha(canSend||(online&&!staged.isEmpty())?1f:.4f);
         send.setOnClickListener(v->{
             String text=input.getText().toString().trim();
+            if(online&&!staged.isEmpty()){
+                if(!isWeb&&link.sending){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}
+                ArrayList<Uri> files=new ArrayList<>(staged);staged.clear();
+                if(isWeb)web.sendFiles(id,files);else link.send(peer,files,true);
+                if(text.isEmpty()||!canSend){draw();return;}
+            }
             if(!canSend||text.isEmpty())return;
             if(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>4096){toast(t("Message too long","Mensaje demasiado largo","消息太长"));return;}
             input.setText("");draft="";
@@ -332,7 +357,12 @@ public final class Home extends Activity {
         if(m.out){bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});}else{bg=new GradientDrawable();bg.setColor(well);}
         float r=dp(16),s=dp(6);bg.setCornerRadii(m.out?new float[]{r,r,r,r,s,s,r,r}:new float[]{r,r,r,r,r,r,s,s});b.setBackground(bg);
         int color=m.out?0xffffffff:ink;
-        if("text".equals(m.kind)){TextView tv=label(m.body,16,color);tv.setTextIsSelectable(true);tv.setMaxWidth(dp(wide()?420:280));b.addView(tv);return b;}
+        if("text".equals(m.kind)){TextView tv=label(m.body,16,color);tv.setMaxWidth(dp(wide()?420:280));b.addView(tv);
+            // Hold for Copy (selecting part of a long message is still possible from the Select option).
+            tv.setOnLongClickListener(v->{new AlertDialog.Builder(this).setItems(new String[]{t("Copy","Copiar","复制"),t("Select text","Seleccionar texto","选择文字")},(d,k)->{
+                if(k==0){clipboard().setPrimaryClip(ClipData.newPlainText("Arcus",m.body));toast(t("Copied","Copiado","已复制"));}
+                else{tv.setTextIsSelectable(true);tv.setOnLongClickListener(null);}}).show();return true;});
+            return b;}
         if("image".equals(m.kind)&&m.file!=null&&m.file.exists()){
             android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;
             android.graphics.BitmapFactory.decodeFile(m.file.getPath(),o);int sample=1;while(o.outWidth/sample>dp(480))sample*=2;
@@ -341,13 +371,202 @@ public final class Home extends Activity {
         }
         TextView tv=label("📎 "+m.body,15,color);tv.setTypeface(null,Typeface.BOLD);tv.setMaxWidth(dp(260));b.addView(tv);
         if(m.size>0)b.addView(label(android.text.format.Formatter.formatShortFileSize(this,m.size),12,m.out?0xddffffff:muted));
-        b.addView(label(t("Tap to save","Toca para guardar","点击保存"),12,m.out?0xddffffff:muted));
-        b.setOnClickListener(v->{
-            if(isWeb)web.save(m.id,m.body);
-            else if(m.file!=null&&m.file.exists())exportFile(m.file,true);
-            else toast(t("File no longer available","El archivo ya no está disponible","文件已不存在"));
-        });
+        b.addView(label(isWeb?t("Tap to save","Toca para guardar","点击保存"):t("Tap to open · hold for more","Toca para abrir · mantén pulsado para más","点击打开 · 长按更多"),12,m.out?0xddffffff:muted));
+        b.setOnClickListener(v->openMsg(m,isWeb));
+        b.setOnLongClickListener(v->{msgMenu(m,isWeb);return true;});
         return b;
+    }
+    void openMsg(Chats.Msg m,boolean isWeb){
+        if(isWeb)web.save(m.id,m.body);
+        else if(m.file!=null&&m.file.exists())openFile(m.file);
+        else toast(t("File no longer available","El archivo ya no está disponible","文件已不存在"));
+    }
+    void msgMenu(Chats.Msg m,boolean isWeb){
+        if(isWeb){new AlertDialog.Builder(this).setTitle(m.body).setItems(new String[]{t("Save","Guardar","保存"),t("Details","Detalles","详情")},(d,k)->{if(k==0)web.save(m.id,m.body);else fileDetails(null,m);}).show();return;}
+        if(m.file==null||!m.file.exists()){toast(t("File no longer available","El archivo ya no está disponible","文件已不存在"));return;}
+        fileMenu(m.file,null,m);
+    }
+    // ---- Several files sent together: one card with four squares and the count; a tap lists them all ----
+    static final int GROUP_WIDTH=278;
+    final Set<String> expandedGroups=new HashSet<>();
+    final java.util.concurrent.ExecutorService thumbJobs=java.util.concurrent.Executors.newSingleThreadExecutor();
+    final android.util.LruCache<String,Bitmap> thumbs=new android.util.LruCache<>(96);
+    View groupCard(List<Chats.Msg> g,boolean isWeb,ScrollView scroll){
+        Chats.Msg first=g.get(0);boolean out=first.out;String key=first.id;int color=out?0xffffffff:ink,sub=out?0xddffffff:muted;
+        LinearLayout b=column();pad(b,10,10);
+        GradientDrawable bg;
+        if(out){bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});}else{bg=new GradientDrawable();bg.setColor(well);}
+        bg.setCornerRadius(dp(16));b.setBackground(bg);
+        LinearLayout head=column();
+        LinearLayout tiles=row();
+        for(int i=0;i<Math.min(4,g.size());i++){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(60),dp(60));if(i>0)lp.leftMargin=dp(6);
+            tiles.addView(tile(g.get(i),60,i==3?g.size()-4:0,out),lp);
+        }
+        head.addView(tiles);
+        long total=0;for(Chats.Msg m:g)total+=m.size;String bytes=android.text.format.Formatter.formatShortFileSize(this,total);int n=g.size();
+        LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);pad(line,2,0);
+        TextView sum=label(t(n+" files · "+bytes,n+" archivos · "+bytes,n+" 个文件 · "+bytes),15,color);sum.setTypeface(null,Typeface.BOLD);grow(line,sum);
+        TextView chevron=label("›",20,color);chevron.setGravity(Gravity.CENTER);line.addView(chevron,new LinearLayout.LayoutParams(dp(22),dp(22)));
+        LinearLayout.LayoutParams lineLp=new LinearLayout.LayoutParams(-1,-2);lineLp.topMargin=dp(8);head.addView(line,lineLp);
+        b.addView(head);
+        LinearLayout rows=column();b.addView(rows,new LinearLayout.LayoutParams(-1,-2));
+        Runnable fill=()->{
+            if(rows.getChildCount()>0)return;
+            View rule=new View(this);rule.setBackgroundColor(out?0x40ffffff:(dark?0x22ffffff:0x1a3c1e6e));
+            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,dp(1));rp.setMargins(0,dp(8),0,dp(4));rows.addView(rule,rp);
+            for(Chats.Msg m:g){
+                LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);pad(r,2,5);
+                r.addView(tile(m,36,0,out),new LinearLayout.LayoutParams(dp(36),dp(36)));
+                LinearLayout text=column();pad(text,9,0);
+                TextView name=label(m.body,14,color);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.MIDDLE);text.addView(name);
+                if(m.size>0)text.addView(label(android.text.format.Formatter.formatShortFileSize(this,m.size),12,sub));
+                grow(r,text);
+                r.setOnClickListener(v->openMsg(m,isWeb));r.setOnLongClickListener(v->{msgMenu(m,isWeb);return true;});
+                rows.addView(r,new LinearLayout.LayoutParams(-1,-2));
+            }
+        };
+        boolean open=expandedGroups.contains(key);
+        if(open)fill.run();
+        rows.setVisibility(open?View.VISIBLE:View.GONE);chevron.setRotation(open?270:90);
+        head.setOnClickListener(v->{
+            boolean now=!expandedGroups.remove(key);if(now)expandedGroups.add(key);
+            android.transition.TransitionManager.beginDelayedTransition(b,new android.transition.AutoTransition().setDuration(240).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)));
+            if(now)fill.run();
+            rows.setVisibility(now?View.VISIBLE:View.GONE);
+            chevron.animate().rotation(now?270:90).setDuration(260).start();
+            // Bring the opened list into view (as much as fits, never past the card's top).
+            if(now)b.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener(){
+                @Override public void onGlobalLayout(){b.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                    int bottom=b.getBottom()+dp(10)-scroll.getHeight(),target=Math.min(b.getTop(),bottom);
+                    if(target>scroll.getScrollY())scroll.smoothScrollTo(0,target);}});
+        });
+        head.setContentDescription(t(n+" files",n+" archivos",n+" 个文件"));
+        return b;
+    }
+    /** A square for a file in a card: its picture (photos and videos) or its extension on the kind's color. */
+    View tile(Chats.Msg m,int side,int more,boolean onGradient){
+        FrameLayout cell=new FrameLayout(this);String kind=fileKind(m);
+        int tint=onGradient?0x33ffffff:"pdf".equals(kind)?0x29ef4444:"document".equals(kind)?0x293b82f6:"spreadsheet".equals(kind)?0x2922c55e:"archive".equals(kind)?0x29f97316:"audio".equals(kind)?0x29a855f7:well;
+        cell.setBackground(shape(tint,side>40?11:8));cell.setClipToOutline(true);
+        if(("image".equals(kind)||"video".equals(kind))&&m.file!=null&&m.file.exists()){
+            ImageView iv=new ImageView(this);iv.setScaleType(ImageView.ScaleType.CENTER_CROP);cell.addView(iv,new FrameLayout.LayoutParams(-1,-1));thumbInto(iv,m.file,kind,dp(side));
+        }else{
+            String name=m.body==null?"":m.body;int dot=name.lastIndexOf('.');String ext=dot<0?"?":name.substring(dot+1).toUpperCase(Locale.ROOT);if(ext.length()>4)ext=ext.substring(0,4);
+            TextView label=label(ext,side>40?11:9,onGradient?0xffffffff:ink);label.setTypeface(null,Typeface.BOLD);label.setGravity(Gravity.CENTER);cell.addView(label,new FrameLayout.LayoutParams(-1,-1));
+        }
+        if(more>0){TextView plus=label("+"+more,17,0xffffffff);plus.setTypeface(null,Typeface.BOLD);plus.setGravity(Gravity.CENTER);plus.setBackgroundColor(0x80140c24);cell.addView(plus,new FrameLayout.LayoutParams(-1,-1));}
+        return cell;
+    }
+    /** Small pictures are made off the main thread and kept, so scrolling and opening a card stay smooth. */
+    void thumbInto(ImageView iv,File f,String kind,int px){
+        String key=f.getPath()+"@"+px;iv.setTag(key);Bitmap hit=thumbs.get(key);
+        if(hit!=null){iv.setImageBitmap(hit);return;}
+        thumbJobs.execute(()->{
+            Bitmap bm=null;android.util.Size size=new android.util.Size(px,px);
+            try{bm="video".equals(kind)?android.media.ThumbnailUtils.createVideoThumbnail(f,size,null):android.media.ThumbnailUtils.createImageThumbnail(f,size,null);}catch(Exception ignored){}
+            if(bm==null)return;Bitmap done=bm;thumbs.put(key,done);
+            main.post(()->{if(key.equals(iv.getTag()))iv.setImageBitmap(done);});
+        });
+    }
+    /** Name, kind, exact size, picture size, when and with whom. */
+    void fileDetails(File f,Chats.Msg m){
+        List<String> lines=new ArrayList<>();
+        String name=f!=null?f.getName():m.body;long n=f!=null?f.length():m.size;
+        lines.add(t("Name: ","Nombre: ","名称：")+name);
+        lines.add(t("Kind: ","Tipo: ","类型：")+Link.mimeFor(name));
+        // Below 1,000 bytes the short form already is the exact size; digits are grouped as in Arcus's language.
+        String exact=t(String.format(Locale.US,"%,d",n),String.format(new Locale("es","ES"),"%,d",n),String.format(Locale.US,"%,d",n));
+        lines.add(t("Size: ","Tamaño: ","大小：")+android.text.format.Formatter.formatFileSize(this,n)+(n<1000?"":t(" ("+exact+" bytes)"," ("+exact+" bytes)","（"+exact+" 字节）")));
+        if(f!=null&&"image".equals(Chats.kind(name))){
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
+            if(o.outWidth>0)lines.add(t("Dimensions: ","Dimensiones: ","尺寸：")+o.outWidth+" × "+o.outHeight+t("",""," 像素"));
+        }
+        java.text.DateFormat format=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.LONG,java.text.DateFormat.SHORT);
+        if(m!=null){
+            lines.add((m.out?t("Sent: ","Enviado: ","发送时间："):t("Received: ","Recibido: ","接收时间："))+format.format(new Date(m.date)));
+            String who=peerName(m.peer!=null?m.peer:chatPeer);
+            if(who!=null)lines.add((m.out?t("To: ","Para: ","发给："):t("From: ","De: ","来自："))+who);
+        }else if(f!=null)lines.add(t("Modified: ","Modificado: ","修改时间：")+format.format(new Date(f.lastModified())));
+        new AlertDialog.Builder(this).setTitle(t("File details","Detalles del archivo","文件详情")).setMessage(TextUtils.join("\n",lines)).setPositiveButton(android.R.string.ok,null).show();
+    }
+    // ---- Attachments: open, copy, save, share ----
+    Uri shareable(File f){return Files.uri(this,f);}
+    void openFile(File f){
+        try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(shareable(f),Link.mimeFor(f.getName())).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_DOCUMENT));}
+        catch(ActivityNotFoundException e){toast(t("No app can open this file; save it instead","Ninguna app puede abrir este archivo; guárdalo","没有可以打开此文件的应用，请保存后再打开"));exportFile(f,true);}
+        catch(Exception e){toast(e.toString());}
+    }
+    void fileMenu(File f,Runnable discard){fileMenu(f,discard,null);}
+    void fileMenu(File f,Runnable discard,Chats.Msg m){
+        List<String> items=new ArrayList<>(Arrays.asList(t("Open","Abrir","打开"),t("Copy","Copiar","复制"),t("Save","Guardar","保存"),t("Share","Compartir","分享"),t("Details","Detalles","详情")));
+        if(discard!=null)items.add(t("Discard","Descartar","丢弃"));
+        new AlertDialog.Builder(this).setTitle(f.getName()).setItems(items.toArray(new String[0]),(d,k)->{
+            switch(k){
+                case 0:openFile(f);break;
+                case 1:try{clipboard().setPrimaryClip(ClipData.newUri(getContentResolver(),f.getName(),shareable(f)));toast(t("Copied","Copiado","已复制"));}catch(Exception e){toast(e.toString());}break;
+                case 2:exportFile(f,true);break;
+                case 3:try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(Link.mimeFor(f.getName())).putExtra(Intent.EXTRA_STREAM,shareable(f))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),f.getName()));}catch(Exception e){toast(e.toString());}break;
+                case 4:fileDetails(f,m);break;
+                default:discard.run();
+            }}).show();
+    }
+    // ---- Tray: files waiting to be sent from a conversation (picked or pasted), swipe sideways to see them all ----
+    static final int MAX_FILES=30;
+    final ArrayList<Uri> staged=new ArrayList<>();String stagedPeer;
+    final Map<Uri,Object> trayFaces=new HashMap<>();
+    void stage(String peer,List<Uri> uris){
+        if(!peer.equals(stagedPeer)){staged.clear();stagedPeer=peer;}
+        for(Uri u:uris)if(!staged.contains(u))staged.add(u);
+        if(staged.size()>MAX_FILES){staged.subList(MAX_FILES,staged.size()).clear();
+            new AlertDialog.Builder(this).setMessage(t("You can send up to 30 files at a time. The first 30 were kept.","Puedes enviar hasta 30 archivos a la vez. Se han conservado los 30 primeros.","每次最多发送 30 个文件，已保留前 30 个。")).setPositiveButton(android.R.string.ok,null).show();}
+        draw();
+    }
+    /** Copies a pasted file into the cache first: the paste permission ends with this screen, the send may come later. */
+    void pasteFile(String peer,Uri uri,ClipDescription description){
+        link.jobs.execute(()->{try{
+            String name=null;try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}
+            String type=getContentResolver().getType(uri);
+            if(name==null||!Link.validName(name)){String ext=type==null?null:android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+                name="Arcus "+new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss",Locale.ROOT).format(new Date())+(ext==null?"":"."+ext);}
+            File dir=new File(new File(getCacheDir(),"pasted"),Link.id());dir.mkdirs();File copy=new File(dir,name);
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.OutputStream out=new java.io.FileOutputStream(copy)){
+                if(in==null)throw new java.io.IOException("unreadable");byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)out.write(buf,0,n);}
+            Uri local=shareable(copy);main.post(()->stage(peer,Collections.singletonList(local)));
+        }catch(Exception e){main.post(()->toast(t("Couldn't paste the file","No se pudo pegar el archivo","无法粘贴这个文件")));}});
+    }
+    View tray(){
+        LinearLayout box=column();
+        box.addView(label(t(staged.size()+" of up to 30 files — swipe to see them all",staged.size()+" de hasta 30 archivos — desliza para verlos todos","已选 "+staged.size()+" 个文件（最多 30 个）· 左右滑动查看"),12,muted));
+        HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout r=row();pad(r,0,4);hs.addView(r);
+        for(Uri u:new ArrayList<>(staged)){
+            FrameLayout cell=new FrameLayout(this);cell.setBackground(shape(well,12));cell.setClipToOutline(true);
+            Object face=trayFaces.get(u);
+            if(face==null){trayFaces.put(u,"");link.jobs.execute(()->{Object made=trayFace(u);main.post(()->{trayFaces.put(u,made);if(staged.contains(u))draw();});});}
+            if(face instanceof Bitmap){ImageView iv=new ImageView(this);iv.setImageBitmap((Bitmap)face);iv.setScaleType(ImageView.ScaleType.CENTER_CROP);cell.addView(iv,new FrameLayout.LayoutParams(-1,-1));}
+            else{TextView name=label(face instanceof String&&!((String)face).isEmpty()?(String)face:"…",11,ink);name.setGravity(Gravity.CENTER);name.setMaxLines(3);name.setEllipsize(TextUtils.TruncateAt.MIDDLE);pad(name,6,6);cell.addView(name,new FrameLayout.LayoutParams(-1,-1));}
+            TextView x=label("×",15,0xffffffff);x.setGravity(Gravity.CENTER);GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(0xb0281f31);x.setBackground(d);
+            x.setContentDescription(t("Remove","Quitar","移除"));x.setOnClickListener(v->{staged.remove(u);trayFaces.remove(u);draw();});
+            FrameLayout.LayoutParams xp=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.TOP|Gravity.END);xp.setMargins(0,dp(3),dp(3),0);cell.addView(x,xp);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(78),dp(78));lp.rightMargin=dp(8);r.addView(cell,lp);
+        }
+        box.addView(hs);pad(box,0,4);return box;
+    }
+    /** A small picture for photos and videos, otherwise the file name. */
+    Object trayFace(Uri u){
+        try{return getContentResolver().loadThumbnail(u,new android.util.Size(dp(78),dp(78)),null);}catch(Exception ignored){}
+        String name=u.getLastPathSegment();
+        try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}
+        if(name!=null&&"image".equals(Chats.kind(name)))try{
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+            try(java.io.InputStream in=getContentResolver().openInputStream(u)){BitmapFactory.decodeStream(in,null,o);}
+            int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>dp(160))sample*=2;
+            BitmapFactory.Options real=new BitmapFactory.Options();real.inSampleSize=sample;
+            try(java.io.InputStream in=getContentResolver().openInputStream(u)){Bitmap bm=BitmapFactory.decodeStream(in,null,real);if(bm!=null)return bm;}
+        }catch(Exception ignored){}
+        return name==null?"":name;
     }
     // ---- Search and filter, same choices as the Mac, HarmonyOS and desktop apps ----
     String filterPeer,filterQuery="",filterKind="";int filterDays=0;
@@ -360,7 +579,7 @@ public final class Home extends Activity {
     static String fileKind(Chats.Msg m){
         if("text".equals(m.kind))return "text";
         String n=m.body==null?"":m.body.toLowerCase(java.util.Locale.ROOT);int dot=n.lastIndexOf('.');String e=dot<0?"":n.substring(dot+1);
-        if("image".equals(m.kind)||e.matches("jpe?g|png|gif|webp|bmp|heic|heif|tiff?"))return "image";
+        if("image".equals(m.kind)||e.matches("jpe?g|jpe|jfif|png|gif|webp|bmp|heic|heif|avif|tiff?"))return "image";
         if("video".equals(m.kind)||e.matches("mp4|mov|mkv|webm|3gp|avi|m4v"))return "video";
         if(e.matches("mp3|m4a|aac|wav|flac|ogg|opus"))return "audio";
         if(e.equals("pdf"))return "pdf";
