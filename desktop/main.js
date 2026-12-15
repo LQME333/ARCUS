@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { Lan } = require('./lan');
 const { Chats, kind, mime } = require('./chats');
+const updater = require('./update');
 const { Web } = require('./web');
 const { ClipboardSync } = require('./clipboard');
 
@@ -36,9 +37,9 @@ function setLogin(on) {
 }
 
 const TEXT = {
-  zh: { open: '打开 Arcus', quit: '退出', files: '个文件', background: 'Arcus 仍在后台接收文件和消息。' },
-  es: { open: 'Abrir Arcus', quit: 'Salir', files: 'archivo(s)', background: 'Arcus sigue recibiendo archivos y mensajes en segundo plano.' },
-  en: { open: 'Open Arcus', quit: 'Quit', files: 'file(s)', background: 'Arcus keeps receiving files and messages in the background.' }
+  zh: { open: '打开 Arcus', quit: '退出', files: '个文件', background: 'Arcus 仍在后台接收文件和消息。', update_available: '有新版本 %s，打开 Arcus 即可更新。' },
+  es: { open: 'Abrir Arcus', quit: 'Salir', files: 'archivo(s)', background: 'Arcus sigue recibiendo archivos y mensajes en segundo plano.', update_available: 'Hay una versión nueva (%s). Abre Arcus para actualizar.' },
+  en: { open: 'Open Arcus', quit: 'Quit', files: 'file(s)', background: 'Arcus keeps receiving files and messages in the background.', update_available: 'Arcus %s is available. Open Arcus to update.' }
 };
 const language = () => {
   const chosen = settings.language && settings.language !== 'system' ? settings.language : app.getLocale();
@@ -57,6 +58,7 @@ function loadSettings() {
   settings.background ??= false;
   settings.clipboard ??= false;
   settings.pinned ??= false;
+  settings.updates ??= true; // check GitHub for a newer Arcus once a day
   if (!Array.isArray(settings.received)) settings.received = [];
   saveSettings();
 }
@@ -94,6 +96,7 @@ const received = () => settings.received.filter(f => fs.existsSync(f.path));
 const state = () => ({
   alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, language: settings.language, theme: settings.theme,
   background: settings.background, clipboard: settings.clipboard, pinned: settings.pinned, login: loginEnabled(), version: app.getVersion(), platform: process.platform,
+  updates: settings.updates, update: pendingUpdate,
   web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received(), issue
 });
 
@@ -369,8 +372,44 @@ ipcMain.handle('set', (_e, key, value) => {
   else if (key === 'login') { try { setLogin(!!value); } catch { send('toast', 'login_error'); } }
   else if (key === 'language' && ['system', 'zh', 'es', 'en'].includes(value)) { settings.language = value; updateTray(); }
   else if (key === 'theme' && ['system', 'dark', 'light'].includes(value)) { settings.theme = value; nativeTheme.themeSource = value; }
+  else if (key === 'updates') settings.updates = !!value;
   saveSettings();
   return state();
+});
+// ---- Updates: a newer release on GitHub is offered once; "skip" hides that version, "later" asks again tomorrow ----
+let pendingUpdate = null, updating = false;
+async function checkUpdates(manual = false) {
+  if (!updater.assetName()) return manual && send('toast', 'up_to_date');
+  if (!manual && (!settings.updates || Date.now() - (settings.updateChecked || 0) < updater.DAY)) return;
+  settings.updateChecked = Date.now(); saveSettings();
+  try {
+    const info = await updater.latest((url, options) => net.fetch(url, options));
+    if (info.url && updater.newer(info.version, app.getVersion()) && (manual || info.version !== settings.skipVersion)) {
+      pendingUpdate = info;
+      send('update', info);
+      if (!win?.isVisible()) notify('Arcus', tr('update_available').replace('%s', info.version));
+    } else if (manual) send('toast', 'up_to_date');
+  } catch { if (manual) send('toast', 'update_failed'); }
+}
+ipcMain.handle('update-check', () => checkUpdates(true));
+ipcMain.handle('update-notes', () => { if (/^https:\/\/github\.com\//.test(pendingUpdate?.page || '')) shell.openExternal(pendingUpdate.page); });
+ipcMain.handle('update-action', async (_e, action) => {
+  const info = pendingUpdate;
+  if (!info) return { ok: false };
+  if (action === 'skip') { settings.skipVersion = info.version; saveSettings(); pendingUpdate = null; return { ok: true }; }
+  if (action === 'later') { pendingUpdate = null; return { ok: true }; }
+  if (action !== 'install' || updating) return { ok: false };
+  updating = true;
+  try {
+    // Windows unpacks in temp and swaps; Linux leaves the package in Downloads for `sudo ./install.sh` (tests: in their data folder).
+    const dir = process.platform === 'win32' ? path.join(app.getPath('temp'), 'Arcus-update')
+      : process.env.ARCUS_DATA ? path.join(app.getPath('userData'), 'updates') : app.getPath('downloads');
+    const file = await updater.download((url, options) => net.fetch(url, options), info, dir, p => send('update-progress', p));
+    const result = await updater.install(file, info.version);
+    if (result.restart) { quitting = true; setTimeout(() => app.quit(), 300); return { ok: true, restart: true }; }
+    shell.openPath(result.folder);
+    return { ok: true, folder: result.folder, manual: result.manual };
+  } catch (e) { return { ok: false, error: e.code || 'update_failed' }; } finally { updating = false; }
 });
 ipcMain.handle('folder', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.saveDir });
@@ -399,6 +438,9 @@ else {
     startLan().then(pushDevices);
     createWindow();
     updateTray();
+    // First check a little after start, then every few hours (each check itself waits a day since the last one).
+    setTimeout(() => checkUpdates(), 15000);
+    setInterval(() => checkUpdates(), 3 * 3600000);
   });
   app.on('before-quit', () => { quitting = true; chats?.flush(); });
   app.on('window-all-closed', () => { if (!settings.background || quitting) { lan?.stop(); app.quit(); } });

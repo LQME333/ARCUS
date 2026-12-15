@@ -48,6 +48,12 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
 
+    func update(_ version: String, using localization: ArcusLocalization) async {
+        let content = UNMutableNotificationContent()
+        content.title = localization.string("update_notification", version)
+        try? await center.add(UNNotificationRequest(identifier: "arcus.update", content: content, trigger: nil))
+    }
+
     func completed(_ url: URL, count: Int, using localization: ArcusLocalization) async {
         let content = UNMutableNotificationContent()
         content.title = count == 1 ?

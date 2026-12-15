@@ -1,10 +1,10 @@
-# Arcus 1.0.2
+# Arcus 1.0.3
 
 Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Es compatible con LocalSend v2. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 
-La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.2:
+La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub Releases](https://github.com/LQME333/ARCUS/releases/latest) ofrecen todos los paquetes de 1.0.3:
 
 | Plataforma | Paquete | Requisitos |
 | --- | --- | --- |
@@ -15,6 +15,8 @@ La [página de descargas](https://arcus-site.arcus-lqme.workers.dev) y [GitHub R
 | HarmonyOS | En revisión en AppGallery; `Arcus-HarmonyOS.hap` de depuración en Releases | HarmonyOS 6.0 o posterior |
 
 Los paquetes de escritorio superan el límite de 25 MiB de los archivos estáticos de Workers. Se guardan en el bucket privado de R2 `arcus-downloads` y los sirve `site/worker.js`, solo para esos cuatro nombres. `SHA256SUMS` contiene las sumas de comprobación de cada paquete. La copia de Mac no está notarizada y los paquetes de Windows no están firmados. La primera vez, macOS pide **Abrir igualmente** en Privacidad y seguridad, y Windows pide **Más información → Ejecutar de todas formas**.
+
+Desde 1.0.3, las apps de Mac, Windows, Linux y Android comprueban una vez al día en GitHub si hay una versión nueva (se puede desactivar en Ajustes) y ofrecen **Actualizar**, **Más tarde** u **Omitir esta versión**. Android descarga el APK y abre el instalador del sistema; Windows sustituye los archivos y vuelve a abrir Arcus; Mac descarga el DMG para arrastrar Arcus a Aplicaciones; Linux deja el paquete en Descargas para `sudo ./install.sh`. Cada descarga se comprueba con `SHA256SUMS` y la actualización conserva los chats, los ajustes y los archivos recibidos. La edición de AppGallery no lo incluye: la actualiza la tienda.
 
 ## Cliente web
 

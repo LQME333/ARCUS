@@ -223,6 +223,9 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let release = state.updater.available {
+                        UpdateCard(updater: state.updater, release: release, localization: localization)
+                    }
                     if let notice = state.notice {
                         HStack(alignment: .top) {
                             Text(localization.string(notice)).font(.callout)
@@ -350,6 +353,18 @@ struct MenuBarPanel: View {
                 settingRow("settings_login") {
                     Toggle("settings_login", isOn: Binding(get: { state.loginEnabled }, set: state.setLogin))
                         .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                }
+                settingRow("settings_updates") {
+                    Toggle("settings_updates", isOn: Binding(get: { state.updater.enabled }, set: { state.updater.enabled = $0 }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                }
+                HStack {
+                    Text(verbatim: "Arcus " + Updater.current).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("settings_check_update") {
+                        Task { if let key = await state.updater.check(manual: true) { state.notice = key } }
+                    }
+                    .buttonStyle(.bordered)
                 }
                 settingRow("settings_language") {
                     Picker("settings_language", selection: Binding(get: { state.language }, set: state.setLanguage)) {
@@ -722,5 +737,54 @@ private struct PanelSurface: ViewModifier {
                 )
                     .allowsHitTesting(false)
             }
+    }
+}
+
+/// A newer Arcus: update now, remind me later or skip this version; then the download and what to do next.
+private struct UpdateCard: View {
+    let updater: Updater
+    let release: Updater.Release
+    let localization: ArcusLocalization
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
+                Text(localization.string("update_title", release.version)).font(.callout.weight(.semibold))
+                Spacer()
+                if let page = release.page {
+                    Button("update_notes") { NSWorkspace.shared.open(page) }.buttonStyle(.link).font(.caption)
+                }
+            }
+            switch updater.phase {
+            case .downloading(let progress):
+                ProgressView(value: progress)
+            case .ready:
+                Text("update_ready").font(.caption).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("update_later") { updater.later() }
+                    Button("update_quit") { NSApp.terminate(nil) }.buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.55, green: 0.36, blue: 0.96))
+                }
+            case .idle, .failed:
+                if case .failed(let key) = updater.phase {
+                    Text(localization.string(key)).font(.caption).foregroundStyle(.red)
+                } else {
+                    Text(localization.string("update_text", Updater.current)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("update_skip") { updater.skip() }
+                    Spacer()
+                    Button("update_later") { updater.later() }
+                    Button("update_now") { updater.install() }.buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.55, green: 0.36, blue: 0.96))
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(11)
+        .background(.thinMaterial, in: .rect(cornerRadius: 13))
     }
 }

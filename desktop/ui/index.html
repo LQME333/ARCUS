@@ -88,9 +88,18 @@
   <div class="setting"><div><span data-t="save_folder">保存位置</span><span class="muted small block" id="folder"></span></div><button class="ghost small" id="chooseFolder" data-t="change">更改</button></div>
   <div class="setting"><div><span data-t="background">关闭窗口后在后台接收</span><span class="muted small block" data-t="background_hint">在系统托盘保留 Arcus，继续接收文件和消息。</span></div><label class="switch"><input type="checkbox" id="background"><span class="track"></span></label></div>
   <div class="setting"><span data-t="login">开机启动</span><label class="switch"><input type="checkbox" id="login"><span class="track"></span></label></div>
+  <div class="setting"><div><span data-t="updates">自动检查更新</span><span class="muted small block" data-t="updates_hint">每天在 GitHub 上查看一次有没有新版本。</span></div><label class="switch"><input type="checkbox" id="updates"><span class="track"></span></label></div>
   <div class="setting"><span data-t="language">语言</span>
     <select id="languageSelect"><option value="system" data-t="language_system">跟随系统</option><option value="zh">简体中文</option><option value="es">Español</option><option value="en">English</option></select></div>
-  <p class="muted small" id="version"></p>
+  <div class="row between"><p class="muted small" id="version"></p><button class="ghost small" id="checkUpdate" data-t="check_update">检查更新</button></div>
+</dialog>
+
+<dialog id="update">
+  <h2 id="updateTitle"></h2>
+  <p id="updateText"></p>
+  <button class="link" id="updateNotes" data-t="update_notes">查看更新内容</button>
+  <progress id="updateProgress" max="1" value="0" hidden></progress>
+  <div class="row end"><button class="ghost" id="updateSkip" data-t="update_skip">跳过这个版本</button><button class="ghost" id="updateLater" data-t="update_later">稍后提醒</button><button class="primary" id="updateNow" data-t="update_now">立即更新</button></div>
 </dialog>
 
 <dialog id="webDialog">

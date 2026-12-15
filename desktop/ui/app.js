@@ -17,7 +17,7 @@ const TEXT = {
     delete_web: '这个网页设备会从所有电脑和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。',
     delete_final_title: '确定永久删除？', delete_final: '此操作无法撤销。', rename: '改名', enter_name: '请输入名称', cancel: '取消',
     decline: '拒绝', accept: '接收', wants: '%s 想发送 %s 个文件给你', show_in_folder: '在文件夹中显示', missing: '文件已不存在', open_file: '打开',
-    copy: '复制', copied: '已复制', save_as: '另存为…', saved: '已保存', remove: '移除', file_details: '文件详情', ok: '好', group_summary: '%s 个文件 · %s', d_name: '名称：%s', d_kind: '类型：%s', d_size: '大小：%s（%s 字节）', d_size_short: '大小：%s', d_dims: '尺寸：%s × %s 像素', d_sent: '发送时间：%s', d_received: '接收时间：%s', d_to: '发给：%s', d_from: '来自：%s', d_where: '位置：%s', tray_count: '已选 %s 个文件（最多 30 个）· 左右滑动查看', file_limit: '每次最多发送 30 个文件，已保留前 30 个', paste_failed: '无法粘贴这个文件',
+    copy: '复制', copied: '已复制', save_as: '另存为…', saved: '已保存', remove: '移除', file_details: '文件详情', ok: '好', updates: '自动检查更新', updates_hint: '每天在 GitHub 上查看一次有没有新版本。', check_update: '检查更新', update_title: '有新版本 %s', update_text: '当前版本 %s。更新后聊天记录、设置和收到的文件都会保留。', update_notes: '查看更新内容', update_skip: '跳过这个版本', update_later: '稍后提醒', update_now: '立即更新', update_downloading: '正在下载…', update_restart: '下载完成，Arcus 将重新打开。', update_linux: '新版本已下载并解压到 %s。在这个文件夹里运行 sudo ./install.sh 完成更新，聊天记录和设置会保留。', update_manual: '新版本已下载到 %s。请退出 Arcus，把这个文件夹里的文件复制到 Arcus 所在的文件夹。', up_to_date: '已是最新版本', update_failed: '检查或下载更新失败，请稍后再试', update_corrupt: '下载的文件不完整，请重试', group_summary: '%s 个文件 · %s', d_name: '名称：%s', d_kind: '类型：%s', d_size: '大小：%s（%s 字节）', d_size_short: '大小：%s', d_dims: '尺寸：%s × %s 像素', d_sent: '发送时间：%s', d_received: '接收时间：%s', d_to: '发给：%s', d_from: '来自：%s', d_where: '位置：%s', tray_count: '已选 %s 个文件（最多 30 个）· 左右滑动查看', file_limit: '每次最多发送 30 个文件，已保留前 30 个', paste_failed: '无法粘贴这个文件',
     device_name: '设备名称', save: '保存', saved: '已保存', auto_save: '自动接收文件（不再询问）', save_folder: '保存位置', change: '更改',
     background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
     web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB，服务器保留 7 天）。',
@@ -45,7 +45,7 @@ const TEXT = {
     delete_web: 'Este dispositivo web se quitará de Arcus en todos los ordenadores y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este ordenador. El navegador tendrá que vincularse de nuevo para volver.',
     delete_final_title: '¿Eliminar definitivamente?', delete_final: 'Esta acción no se puede deshacer.', rename: 'Cambiar nombre', enter_name: 'Escribe un nombre', cancel: 'Cancelar',
     decline: 'Rechazar', accept: 'Aceptar', wants: '%s quiere enviarte %s archivo(s)', show_in_folder: 'Mostrar en la carpeta', missing: 'El archivo ya no está disponible', open_file: 'Abrir',
-    copy: 'Copiar', copied: 'Copiado', save_as: 'Guardar como…', saved: 'Guardado', remove: 'Quitar', file_details: 'Detalles del archivo', ok: 'Aceptar', group_summary: '%s archivos · %s', d_name: 'Nombre: %s', d_kind: 'Tipo: %s', d_size: 'Tamaño: %s (%s bytes)', d_size_short: 'Tamaño: %s', d_dims: 'Dimensiones: %s × %s', d_sent: 'Enviado: %s', d_received: 'Recibido: %s', d_to: 'Para: %s', d_from: 'De: %s', d_where: 'Ubicación: %s', tray_count: '%s de hasta 30 archivos · desliza a los lados para verlos todos', file_limit: 'Puedes enviar hasta 30 archivos a la vez; se han conservado los 30 primeros', paste_failed: 'No se pudo pegar el archivo',
+    copy: 'Copiar', copied: 'Copiado', save_as: 'Guardar como…', saved: 'Guardado', remove: 'Quitar', file_details: 'Detalles del archivo', ok: 'Aceptar', updates: 'Buscar actualizaciones', updates_hint: 'Una vez al día, comprueba en GitHub si hay una versión nueva.', check_update: 'Buscar ahora', update_title: 'Arcus %s disponible', update_text: 'Tienes la versión %s. Al actualizar se conservan los chats, los ajustes y los archivos recibidos.', update_notes: 'Ver novedades', update_skip: 'Omitir esta versión', update_later: 'Más tarde', update_now: 'Actualizar', update_downloading: 'Descargando…', update_restart: 'Descarga completa. Arcus se abrirá de nuevo.', update_linux: 'La versión nueva está descargada y descomprimida en %s. Ejecuta sudo ./install.sh en esa carpeta para terminar; se conservan los chats y los ajustes.', update_manual: 'La versión nueva está descargada en %s. Cierra Arcus y copia esos archivos en la carpeta de Arcus.', up_to_date: 'Arcus está actualizado', update_failed: 'No se pudo buscar o descargar la actualización; inténtalo más tarde', update_corrupt: 'La descarga llegó incompleta; inténtalo de nuevo', group_summary: '%s archivos · %s', d_name: 'Nombre: %s', d_kind: 'Tipo: %s', d_size: 'Tamaño: %s (%s bytes)', d_size_short: 'Tamaño: %s', d_dims: 'Dimensiones: %s × %s', d_sent: 'Enviado: %s', d_received: 'Recibido: %s', d_to: 'Para: %s', d_from: 'De: %s', d_where: 'Ubicación: %s', tray_count: '%s de hasta 30 archivos · desliza a los lados para verlos todos', file_limit: 'Puedes enviar hasta 30 archivos a la vez; se han conservado los 30 primeros', paste_failed: 'No se pudo pegar el archivo',
     device_name: 'Nombre del dispositivo', save: 'Guardar', saved: 'Guardado', auto_save: 'Aceptar archivos automáticamente', save_folder: 'Carpeta de destino', change: 'Cambiar',
     background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
     web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno; el servidor los guarda 7 días).',
@@ -73,7 +73,7 @@ const TEXT = {
     delete_web: 'This web device is removed from Arcus on every computer and phone, together with its messages and files on the Arcus service. The conversation on this computer is deleted too. The browser must pair again to return.',
     delete_final_title: 'Delete permanently?', delete_final: 'This can’t be undone.', rename: 'Rename', enter_name: 'Enter a name', cancel: 'Cancel',
     decline: 'Decline', accept: 'Accept', wants: '%s wants to send you %s file(s)', show_in_folder: 'Show in folder', missing: 'File no longer available', open_file: 'Open',
-    copy: 'Copy', copied: 'Copied', save_as: 'Save as…', saved: 'Saved', remove: 'Remove', file_details: 'File details', ok: 'OK', group_summary: '%s files · %s', d_name: 'Name: %s', d_kind: 'Kind: %s', d_size: 'Size: %s (%s bytes)', d_size_short: 'Size: %s', d_dims: 'Dimensions: %s × %s', d_sent: 'Sent: %s', d_received: 'Received: %s', d_to: 'To: %s', d_from: 'From: %s', d_where: 'Location: %s', tray_count: '%s of up to 30 files · scroll sideways to see them all', file_limit: 'You can send up to 30 files at a time; the first 30 were kept', paste_failed: 'Couldn’t paste the file',
+    copy: 'Copy', copied: 'Copied', save_as: 'Save as…', saved: 'Saved', remove: 'Remove', file_details: 'File details', ok: 'OK', updates: 'Check for updates', updates_hint: 'Once a day, look on GitHub for a newer version.', check_update: 'Check now', update_title: 'Arcus %s is available', update_text: 'You have %s. Updating keeps your chats, settings and received files.', update_notes: 'What’s new', update_skip: 'Skip this version', update_later: 'Remind me later', update_now: 'Update now', update_downloading: 'Downloading…', update_restart: 'Download complete. Arcus will reopen.', update_linux: 'The new version is downloaded and unpacked in %s. Run sudo ./install.sh in that folder to finish; your chats and settings are kept.', update_manual: 'The new version is downloaded in %s. Quit Arcus and copy those files into the Arcus folder.', up_to_date: 'Arcus is up to date', update_failed: 'Couldn’t check or download the update; try again later', update_corrupt: 'The download was incomplete; try again', group_summary: '%s files · %s', d_name: 'Name: %s', d_kind: 'Kind: %s', d_size: 'Size: %s (%s bytes)', d_size_short: 'Size: %s', d_dims: 'Dimensions: %s × %s', d_sent: 'Sent: %s', d_received: 'Received: %s', d_to: 'To: %s', d_from: 'From: %s', d_where: 'Location: %s', tray_count: '%s of up to 30 files · scroll sideways to see them all', file_limit: 'You can send up to 30 files at a time; the first 30 were kept', paste_failed: 'Couldn’t paste the file',
     device_name: 'Device name', save: 'Save', saved: 'Saved', auto_save: 'Accept files automatically', save_folder: 'Save folder', change: 'Change',
     background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
     web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each; the server keeps them for 7 days).',
@@ -511,7 +511,7 @@ function apply(s) {
   $('#nameInput').value = s.alias; $('#autoSave').checked = s.autoSave; $('#background').checked = s.background;
   $('#clipboardToggle').checked = s.clipboard; $('#folder').textContent = s.saveDir; $('#languageSelect').value = s.language;
   $('#version').textContent = t('version', s.version);
-  $('#login').checked = s.login;
+  $('#login').checked = s.login; $('#updates').checked = s.updates !== false;
   $('#pinBtn').classList.toggle('on', !!s.pinned); $('#pinBtn').title = t(s.pinned ? 'unpin' : 'pin'); $('#pinBtn').setAttribute('aria-label', $('#pinBtn').title);
   drawTheme();
 }
@@ -524,6 +524,32 @@ $('#saveName').onclick = async () => { apply(await window.arcus.rename($('#nameI
 $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#saveName').click(); });
 $('#autoSave').onchange = async () => apply(await window.arcus.set('autoSave', $('#autoSave').checked));
 $('#login').onchange = async () => apply(await window.arcus.set('login', $('#login').checked));
+$('#updates').onchange = async () => apply(await window.arcus.set('updates', $('#updates').checked));
+$('#checkUpdate').onclick = () => window.arcus.updateCheck();
+// ---- Update offer: update now, remind later (tomorrow), or skip this version ----
+function showUpdate(info) {
+  if (!info) return;
+  $('#updateTitle').textContent = t('update_title', info.version);
+  $('#updateText').textContent = t('update_text', state.version || '');
+  $('#updateProgress').hidden = true; $('#updateLater').textContent = t('update_later');
+  for (const id of ['#updateNow', '#updateLater', '#updateSkip']) $(id).disabled = false;
+  if (!$('#update').open) $('#update').showModal();
+}
+window.arcus.onUpdate(showUpdate);
+window.arcus.onUpdateProgress(p => { $('#updateProgress').hidden = false; $('#updateProgress').value = p; });
+$('#updateNotes').onclick = () => window.arcus.updateNotes();
+$('#updateLater').onclick = async () => { await window.arcus.updateAction('later'); $('#update').close(); };
+$('#updateSkip').onclick = async () => { await window.arcus.updateAction('skip'); $('#update').close(); };
+$('#update').oncancel = () => { window.arcus.updateAction('later'); };
+$('#updateNow').onclick = async () => {
+  for (const id of ['#updateNow', '#updateLater', '#updateSkip']) $(id).disabled = true;
+  $('#updateText').textContent = t('update_downloading'); $('#updateProgress').hidden = false; $('#updateProgress').removeAttribute('value');
+  const r = await window.arcus.updateAction('install');
+  if (r.restart) { $('#updateText').textContent = t('update_restart'); return; }
+  if (r.folder) { $('#updateText').textContent = t(r.manual === 'linux' ? 'update_linux' : 'update_manual', r.folder); $('#updateProgress').hidden = true; $('#updateLater').disabled = false; $('#updateLater').textContent = t('ok'); return; }
+  $('#updateText').textContent = t(r.error || 'update_failed');
+  for (const id of ['#updateNow', '#updateLater', '#updateSkip']) $(id).disabled = false;
+};
 $('#pinBtn').onclick = async () => apply(await window.arcus.set('pinned', !state.pinned));
 $('#background').onchange = async () => apply(await window.arcus.set('background', $('#background').checked));
 $('#chooseFolder').onclick = async () => apply(await window.arcus.chooseFolder());

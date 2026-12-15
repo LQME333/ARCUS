@@ -46,6 +46,9 @@ final class AppState {
     private var discoveryFailed = false
 
     let web = WebConnection()
+    /// Offers newer releases from GitHub (see Updater).
+    let updater = Updater()
+    private let launched = Date.now
     private var webSyncing = false
     /// When the web service was last asked; the next time depends on `web.syncDelay`, which drops to 3 s on activity.
     private var lastWebSync = Date.distantPast
@@ -237,6 +240,10 @@ final class AppState {
         Task { await outbox.recover(); await reloadOutbox() }
         notifications.decision = { [weak self] id, accept in self?.decide(id, accept: accept) }
         notifications.configure(using: localization)
+        updater.found = { [weak self] release in
+            guard let self else { return }
+            Task { await self.notifications.update(release.version, using: self.localization) }
+        }
         listen(receiver)
 
         let discovery = LocalSendDiscovery(device: identity, onPeer: discovered) { [weak self] failed in
@@ -261,6 +268,7 @@ final class AppState {
                 catch { return }
                 await self?.refreshPeers()
                 self?.checkOutbox()
+                if let self, Date.now.timeIntervalSince(self.launched) > 15 { self.updater.maybeCheck() }
                 if let self, self.web.enrolled, Date.now >= self.lastWebSync.addingTimeInterval(self.web.syncDelay) {
                     self.lastWebSync = .now
                     Task { await self.syncWeb() }

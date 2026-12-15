@@ -45,7 +45,7 @@ public final class Home extends Activity {
     /** 120 Hz while touching, scrolling or animating (see Smooth). */
     final Smooth smooth=new Smooth(this);
     @Override public boolean dispatchTouchEvent(MotionEvent e){smooth.poke();return super.dispatchTouchEvent(e);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;askNotifications();
+    @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;updater=new Updater(this);askNotifications();
         getWindow().getDecorView().getViewTreeObserver().addOnScrollChangedListener(smooth::poke); // flings go on after the finger lifts
         if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);
             ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}}
@@ -56,7 +56,10 @@ public final class Home extends Activity {
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);}
-    @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();}
+    @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();updater.maybeCheck();}
+    @Override protected void onResume(){super.onResume();updater.resume();}
+    /** Offers newer releases from GitHub (see Updater). */
+    Updater updater;
     @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
     @Override protected void onDestroy(){if(web.home==this)web.home=null;super.onDestroy();}
@@ -207,8 +210,12 @@ public final class Home extends Activity {
         if(Reception.deadline!=0)c.addView(action(t("End now","Finalizar","提前结束"),()->stopService(new Intent(this,Reception.class))));
         String[] langs={t("System","Sistema","跟随系统"),"简体中文","Español","English"},codes={"","zh","es","en"};
         setting(c,t("Language","Idioma","语言"),action(langs[Math.max(0,Arrays.asList(codes).indexOf(link.prefs.getString("lang","")))]+"  ›",()->new AlertDialog.Builder(this).setItems(langs,(d,k)->{link.prefs.edit().putString("lang",codes[k]).apply();link.status="";draw();}).show()));
+        Switch updates=new Switch(this);updates.setChecked(link.prefs.getBoolean("updates",true));
+        updates.setOnCheckedChangeListener((v,on)->link.prefs.edit().putBoolean("updates",on).apply());
+        setting(c,t("Check for updates (once a day, on GitHub)","Buscar actualizaciones (una vez al día, en GitHub)","自动检查更新（每天在 GitHub 查看一次）"),updates);
         String version="";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
-        TextView about=label("Arcus "+version,13,muted);pad(about,0,10);c.addView(about);
+        LinearLayout aboutRow=row();TextView about=label("Arcus "+version,13,muted);grow(aboutRow,about);
+        aboutRow.addView(action(t("Check now","Buscar ahora","检查更新"),()->updater.check(true)));pad(aboutRow,0,10);c.addView(aboutRow);
     }
     void chooseFiles(String fingerprint){chooseFiles(fingerprint,false);}
     void chooseFiles(String fingerprint,boolean conversation){pickConversation=conversation;if(fingerprint.startsWith("web-")){target=fingerprint;
