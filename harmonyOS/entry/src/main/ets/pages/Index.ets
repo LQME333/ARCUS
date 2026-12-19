@@ -11,6 +11,7 @@ import { ChatThumbnail, ConversationPanel, fileColor } from './ConversationPanel
 import { chatKind } from '../common/ConversationStore';
 import { ChatButton } from './ChatButton';
 import { util } from '@kit.ArkTS';
+import { Release } from '../common/Updates';
 
 function appVersion(): string {
   try { return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName; }
@@ -22,6 +23,8 @@ const APP_VERSION: string = appVersion();
 @Component
 struct Index {
   @State private view: Snapshot = Runtime.initial();
+  @State private updatesOn: boolean = true;
+  @State private checkingUpdates: boolean = false;
   @State private horizontalInset: number = 20;
   @State private shortWindow: boolean = false;
   @State private wideWorkspace: boolean = false;
@@ -60,7 +63,48 @@ struct Index {
       // A conversation opened from elsewhere (for example a notification) replaces the settings screen.
       const opened = snapshot.chatPeer?.info.fingerprint;
       if (opened && opened !== this.view.chatPeer?.info.fingerprint) { this.options = false; }
+      // Something shared from another app: on a phone the open conversation would hide the "choose a device" card.
+      const sharedNow = snapshot.shared !== undefined && snapshot.shared !== this.view.shared;
       this.view = snapshot;
+      if (sharedNow) {
+        this.options = false;
+        if (snapshot.chatPeer && !this.wideWorkspace) { this.service?.closeChat(); }
+      }
+    });
+    this.updatesOn = this.service?.updatesEnabled() ?? true;
+    // Like the other Arcus apps: a quiet check (at most once a day) shortly after start.
+    setTimeout((): void => { void this.checkUpdates(false); }, 15000);
+  }
+
+  private async checkUpdates(manual: boolean): Promise<void> {
+    if (!this.service || this.checkingUpdates) { return; }
+    if (manual) { this.checkingUpdates = true; }
+    try {
+      const result = await this.service.checkUpdates(manual);
+      if (result.release) {
+        this.offerUpdate(result.release);
+      } else if (result.message) {
+        this.getUIContext().getPromptAction().showToast({ message: this.service.string(result.message) });
+      }
+    } finally {
+      this.checkingUpdates = false;
+    }
+  }
+
+  /** Update now opens the download page; Later asks again tomorrow; Skip waits for the next version. */
+  private offerUpdate(release: Release): void {
+    const service = this.service;
+    if (!service) { return; }
+    this.getUIContext().showAlertDialog({
+      title: service.string('update_title', release.version),
+      message: service.string('update_text', APP_VERSION),
+      buttonDirection: DialogButtonDirection.VERTICAL,
+      buttons: [
+        { value: service.string('update_now'), fontColor: $r('app.color.accent'),
+          action: (): void => service.openUpdate(release) },
+        { value: service.string('update_later'), action: (): void => {} },
+        { value: service.string('update_skip'), action: (): void => service.skipUpdate(release.version) }
+      ]
     });
   }
 
@@ -797,7 +841,27 @@ struct Index {
       Button($r('app.string.privacy_title')).buttonStyle(ButtonStyleMode.TEXTUAL)
         .fontSize(14).fontColor($r('app.color.accent')).padding(0)
         .onClick((): void => this.showPolicy())
-      Text('Arcus ' + APP_VERSION).fontSize(13).fontColor($r('app.color.muted')).margin({ top: 6 })
+      if (!LAN_ONLY) {
+        Row({ space: 12 }) {
+          Text($r('app.string.settings_updates')).fontSize(14).fontColor($r('app.color.muted')).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.updatesOn })
+            .selectedColor($r('app.color.accent'))
+            .accessibilityText($r('app.string.settings_updates'))
+            .onChange((enabled: boolean): void => {
+              this.updatesOn = enabled;
+              this.service?.setUpdatesEnabled(enabled);
+            })
+        }
+        .width('100%').margin({ top: 6 })
+      }
+      Row({ space: 12 }) {
+        Text('Arcus ' + APP_VERSION).fontSize(13).fontColor($r('app.color.muted')).layoutWeight(1)
+        Button(this.checkingUpdates ? $r('app.string.settings_checking') : $r('app.string.settings_check_update'))
+          .buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.checkingUpdates)
+          .fontSize(14).fontColor($r('app.color.accent')).padding(0)
+          .onClick((): void => { void this.checkUpdates(true); })
+      }
+      .width('100%').margin({ top: 6 })
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')

@@ -378,18 +378,35 @@ ipcMain.handle('set', (_e, key, value) => {
 });
 // ---- Updates: a newer release on GitHub is offered once; "skip" hides that version, "later" asks again tomorrow ----
 let pendingUpdate = null, updating = false;
+/**
+ * Network for the update check and download: Chromium's stack first, then Node's. On some Windows PCs Chromium's TLS
+ * handshake with GitHub fails (net_error -184/-202) while Node's and PowerShell's succeed.
+ */
+async function updateFetch(url, options) {
+  try { return await net.fetch(url, options); }
+  catch (first) {
+    try { return await fetch(url, options); }
+    catch (second) { updateLog(url, first, second); throw second; }
+  }
+}
+/** Keeps the last update errors in the data folder (update.log), to tell network trouble from other faults. */
+function updateLog(...parts) {
+  const text = parts.map(p => p instanceof Error ? `${p.message} ${p.cause?.code || p.cause?.message || ''}`.trim() : String(p)).join(' | ');
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'update.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
+}
+
 async function checkUpdates(manual = false) {
   if (!updater.assetName()) return manual && send('toast', 'up_to_date');
   if (!manual && (!settings.updates || Date.now() - (settings.updateChecked || 0) < updater.DAY)) return;
   settings.updateChecked = Date.now(); saveSettings();
   try {
-    const info = await updater.latest((url, options) => net.fetch(url, options));
+    const info = await updater.latest(updateFetch);
     if (info.url && updater.newer(info.version, app.getVersion()) && (manual || info.version !== settings.skipVersion)) {
       pendingUpdate = info;
       send('update', info);
       if (!win?.isVisible()) notify('Arcus', tr('update_available').replace('%s', info.version));
     } else if (manual) send('toast', 'up_to_date');
-  } catch { if (manual) send('toast', 'update_failed'); }
+  } catch (e) { updateLog('check', e); if (manual) send('toast', 'update_failed'); }
 }
 ipcMain.handle('update-check', () => checkUpdates(true));
 ipcMain.handle('update-notes', () => { if (/^https:\/\/github\.com\//.test(pendingUpdate?.page || '')) shell.openExternal(pendingUpdate.page); });
@@ -404,7 +421,7 @@ ipcMain.handle('update-action', async (_e, action) => {
     // Windows unpacks in temp and swaps; Linux leaves the package in Downloads for `sudo ./install.sh` (tests: in their data folder).
     const dir = process.platform === 'win32' ? path.join(app.getPath('temp'), 'Arcus-update')
       : process.env.ARCUS_DATA ? path.join(app.getPath('userData'), 'updates') : app.getPath('downloads');
-    const file = await updater.download((url, options) => net.fetch(url, options), info, dir, p => send('update-progress', p));
+    const file = await updater.download(updateFetch, info, dir, p => send('update-progress', p));
     const result = await updater.install(file, info.version);
     if (result.restart) { quitting = true; setTimeout(() => app.quit(), 300); return { ok: true, restart: true }; }
     shell.openPath(result.folder);

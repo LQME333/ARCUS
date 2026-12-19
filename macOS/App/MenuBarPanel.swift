@@ -358,14 +358,6 @@ struct MenuBarPanel: View {
                     Toggle("settings_updates", isOn: Binding(get: { state.updater.enabled }, set: { state.updater.enabled = $0 }))
                         .labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
-                HStack {
-                    Text(verbatim: "Arcus " + Updater.current).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("settings_check_update") {
-                        Task { if let key = await state.updater.check(manual: true) { state.notice = key } }
-                    }
-                    .buttonStyle(.bordered)
-                }
                 settingRow("settings_language") {
                     Picker("settings_language", selection: Binding(get: { state.language }, set: state.setLanguage)) {
                         Text("settings_language_system").tag("system")
@@ -373,6 +365,15 @@ struct MenuBarPanel: View {
                         Text("settings_language_es").tag("es")
                         Text("settings_language_zh").tag("zh-Hans")
                     }.labelsHidden().fixedSize()
+                }
+                // Last row, as on the other Arcus apps: the version and Check now.
+                HStack {
+                    Text(verbatim: "Arcus " + Updater.current).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("settings_check_update") {
+                        Task { if let key = await state.updater.check(manual: true) { state.notice = key } }
+                    }
+                    .buttonStyle(.bordered)
                 }
                 if let notice = state.notice { Text(localization.string(notice)).font(.caption).foregroundStyle(.secondary) }
             }

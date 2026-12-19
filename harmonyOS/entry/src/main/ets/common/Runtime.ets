@@ -1,7 +1,9 @@
 import { LAN_ONLY } from './Edition';
 import { WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
-import { common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
+import { bundleManager, common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
+import { updateManager } from '@kit.StoreKit';
+import { latestRelease, newer, Release, UPDATE_INTERVAL, UpdateCheck } from './Updates';
 import { display, window } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
@@ -662,6 +664,67 @@ export class Runtime {
   }
 
   notice(key: string): void { this.state.notice = key; this.publish(); }
+
+  /** This Arcus's version, as the system installed it. */
+  appVersion(): string {
+    try { return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName; }
+    catch (_) { return ''; }
+  }
+
+  updatesEnabled(): boolean { return this.preferences.getSync('updates', true) as boolean; }
+
+  setUpdatesEnabled(enabled: boolean): void {
+    this.preferences.putSync('updates', enabled);
+    void this.preferences.flush();
+  }
+
+  /**
+   * Looks for a newer Arcus. The AppGallery edition asks AppGallery (StoreKit), which shows its own update dialog
+   * and installs the update itself. Other builds ask GitHub at most once a day, or whenever Check now is tapped,
+   * and return the release to offer; a skipped version is only offered again by Check now.
+   */
+  async checkUpdates(manual: boolean): Promise<UpdateCheck> {
+    if (LAN_ONLY) {
+      if (!manual) { return {}; }
+      try {
+        const result = await updateManager.checkAppUpdate(this.context);
+        if (result.updateAvailable === updateManager.UpdateAvailableCode.LATER_VERSION_EXIST) {
+          await updateManager.showUpdateDialog(this.context);
+          return {};
+        }
+        return { message: 'update_none' };
+      } catch (_) {
+        return { message: 'update_failed' };
+      }
+    }
+    if (!manual) {
+      if (!this.updatesEnabled()) { return {}; }
+      const last = this.preferences.getSync('updateChecked', 0) as number;
+      if (Date.now() - last < UPDATE_INTERVAL) { return {}; }
+    }
+    try {
+      const release = await latestRelease();
+      this.preferences.putSync('updateChecked', Date.now());
+      void this.preferences.flush();
+      if (!newer(release.version, this.appVersion())) { return manual ? { message: 'update_none' } : {}; }
+      if (!manual && this.preferences.getSync('skipVersion', '') === release.version) { return {}; }
+      return { release: release };
+    } catch (_) {
+      return manual ? { message: 'update_failed' } : {};
+    }
+  }
+
+  skipUpdate(version: string): void {
+    this.preferences.putSync('skipVersion', version);
+    void this.preferences.flush();
+  }
+
+  /** Opens the release page in the browser, where the new HAP can be downloaded. */
+  openUpdate(release: Release): void {
+    if (!release.page.startsWith('https://github.com/')) { return; }
+    const want: Want = { action: 'ohos.want.action.viewData', entities: ['entity.system.browsable'], uri: release.page };
+    this.context.startAbility(want).catch((): void => this.notice('update_failed'));
+  }
 
   string(key: string, ...values: string[]): string {
     return this.localizedStrings.get(this.context.resourceManager, this.locale(), key, ...values);

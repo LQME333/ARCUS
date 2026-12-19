@@ -48,14 +48,55 @@ public final class Home extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);link=Link.get(this);web=link.web;web.home=this;updater=new Updater(this);askNotifications();
         getWindow().getDecorView().getViewTreeObserver().addOnScrollChangedListener(smooth::poke); // flings go on after the finger lifts
         if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);
-            ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}}
+            ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}
+            shared=b.getParcelableArrayList("shared");sharedText=b.getString("sharedText");}
+        else receiveShare(getIntent());
         openFromNotification(getIntent());
         draw();
     }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);openFromNotification(i);draw();}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receiveShare(i);openFromNotification(i);draw();}
+    /** Files or text shared to Arcus from another app wait in a card on the device list until a device is chosen. */
+    ArrayList<Uri> shared;String sharedText;
+    void receiveShare(Intent i){
+        String action=i==null?null:i.getAction();
+        if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_SEND_MULTIPLE.equals(action))return;
+        ArrayList<Uri> uris=new ArrayList<>();
+        ClipData clip=i.getClipData();
+        if(clip!=null)for(int k=0;k<clip.getItemCount();k++){Uri u=clip.getItemAt(k).getUri();if(u!=null&&!uris.contains(u))uris.add(u);}
+        try{if(Intent.ACTION_SEND.equals(action)){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null&&!uris.contains(u))uris.add(u);}
+            else{ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)for(Uri u:list)if(u!=null&&!uris.contains(u))uris.add(u);}}catch(Exception ignored){}
+        String text=i.getStringExtra(Intent.EXTRA_TEXT);
+        i.setAction(null); // handled once, not again when the screen is rebuilt
+        if(!uris.isEmpty()){
+            if(uris.size()>MAX_FILES){uris.subList(MAX_FILES,uris.size()).clear();
+                new AlertDialog.Builder(this).setMessage(t("You can send up to 30 files at a time. The first 30 were kept.","Puedes enviar hasta 30 archivos a la vez. Se han conservado los 30 primeros.","每次最多发送 30 个文件，已保留前 30 个。")).setPositiveButton(android.R.string.ok,null).show();}
+            shared=uris;sharedText=null;
+        }else if(text!=null&&!text.trim().isEmpty()){shared=null;sharedText=text;}
+        else return;
+        settings=false;if(!wide())chatPeer=null;
+    }
+    /** Opens a conversation; anything shared to Arcus goes into its tray (files) or message field (text), ready to send. */
+    void openChat(String id){
+        chatPeer=id;
+        if(shared!=null){ArrayList<Uri> files=shared;shared=null;stage(id,files);return;}
+        if(sharedText!=null){draft=sharedText;if(draftView!=null)draftView.setText(sharedText);sharedText=null;}
+        draw();
+    }
+    void sharedCard(){
+        if(shared==null&&sharedText==null)return;
+        LinearLayout c=card(),r=row();c.addView(r);
+        r.addView(deviceTile(R.drawable.arcus_action_send,accent),dp(42),dp(42));
+        LinearLayout text=column();pad(text,10,0);
+        text.addView(label(t("Choose a device to send to","Elige a qué dispositivo enviarlo","选择要发送到的设备"),17,ink));
+        String what=shared!=null?(shared.size()==1?t("1 file","1 archivo","1 个文件"):t(shared.size()+" files",shared.size()+" archivos",shared.size()+" 个文件")):sharedText;
+        TextView detail=label(what,14,muted);detail.setMaxLines(2);detail.setEllipsize(TextUtils.TruncateAt.END);text.addView(detail);grow(r,text);
+        TextView cancel=label(t("Cancel","Cancelar","取消"),15,accent);cancel.setTypeface(null,Typeface.BOLD);pad(cancel,12,10);
+        cancel.setOnClickListener(v->{shared=null;sharedText=null;draw();});r.addView(cancel);
+        add(c,12);
+    }
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
-    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);}
+    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);if(shared!=null)b.putParcelableArrayList("shared",shared);b.putString("sharedText",sharedText);}
     @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();updater.maybeCheck();}
     @Override protected void onResume(){super.onResume();updater.resume();}
     /** Offers newer releases from GitHub (see Updater). */
@@ -88,8 +129,12 @@ public final class Home extends Activity {
     ImageButton icon(int res,String desc,Runnable action){ImageButton b=new ImageButton(this);b.setImageResource(res);b.setScaleType(ImageView.ScaleType.FIT_CENTER);b.setColorFilter(accent);pad(b,11,11);b.setBackground(shape(well,24));b.setContentDescription(desc);b.setOnClickListener(v->action.run());return b;}
     void iconAt(LinearLayout row,View icon){row.addView(icon,dp(44),dp(44));}
     void heading(String s){TextView h=label(s,17,ink);h.setTypeface(null,Typeface.BOLD);add(h,18);}
+    /** The conversation's scroll position survives redraws, so reading older messages is not interrupted. */
+    ScrollView chatView;String chatShownPeer;int chatShownCount,chatScrollY;boolean chatAtBottom=true;
     void draw(){
         int scrollY=scroll==null?0:scroll.getScrollY();
+        if(chatView!=null){chatScrollY=chatView.getScrollY();chatAtBottom=!chatView.canScrollVertically(1);chatView=null;}
+        if(chatPeer==null||settings)chatShownPeer=null; // reopening a conversation starts at its newest message
         dark=link.prefs.getBoolean("dark",(getResources().getConfiguration().uiMode&48)==32);
         ink=dark?0xfff6eff9:0xff281f31;accent=dark?0xffdcbef6:0xff663e89;muted=dark?0xffd4c6da:0xff615366;
         glass=dark?0xb32c2535:0xaafdfbff;well=dark?0xff453650:0xffeee4f3;
@@ -126,6 +171,7 @@ public final class Home extends Activity {
         LinearLayout actions=row();iconAt(actions,icon(R.drawable.arcus_action_settings,t("Settings","Ajustes","设置"),()->{settings=true;draw();}));
         grow(actions,new View(this));actions.addView(webButton(),new LinearLayout.LayoutParams(-2,dp(44)));gap(actions);
         iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
+        sharedCard();
         heading(t("Nearby devices","Dispositivos cercanos","附近的设备"));
         if(link.peers.isEmpty()&&web.isEmpty()&&link.chats.contacts().isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
         for(Map.Entry<String,Link.Peer> e:new TreeMap<>(link.peers).entrySet()){
@@ -188,6 +234,10 @@ public final class Home extends Activity {
     ImageView deviceTile(int res,int color){ImageView v=new ImageView(this);v.setImageResource(res);v.setColorFilter(color);v.setBackground(shape(well,12));pad(v,9,9);return v;}
     TextView action(String name,Runnable fn){TextView v=label(name,15,accent);pad(v,10,6);v.setMinHeight(dp(44));v.setMaxLines(1);v.setEllipsize(TextUtils.TruncateAt.END);v.setOnClickListener(w->fn.run());return v;}
     void setting(LinearLayout c,String title,View control){
+        // Switches use the Arcus purple, like the other apps, instead of the system's default color.
+        if(control instanceof Switch){Switch s=(Switch)control;int[][] states={{android.R.attr.state_checked},{}};
+            s.setThumbTintList(new android.content.res.ColorStateList(states,new int[]{0xffffffff,dark?0xffd9cfe0:0xfffbf8fd}));
+            s.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{0xff8b5cf6,dark?0xff5b4d66:0xffd3c9db}));}
         LinearLayout r=row();r.setMinimumHeight(dp(48));grow(r,label(title,15,ink));r.addView(control);c.addView(r);
     }
     void settingsPage(){
@@ -212,7 +262,7 @@ public final class Home extends Activity {
         setting(c,t("Language","Idioma","语言"),action(langs[Math.max(0,Arrays.asList(codes).indexOf(link.prefs.getString("lang","")))]+"  ›",()->new AlertDialog.Builder(this).setItems(langs,(d,k)->{link.prefs.edit().putString("lang",codes[k]).apply();link.status="";draw();}).show()));
         Switch updates=new Switch(this);updates.setChecked(link.prefs.getBoolean("updates",true));
         updates.setOnCheckedChangeListener((v,on)->link.prefs.edit().putBoolean("updates",on).apply());
-        setting(c,t("Check for updates (once a day, on GitHub)","Buscar actualizaciones (una vez al día, en GitHub)","自动检查更新（每天在 GitHub 查看一次）"),updates);
+        setting(c,t("Check for updates automatically","Buscar actualizaciones automáticamente","自动检查更新"),updates);
         String version="";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         LinearLayout aboutRow=row();TextView about=label("Arcus "+version,13,muted);grow(aboutRow,about);
         aboutRow.addView(action(t("Check now","Buscar ahora","检查更新"),()->updater.check(true)));pad(aboutRow,0,10);c.addView(aboutRow);
@@ -265,7 +315,7 @@ public final class Home extends Activity {
     }
     boolean wide(){Configuration c=getResources().getConfiguration();return c.orientation==Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=600;}
     void selectable(LinearLayout card,String id){
-        card.setOnClickListener(v->{chatPeer=id;draw();});
+        card.setOnClickListener(v->openChat(id));
         if(wide()&&id.equals(chatPeer)){GradientDrawable bg=shape(glass,18);bg.setStroke(dp(2),accent);card.setBackground(bg);}
     }
     View placeholder(){
@@ -290,7 +340,7 @@ public final class Home extends Activity {
     /** Round chat button like the send button, with a green dot while the conversation has unread messages. */
     View chatButton(String id){
         FrameLayout f=new FrameLayout(this);
-        f.addView(icon(R.drawable.arcus_action_chat,t("Chat","Chat","聊天"),()->{chatPeer=id;draw();}),new FrameLayout.LayoutParams(dp(44),dp(44)));
+        f.addView(icon(R.drawable.arcus_action_chat,t("Chat","Chat","聊天"),()->openChat(id)),new FrameLayout.LayoutParams(dp(44),dp(44)));
         if(link.unread(id)){
             View dot=new View(this);GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(0xff4ade80);d.setStroke(dp(2),dark?0xff2c2535:0xffffffff);dot.setBackground(d);
             f.addView(dot,new FrameLayout.LayoutParams(dp(12),dp(12),Gravity.TOP|Gravity.END));
@@ -321,7 +371,15 @@ public final class Home extends Activity {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(group?dp(GROUP_WIDTH):-2,-2);lp.gravity=m.out?Gravity.END:Gravity.START;lp.topMargin=dp(8);
             list.addView(group?groupCard(item,isWeb,sv):bubble(m,isWeb),lp);
         }
-        col.addView(sv,new LinearLayout.LayoutParams(-1,0,1));sv.post(()->sv.fullScroll(View.FOCUS_DOWN));
+        col.addView(sv,new LinearLayout.LayoutParams(-1,0,1));chatView=sv;
+        // Follow the newest message when the conversation opens, when the reader is already at the bottom, or after
+        // sending; any other redraw (a device coming or going, transfer progress) keeps the reader's place.
+        boolean samePeer=id.equals(chatShownPeer),sentNow=samePeer&&msgs.size()>chatShownCount&&!msgs.isEmpty()&&msgs.get(msgs.size()-1).out;
+        // scrollTo, not fullScroll: fullScroll also moves keyboard focus to the last bubble, so after Enter the next
+        // keystrokes missed the message field and a second Enter opened the last picture.
+        if(!samePeer||chatAtBottom||sentNow)sv.post(()->sv.scrollTo(0,list.getBottom()));
+        else{int y=chatScrollY;sv.post(()->sv.scrollTo(0,y));}
+        chatShownPeer=id;chatShownCount=msgs.size();
         if(!id.equals(stagedPeer)){staged.clear();stagedPeer=id;}
         if(!staged.isEmpty())col.addView(tray(),new LinearLayout.LayoutParams(-1,-2));
         LinearLayout composer=row();pad(composer,0,6);
@@ -354,6 +412,27 @@ public final class Home extends Activity {
             input.setText("");draft="";
             if(isWeb)web.sendText(id,text);
             else link.jobs.execute(()->{if(!link.sendChat(peer,text))main.post(()->toast(t("Couldn't send","No se pudo enviar","发送失败")));});
+        });
+        // Enter sends, like on every other Arcus. The keyboard's Enter key shows "Send"; text still wraps over up to
+        // four lines. With a hardware keyboard, Shift+Enter adds a line break instead.
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setRawInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setHorizontallyScrolling(false);input.setMaxLines(4);
+        input.setOnEditorActionListener((v,action,event)->{
+            boolean key=event!=null&&(event.getKeyCode()==KeyEvent.KEYCODE_ENTER||event.getKeyCode()==KeyEvent.KEYCODE_NUMPAD_ENTER);
+            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_SEND&&!key)return false;
+            if(event==null||event.getAction()==KeyEvent.ACTION_DOWN)send.performClick();
+            return true;
+        });
+        input.setOnKeyListener((v,code,event)->{
+            if(code!=KeyEvent.KEYCODE_ENTER&&code!=KeyEvent.KEYCODE_NUMPAD_ENTER)return false;
+            if(event.isShiftPressed()){
+                if(event.getAction()==KeyEvent.ACTION_DOWN){int at=Math.max(0,input.getSelectionStart()),end=Math.max(0,input.getSelectionEnd());
+                    input.getText().replace(Math.min(at,end),Math.max(at,end),"\n");}
+                return true;
+            }
+            if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)send.performClick();
+            return true;
         });
         composer.addView(send);col.addView(composer);
         return col;

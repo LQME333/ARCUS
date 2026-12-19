@@ -553,6 +553,16 @@
     {"name": "privacy_agree", "value": "Aceptar"},
     {"name": "privacy_decline", "value": "No acepto y salir"},
     {"name": "privacy_file", "value": "privacy/es.txt"},
-    {"name": "privacy_summary", "value": "Te damos la bienvenida a Arcus. Arcus envía archivos y mensajes directamente entre dispositivos de tu red local. No necesita cuenta y nunca sube tus archivos, mensajes ni portapapeles a ningún servidor.\n\nPara funcionar, Arcus:\n• usa la red para encontrar dispositivos en la misma Wi-Fi e intercambia con ellos el nombre, el tipo, un identificador aleatorio y la dirección local;\n• lee el portapapeles solo cuando tocas el botón Pegar (archivos, imágenes o texto para enviar, o texto para sincronizar si activas Sincronizar portapapeles);\n• solo lee o guarda los archivos e imágenes que elijas;\n• muestra notificaciones de mensajes y archivos nuevos.\n\nLee la política de privacidad completa. Toca Aceptar para aceptarla y empezar a usar Arcus."}
-  ]
+    {"name": "privacy_summary", "value": "Te damos la bienvenida a Arcus. Arcus envía archivos y mensajes directamente entre dispositivos de tu red local. No necesita cuenta y nunca sube tus archivos, mensajes ni portapapeles a ningún servidor.\n\nPara funcionar, Arcus:\n• usa la red para encontrar dispositivos en la misma Wi-Fi e intercambia con ellos el nombre, el tipo, un identificador aleatorio y la dirección local;\n• lee el portapapeles solo cuando tocas el botón Pegar (archivos, imágenes o texto para enviar, o texto para sincronizar si activas Sincronizar portapapeles);\n• solo lee o guarda los archivos e imágenes que elijas;\n• muestra notificaciones de mensajes y archivos nuevos.\n\nLee la política de privacidad completa. Toca Aceptar para aceptarla y empezar a usar Arcus."},
+    {"name": "settings_updates", "value": "Buscar actualizaciones automáticamente"},
+    {"name": "settings_check_update", "value": "Buscar ahora"},
+    {"name": "update_title", "value": "Arcus %s disponible"},
+    {"name": "update_text", "value": "Tienes la versión %s. Al actualizar se conservan los chats, los ajustes y los archivos recibidos."},
+    {"name": "update_now", "value": "Actualizar"},
+    {"name": "update_later", "value": "Más tarde"},
+    {"name": "update_skip", "value": "Omitir esta versión"},
+    {"name": "update_none", "value": "Arcus está actualizado."},
+    {"name": "update_failed", "value": "No se pudo buscar actualizaciones. Inténtalo más tarde."},
+    {"name": "settings_checking", "value": "Buscando…"}
+]
 }

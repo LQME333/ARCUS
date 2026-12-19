@@ -2,7 +2,7 @@
 // Everything else on the site is a static asset and never reaches this Worker.
 // Only these files are served, and only through this Worker (the bucket has no public URL), so R2 reads are
 // bounded by the Workers request limit and stay within the free tier.
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const FILES = {
   'Arcus-Windows-x64.zip': 'application/zip',
   'Arcus-Windows-arm64.zip': 'application/zip',

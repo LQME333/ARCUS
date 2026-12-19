@@ -485,11 +485,22 @@ private struct ChatThumbnail: View {
     let video: Bool
     @ChatState private var thumbnail: NSImage?
 
+    /// The bubble takes the picture's own shape, so there are no empty bands beside it: at most 240 × 260 points.
+    /// Very wide or very tall pictures (long screenshots) stop at 120 × 90 points and are cropped to fill.
+    private var box: CGSize {
+        guard let size = thumbnail?.size, size.width > 0, size.height > 0 else { return CGSize(width: 208, height: 135) }
+        let ratio = size.width / size.height
+        if ratio >= 240.0 / 260.0 {
+            return CGSize(width: 240, height: max(90, (240 / ratio).rounded()))
+        }
+        return CGSize(width: max(120, (260 * ratio).rounded()), height: 260)
+    }
+
     var body: some View {
         ZStack {
             Color.primary.opacity(0.08)
             if let thumbnail {
-                Image(nsImage: thumbnail).resizable().scaledToFit()
+                Image(nsImage: thumbnail).resizable().scaledToFill()
             } else {
                 Image(systemName: video ? "video" : "photo").font(.title2).foregroundStyle(.secondary)
             }
@@ -498,8 +509,9 @@ private struct ChatThumbnail: View {
                     .foregroundStyle(.white, .black.opacity(0.65))
             }
         }
-        .frame(width: 208, height: 135)
+        .frame(width: box.width, height: box.height)
         .clipShape(.rect(cornerRadius: 12))
+        .contentShape(.rect(cornerRadius: 12))
         .task(id: url) {
             if video {
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -510,7 +522,7 @@ private struct ChatThumbnail: View {
                     return
                 }
             }
-            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 260, height: 180),
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 260, height: 260),
                                                        scale: 2, representationTypes: .thumbnail)
             thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
         }

@@ -53,14 +53,31 @@ export struct ConversationPanel {
   @State private expanded: string[] = [];
   private readonly list: Scroller = new Scroller();
   private scrollTimer: number = -1;
+  private settleTimer: number = -1;
+  /** Peer, record count and newest record last seen: the app republishes the same records many times a minute. */
+  private shownKey: string = '';
 
   aboutToAppear(): void { this.recordsChanged(); }
-  aboutToDisappear(): void { clearTimeout(this.scrollTimer); }
+  aboutToDisappear(): void { clearTimeout(this.scrollTimer); clearTimeout(this.settleTimer); }
 
+  /**
+   * Follows the newest message only when the conversation really changed, and only when the reader is already at the
+   * bottom or just sent it. Scrolling to the bottom on every refresh made the list jump back and flicker while the
+   * reader was scrolling up through older messages.
+   */
   private recordsChanged(): void {
-    clearTimeout(this.scrollTimer);
+    const newest = this.records.length > 0 ? this.records[this.records.length - 1] : undefined;
+    const key = this.peerID + '|' + this.records.length + '|' + (newest?.id ?? '');
+    if (key === this.shownKey) { return; }
+    const opened = this.shownKey === '' || !this.shownKey.startsWith(this.peerID + '|');
+    this.shownKey = key;
     if (this.filters) { return; }
+    if (!opened && !newest?.outgoing && !this.list.isAtEnd()) { return; }
+    clearTimeout(this.scrollTimer);
+    clearTimeout(this.settleTimer);
     this.scrollTimer = setTimeout((): void => { this.list.scrollEdge(Edge.Bottom); }, 45);
+    // Pictures take their real height once loaded; when a conversation opens, follow them to the bottom once more.
+    if (opened) { this.settleTimer = setTimeout((): void => { this.list.scrollEdge(Edge.Bottom); }, 600); }
   }
 
   private peerChanged(): void {
@@ -72,6 +89,7 @@ export struct ConversationPanel {
     this.filters = false;
     this.error = '';
     this.renaming = false;
+    this.shownKey = '';
     this.recordsChanged();
   }
 
@@ -401,7 +419,8 @@ export struct ConversationPanel {
         } else {
           Button({ type: ButtonType.Normal }) {
             if (shownKind(record) === 'image' || shownKind(record) === 'video') {
-              ChatThumbnail({ path: runtime()?.chatAttachment(this.peerID, record) ?? '', video: shownKind(record) === 'video' })
+              ChatThumbnail({ path: runtime()?.chatAttachment(this.peerID, record) ?? '', video: shownKind(record) === 'video',
+                fitShape: true })
                 .accessibilityText(record.body)
             } else {
               this.document(record)
@@ -618,15 +637,35 @@ export function fileColor(kind: string): string {
   }
 }
 
+/** Width ÷ height of each picture already shown, so a bubble that scrolls back keeps its shape at once. */
+const thumbnailShapes: Map<string, number> = new Map<string, number>();
+
 @Component
 export struct ChatThumbnail {
   @Prop path: string = '';
   @Prop video: boolean = false;
   @Prop thumbnailWidth: number = 190;
   @Prop thumbnailHeight: number = 122;
+  /** A chat bubble: takes the picture's own shape (at most 240 × 260, cropped past 120 × 90), so no empty bands. */
+  @Prop fitShape: boolean = false;
   @State private thumbnail: image.PixelMap | undefined = undefined;
+  @State private ratio: number = 0;
   private visible: boolean = false;
   private loading: boolean = false;
+
+  aboutToAppear(): void {
+    this.ratio = thumbnailShapes.get(this.path) ?? 0;
+  }
+
+  private boxWidth(): number {
+    if (!this.fitShape || this.ratio <= 0) { return this.thumbnailWidth; }
+    return this.ratio >= 240 / 260 ? 240 : Math.max(120, Math.round(260 * this.ratio));
+  }
+
+  private boxHeight(): number {
+    if (!this.fitShape || this.ratio <= 0) { return this.thumbnailHeight; }
+    return this.ratio >= 240 / 260 ? Math.max(90, Math.round(240 / this.ratio)) : 260;
+  }
 
   aboutToDisappear(): void {
     this.thumbnailVisibility(false);
@@ -650,6 +689,11 @@ export struct ChatThumbnail {
       const file = await fs.open(this.path, fs.OpenMode.READ_ONLY);
       try {
         const thumbnail = this.video ? await this.videoCover(file) : await this.photo(file);
+        const size = (await thumbnail.getImageInfo()).size;
+        if (size.width > 0 && size.height > 0) {
+          thumbnailShapes.set(this.path, size.width / size.height);
+          this.ratio = size.width / size.height;
+        }
         if (this.visible) { this.thumbnail = thumbnail; }
         else { await thumbnail.release(); }
       } finally { await fs.close(file); }
@@ -682,7 +726,7 @@ export struct ChatThumbnail {
     Stack() {
       if (this.thumbnail) {
         Image(this.thumbnail).width('100%').height('100%')
-          .objectFit(this.thumbnailWidth < 100 ? ImageFit.Cover : ImageFit.Contain)
+          .objectFit(this.fitShape || this.thumbnailWidth < 100 ? ImageFit.Cover : ImageFit.Contain)
           // Images start a system drag on long press, which would swallow the bubble's menu.
           .draggable(false)
       } else if (!this.video) {
@@ -693,7 +737,7 @@ export struct ChatThumbnail {
           .textAlign(TextAlign.Center).borderRadius(18).backgroundColor('#A6282131')
       }
     }
-    .width(this.thumbnailWidth).height(this.thumbnailHeight).clip(true)
+    .width(this.boxWidth()).height(this.boxHeight()).clip(true)
     .borderRadius(this.thumbnailWidth < 100 ? 7 : 13)
     .backgroundColor($r('app.color.symbol_well'))
     .onVisibleAreaChange([0.05], (visible: boolean): void => this.thumbnailVisibility(visible))

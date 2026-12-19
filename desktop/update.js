@@ -7,7 +7,6 @@
 // Settings and chats live in the user data folder, not in the program folder, so updating keeps them.
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
@@ -89,34 +88,55 @@ function writable(dir) {
   try { fs.writeFileSync(probe, ''); fs.rmSync(probe); return true; } catch { return false; }
 }
 
-/** The Windows swap: wait until this Arcus has quit, copy the new files over the old ones, open the new copy. */
-function windowsScript(source, target, exe) {
-  return ['@echo off', 'set PID=%1',
-    ':wait', 'tasklist /FI "PID eq %PID%" /NH 2>nul | find " %PID% " >nul && (timeout /t 1 /nobreak >nul & goto wait)',
-    `robocopy "${source}" "${target}" /E /IS /IT /R:10 /W:1 >nul`,
-    `start "" "${path.join(target, exe)}"`, ''].join('\r\n');
-}
+/**
+ * The Windows swap, run by the new copy's own Arcus.exe in Node mode (ELECTRON_RUN_AS_NODE): a program without a
+ * console, so no window appears, and one that is not in the folder being replaced. It waits until this Arcus has
+ * quit (at most a minute), copies the new files over the old ones (retrying while Windows still holds them) and
+ * opens the new copy. A batch file with tasklist/find hung on Windows 11 and showed a console window.
+ * Electron's fs treats .asar files as folders; noAsar makes it copy resources/app.asar as the plain file it is.
+ */
+const WINDOWS_HELPER = `'use strict';
+process.noAsar = true;
+const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+const [pid, source, target, exe] = process.argv.slice(2);
+const alive = () => { try { process.kill(Number(pid), 0); return true; } catch { return false; } };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+(async () => {
+  for (let i = 0; i < 120 && alive(); i++) await sleep(500);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try { fs.cpSync(source, target, { recursive: true, force: true }); break; } catch { await sleep(1000); }
+  }
+  // The new Arcus must start as the app, not in Node mode like this helper.
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_NO_ASAR;
+  spawn(path.join(target, exe), [], { detached: true, stdio: 'ignore', env }).unref();
+})();
+`;
 
 /**
  * Installs a downloaded package. Returns { restart: true } when Arcus must quit now so the swap can finish, or
  * { folder } when the user has to finish it (Linux, or a Windows copy in a folder this user cannot write).
  */
 async function install(file, version) {
-  const unpacked = path.join(path.dirname(file), 'Arcus-' + version);
-  fs.rmSync(unpacked, { recursive: true, force: true });
+  // A folder left by an earlier attempt can still be held by Windows for a while (antivirus scan, an old helper);
+  // then unpack next to it instead of failing.
+  let unpacked = path.join(path.dirname(file), 'Arcus-' + version);
+  try { fs.rmSync(unpacked, { recursive: true, force: true }); }
+  catch { unpacked += '-' + Date.now(); }
   fs.mkdirSync(unpacked, { recursive: true });
   if (PLATFORM === 'win32') {
     await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       `Expand-Archive -LiteralPath '${file.replace(/'/g, "''")}' -DestinationPath '${unpacked.replace(/'/g, "''")}' -Force`]);
     const source = programFolder(unpacked), target = path.dirname(process.execPath), exe = path.basename(process.execPath);
     if (!writable(target)) return { folder: source, manual: 'windows' };
-    const script = path.join(os.tmpdir(), `arcus-update-${version}.cmd`);
-    fs.writeFileSync(script, windowsScript(source, target, exe));
-    spawn('cmd.exe', ['/c', script, String(process.pid)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    const helper = path.join(path.dirname(file), 'arcus-update.js');
+    fs.writeFileSync(helper, WINDOWS_HELPER);
+    spawn(path.join(source, exe), [helper, String(process.pid), source, target, exe],
+      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ASAR: '1' }, detached: true, stdio: 'ignore', windowsHide: true }).unref();
     return { restart: true };
   }
   await run('tar', ['-xzf', file, '-C', unpacked]);
   return { folder: programFolder(unpacked), manual: 'linux' };
 }
 
-module.exports = { DAY, newer, assetName, latest, download, install, windowsScript, trusted };
+module.exports = { DAY, newer, assetName, latest, download, install, trusted, WINDOWS_HELPER };
