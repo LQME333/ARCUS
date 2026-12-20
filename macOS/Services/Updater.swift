@@ -24,7 +24,7 @@ final class Updater {
     }
 
     private static let api = URL(string: "https://api.github.com/repos/LQME333/ARCUS/releases/latest")!
-    private static let asset = "Arcus-macOS.dmg"
+    private nonisolated static let asset = "Arcus-macOS.dmg"
     private let defaults = UserDefaults.standard
     private(set) var available: Release?
     private(set) var phase: Phase = .idle
@@ -45,7 +45,7 @@ final class Updater {
     static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
     /// True when version a is newer than version b ("1.0.10" > "1.0.9").
-    static func newer(_ a: String, than b: String) -> Bool {
+    nonisolated static func newer(_ a: String, than b: String) -> Bool {
         let parts = { (v: String) in v.trimmingCharacters(in: CharacterSet(charactersIn: "vV")).split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
         let x = parts(a), y = parts(b)
         for i in 0..<max(x.count, y.count, 3) {
@@ -55,19 +55,27 @@ final class Updater {
         return false
     }
 
+    /// A check is running; Settings disables "Check now" meanwhile.
+    private(set) var checking = false
+
     /// Automatic check: at most once a day, and never for a version the user skipped.
     func maybeCheck() {
+        guard enabled, available == nil, !checking else { return }
         let last = defaults.object(forKey: "arcus.updateChecked") as? Date ?? .distantPast
-        guard enabled, available == nil, Date.now.timeIntervalSince(last) > 86400 else { return }
+        guard Date.now.timeIntervalSince(last) > 86400 else { return }
         Task { _ = await check(manual: false) }
     }
 
     /// Returns "update_none", "update_failed" or nil when a release is now offered.
+    /// GitHub is slow or blocked on some networks (mainland China): the check gives up after 15 s.
     @discardableResult
     func check(manual: Bool) async -> String? {
+        guard !checking else { return nil }
+        checking = true
+        defer { checking = false }
         defaults.set(Date.now, forKey: "arcus.updateChecked")
         do {
-            var request = URLRequest(url: endpoint)
+            var request = URLRequest(url: endpoint, timeoutInterval: 15)
             request.setValue("Arcus-Updater", forHTTPHeaderField: "User-Agent")
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -102,7 +110,13 @@ final class Updater {
         if case .downloading = phase { return }
         phase = .downloading(0)
         Task {
-            do { phase = .ready(try await download(release)) }
+            do {
+                let target = try await Self.download(release) { progress in
+                    if case .downloading = self.phase { self.phase = .downloading(progress) }
+                }
+                phase = .ready(target)
+                NSWorkspace.shared.open(target)
+            }
             catch let failure as UpdateFailure { phase = .failed(failure.key) }
             catch { phase = .failed("update_failed") }
         }
@@ -110,11 +124,17 @@ final class Updater {
 
     private struct UpdateFailure: Error { let key: String }
 
-    private func download(_ release: Release) async throws -> URL {
-        var request = URLRequest(url: release.sums)
+    /// Runs off the main thread: the DMG arrives byte by byte. A request that stays silent for 30 s fails
+    /// (GitHub downloads are often cut off in mainland China) instead of waiting forever.
+    @concurrent
+    private nonisolated static func download(_ release: Release,
+                                             progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> URL {
+        var request = URLRequest(url: release.sums, timeoutInterval: 30)
         request.setValue("Arcus-Updater", forHTTPHeaderField: "User-Agent")
-        let sums = String(decoding: try await URLSession.shared.data(for: request).0, as: UTF8.self)
-        guard let expected = sums.split(separator: "\n").first(where: { $0.hasSuffix(" " + Self.asset) })?
+        let (list, listed) = try await URLSession.shared.data(for: request)
+        guard (listed as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateFailure(key: "update_failed") }
+        let sums = String(decoding: list, as: UTF8.self)
+        guard let expected = sums.split(whereSeparator: \.isNewline).first(where: { $0.hasSuffix(" " + asset) })?
             .split(separator: " ").first.map({ $0.lowercased() }) else { throw UpdateFailure(key: "update_failed") }
         request.url = release.dmg
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -132,7 +152,7 @@ final class Updater {
                 if buffer.count >= 262_144 {
                     hash.update(data: buffer); try handle.write(contentsOf: buffer)
                     done += Int64(buffer.count); buffer.removeAll(keepingCapacity: true)
-                    phase = .downloading(min(1, Double(done) / Double(total)))
+                    await progress(min(1, Double(done) / Double(total)))
                 }
             }
             hash.update(data: buffer); try handle.write(contentsOf: buffer)
@@ -145,7 +165,6 @@ final class Updater {
         }
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: partial, to: target)
-        NSWorkspace.shared.open(target)
         return target
     }
 }

@@ -41,19 +41,19 @@ export class Space extends DurableObject {
   }
 
   member(id) { return this.sql.exec('SELECT * FROM members WHERE id=?', id).toArray()[0]; }
-  members() {
-    const online = new Set(this.ctx.getWebSockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean));
+  // `gone`: a socket that is closing and no longer counts as online.
+  members(gone) {
+    const online = new Set(this.ctx.getWebSockets().filter(ws => ws !== gone).map(ws => ws.deserializeAttachment()?.id).filter(Boolean));
     return this.sql.exec('SELECT id,name,joined FROM members ORDER BY joined').toArray()
       .map(m => ({ id: m.id, name: m.name, online: online.has(m.id) }));
   }
-  broadcast(message, except) {
+  broadcast(message, gone) {
     const data = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
-      const who = ws.deserializeAttachment();
-      if (who?.id && who.id !== except) { try { ws.send(data); } catch {} }
+      if (ws !== gone && ws.deserializeAttachment()?.id) { try { ws.send(data); } catch {} }
     }
   }
-  announce() { this.broadcast({ type: 'members', members: this.members() }); }
+  announce(gone) { this.broadcast({ type: 'members', members: this.members(gone) }, gone); }
 
   async signed(body, route) {
     const m = ID.test(body.id || '') && this.member(body.id);
@@ -169,8 +169,9 @@ export class Space extends DurableObject {
     }
   }
 
-  webSocketClose() { this.announce(); }
-  webSocketError() { this.announce(); }
+  // Finish the closing handshake, then tell the others: the closed socket no longer counts as online.
+  webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'closed'); } catch {} this.announce(ws); }
+  webSocketError(ws) { this.announce(ws); }
 }
 
 export default {
@@ -183,8 +184,13 @@ export default {
     if (request.method === 'POST') {
       if (!/^application\/json\b/.test(request.headers.get('Content-Type') || '')) return json({ error: 'json' }, 415);
       if (Number(request.headers.get('Content-Length') || 0) > 8192) return json({ error: 'size' }, 413);
-      const body = await request.clone().json().catch(() => null);
+      // The length header can be missing (chunked upload): the body itself is held to 8 KiB too.
+      const text = await request.text();
+      if (text.length > 8192) return json({ error: 'size' }, 413);
+      let body = null;
+      try { body = JSON.parse(text); } catch {}
       if (!body || typeof body !== 'object') return json({ error: 'json' }, 400);
+      request = new Request(request, { body: text });
       if (url.pathname === '/api/space') space = random(16);
       else space = body.space;
     }

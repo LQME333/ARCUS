@@ -463,28 +463,6 @@
         }
       }
     },
-    "chat_media": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send photos or videos"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar fotos o vídeos"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "发送照片或视频"
-          }
-        }
-      }
-    },
     "chat_month": {
       "localizations": {
         "en": {
@@ -1981,28 +1959,6 @@
         }
       }
     },
-    "settings_auto_save_help": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save incoming files from nearby devices without asking for confirmation."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guarda los archivos de dispositivos cercanos sin pedir confirmación."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动保存附近设备发来的文件，跳过接收确认。"
-          }
-        }
-      }
-    },
     "settings_back": {
       "localizations": {
         "en": {
@@ -3385,28 +3341,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arcus 服务暂时不可用，请稍后重试。"
-          }
-        }
-      }
-    },
-    "web_err_ticket": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The registration credential is wrong or has expired."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La credencial de registro es incorrecta o ha caducado."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "注册凭据错误或已过期。"
           }
         }
       }

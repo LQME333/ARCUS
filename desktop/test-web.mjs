@@ -73,6 +73,14 @@ try {
   assert.equal(stranger.delay, 3000);
   stranger.activeUntil = 0;
   assert.equal(stranger.delay, 600000);
+  // Before any poll has answered (just started) the web devices are unknown, so it never waits 10 minutes.
+  const fresh = computer('fresh'); assert.equal(fresh.delay, 30000);
+  // Failures back off 5, 10, 20, 40 s…, up to the normal interval; before the first answer at most 60 s.
+  stranger.failures = 1; assert.equal(stranger.delay, 5000);
+  stranger.failures = 4; assert.equal(stranger.delay, 40000);
+  stranger.failures = 8; assert.equal(stranger.delay, 600000);
+  stranger.polled = false; assert.equal(stranger.delay, 60000);
+  stranger.failures = 0;
 
   // The polling loop picks up a new message within a few seconds after activity.
   pc.start(); pc.active();

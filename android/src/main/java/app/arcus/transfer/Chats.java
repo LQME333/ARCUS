@@ -84,7 +84,7 @@ final class Chats {
         delete(new File(root, digest(peer)));
     }
 
-    private static void delete(File f) {
+    static void delete(File f) {
         File[] children = f.listFiles();
         if (children != null) for (File c : children) delete(c);
         f.delete();

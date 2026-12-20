@@ -1,6 +1,6 @@
 Arcus Privacy Policy
 
-Effective date: December 14, 2026
+Effective date: December 20, 2026
 
 Arcus sends files, chat messages and clipboard text directly between devices on the same Wi-Fi network. It needs no account and contains no ads, analytics or other third-party data collection. This policy explains what the AppGallery edition of Arcus handles, why, and where it is kept.
 
@@ -21,9 +21,9 @@ Kept only in Arcus's app data on this device, never uploaded: the device name an
 Use Clear conversation or Delete device in a conversation to delete them; uninstalling Arcus deletes all app data.
 
 4. Permissions
-• Internet (ohos.permission.INTERNET): find devices and transfer files and messages on the local network; not used to reach internet servers.
+• Internet (ohos.permission.INTERNET): find devices and transfer files and messages on the local network; not used to reach internet servers. Only when you tap Check now does the system ask AppGallery whether a newer version of Arcus exists.
 • Network information (ohos.permission.GET_NETWORK_INFO): check the Wi-Fi connection and get the local address.
-• Keep running in the background (ohos.permission.KEEP_BACKGROUND_RUNNING): only while a receiving period you turned on lasts.
+• Keep running in the background (ohos.permission.KEEP_BACKGROUND_RUNNING): only while a file transfer is in progress, while a receive window you turned on lasts, or, on computers, when you turned on Keep receiving after closing the window.
 • Keep window on top (ohos.permission.WINDOW_TOPMOST): only on computers and large screens, when you tap Pin.
 • Notifications: tell you about new messages and files; you can turn them off in system settings.
 To send pictures or files Arcus uses the system pickers and only sees what you choose; the system asks you to confirm before saving to Gallery.

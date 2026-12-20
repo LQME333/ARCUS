@@ -34,7 +34,21 @@ final class EdgeFallback {
     /** The address that answered last time, used first until it fails. */
     static volatile String edge;
 
-    static final class Reply { final int status; final String body; Reply(int status, String body) { this.status = status; this.body = body; } }
+    /** Answers from 30 s after the first retry on are not waited for: the caller gets an error instead of a long hang. */
+    private static final long BUDGET = 30000;
+
+    /** Status and body of an answer; the body may be large (a file as base64), so it is kept as bytes. */
+    static final class Reply {
+        final int status; final byte[] body; final int length;
+        Reply(int status, byte[] body, int length) { this.status = status; this.body = body; this.length = length; }
+        String text() { return new String(body, 0, length, StandardCharsets.UTF_8); }
+        boolean startsWith(String prefix) {
+            byte[] p = prefix.getBytes(StandardCharsets.UTF_8);
+            if (length < p.length) return false;
+            for (int i = 0; i < p.length; i++) if (body[i] != p[i]) return false;
+            return true;
+        }
+    }
 
     private EdgeFallback() {}
 
@@ -59,11 +73,13 @@ final class EdgeFallback {
             }
         } catch (IOException ignored) {}
         Collections.addAll(candidates, FIXED);
+        long start = System.nanoTime();
         for (String ip : candidates) {
             if (!tried.add(ip)) continue;
+            if ((System.nanoTime() - start) / 1000000 > BUDGET) break; // unreachable addresses each wait out the connect timeout
             try {
                 Reply reply = post(ip, url, token, body, timeout);
-                if (reply.body.startsWith("error code: 10")) continue; // address does not serve this hostname
+                if (reply.startsWith("error code: 10")) continue; // address does not serve this hostname
                 edge = ip;
                 return reply;
             } catch (IOException ignored) {}
@@ -141,6 +157,6 @@ final class EdgeFallback {
             }
             body = out.toByteArray();
         }
-        return new Reply(status, new String(body, StandardCharsets.UTF_8));
+        return new Reply(status, body, body.length);
     }
 }

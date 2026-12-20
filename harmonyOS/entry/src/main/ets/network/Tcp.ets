@@ -15,6 +15,7 @@ export class Tcp {
   private waiting?: Waiter;
   private writes: Set<Waiter> = new Set();
   private ended: boolean = false;
+  private closed: boolean = false;
   private endHandler?: () => void;
 
   private constructor(sender: (data: ArrayBuffer) => Promise<void>, closer: () => Promise<void>) {
@@ -88,15 +89,19 @@ export class Tcp {
     handler?.();
   }
 
+  /** Ends the stream and closes the socket; also after the other side closed first, so the socket is released. */
   close(): void {
-    if (this.ended) { return; }
     this.end();
+    if (this.closed) { return; }
+    this.closed = true;
     this.closer().catch((): void => {});
   }
 
   async send(data: Uint8Array, timeout: number = 30000): Promise<void> {
     if (this.ended) { throw new HttpError(400); }
-    const packet = data.slice().buffer as ArrayBuffer;
+    // Copy only a view into a larger buffer (the socket would otherwise send the whole buffer).
+    const packet = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data.buffer as ArrayBuffer :
+      data.slice().buffer as ArrayBuffer;
     await new Promise<void>((resolve: () => void, reject: (error: HttpError) => void): void => {
       const timer = setTimeout((): void => this.close(), timeout);
       const write: Waiter = {

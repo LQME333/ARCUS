@@ -9,13 +9,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
-const { mime } = require('./chats');
+const { mime, safeName } = require('./chats');
 
 const PORT = 53317;
 const GROUP = '224.0.0.167';
 const ROOT = '/api/localsend/v2/';
 const MAX_FILES = 30;
 const ONLINE_MS = 15000;
+const IDLE_MS = 30000; // an accepted offer with no upload for this long is dropped (the sender left), as on the Mac
 const CHUNK = 4 * 1024 * 1024; // chunked uploads (arcusChunked): same size as Android/HarmonyOS, the Mac's maximum
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,6 +54,7 @@ function move(from, to) {
   }
 }
 function available(dir, name) {
+  name = safeName(name);
   const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
   let candidate = path.join(dir, name);
   for (let n = 1; fs.existsSync(candidate); n++) candidate = path.join(dir, `${stem} (${n})${ext}`);
@@ -86,7 +88,10 @@ class Lan extends EventEmitter {
     // so fall back to the next free port instead of failing silently. Each attempt uses a fresh
     // server: Node re-emits the earlier EADDRINUSE when the same server listens again.
     const listen = port => new Promise((resolve, reject) => {
-      const server = http.createServer((req, res) => this.handle(req, res).catch(() => { if (!res.headersSent) reply(res, 400); else res.destroy(); }));
+      // No limit on a whole request: LocalSend uploads each file in one request, which can take far longer than
+      // Node's default 5 minutes. A connection that stays silent is closed instead (the approval waits up to 60 s).
+      const server = http.createServer({ requestTimeout: 0 }, (req, res) => this.handle(req, res).catch(() => { if (!res.headersSent) reply(res, 400); else res.destroy(); }));
+      server.setTimeout(90000);
       server.once('error', e => { server.close(); reject(e); });
       server.listen(port, '0.0.0.0', () => resolve(server));
     });
@@ -133,12 +138,14 @@ class Lan extends EventEmitter {
 
   stop() {
     clearInterval(this.timer);
+    clearTimeout(this.offer?.idle);
     for (const socket of this.senders?.values() ?? []) { try { socket.close(); } catch {} }
     try { this.udp?.close(); } catch {}
     this.server?.close();
   }
 
   announce(request = true) {
+    if (!this.senders) return; // not started, or the port could not be opened
     const data = Buffer.from(JSON.stringify(this.identity(request)));
     const addresses = ipv4Addresses();
     if (addresses.length === 0) { this.udp?.send(data, PORT, GROUP, () => {}); return; }
@@ -213,11 +220,22 @@ class Lan extends EventEmitter {
     if (!conversation) try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }),
       new Promise(resolve => setTimeout(() => resolve(false), 60000))]); } catch {}
     if (this.offer !== offer || !accepted) { if (this.offer === offer) this.offer = null; return reply(res, 403); }
-    offer.last = Date.now();
+    this.idle(offer);
     // Chunks let a sender confirm each 4 MiB step; receipts let it check a file that arrived though the reply was lost.
     reply(res, 200, { sessionId: offer.session, files: Object.fromEntries([...offer.files].map(([id, f]) => [id, f.token])),
       arcusReceipts: true, ...(offer.chunked ? { arcusChunkSize: CHUNK } : {}) });
     this.emit('progress', { direction: 'in', from: offer.from, done: 0, total: offer.total });
+  }
+
+  /** (Re)starts the idle deadline of an accepted offer; an upload in progress keeps it alive. */
+  idle(offer) {
+    clearTimeout(offer.idle);
+    offer.idle = setTimeout(() => {
+      if (this.offer !== offer) return;
+      if ([...offer.files.values()].some(f => f.busy)) return this.idle(offer);
+      this.finish(false);
+    }, IDLE_MS);
+    offer.idle.unref?.();
   }
 
   async upload(req, res, url, host) {
@@ -236,12 +254,14 @@ class Lan extends EventEmitter {
     fs.mkdirSync(this.saveDir, { recursive: true });
     file.partial ||= path.join(this.saveDir, `.arcus-${offer.session}-${crypto.randomBytes(4).toString('hex')}.part`);
     const partial = file.partial;
-    let written = 0;
+    let written = 0, out;
     try {
       await new Promise((resolve, reject) => {
-        const out = fs.createWriteStream(partial, { flags: file.written ? 'a' : 'w' });
+        out = fs.createWriteStream(partial, { flags: file.written ? 'a' : 'w' });
         req.on('data', chunk => { written += chunk.length; if (written > expected) { req.destroy(); reject(new Error('size')); } });
         req.on('error', reject); out.on('error', reject);
+        // A sender that disappears mid-file closes the request without an error on some systems.
+        req.on('close', () => { if (!req.complete) reject(new Error('aborted')); });
         out.on('finish', resolve);
         req.pipe(out);
       });
@@ -260,10 +280,12 @@ class Lan extends EventEmitter {
       reply(res, 200);
       if (offer.done === offer.total) this.finish(true);
     } catch (e) {
+      // Close the file first: Windows refuses to truncate or delete a file that is still open.
+      if (out && !out.closed) await new Promise(resolve => { out.once('close', resolve); out.destroy(); });
       // A failed chunk is dropped; the bytes confirmed before it stay, so the sender can check and go on.
       try { if (file.written) fs.truncateSync(partial, file.written); else { fs.unlinkSync(partial); file.partial = null; } } catch {}
       if (!res.headersSent) reply(res, 400);
-    } finally { file.busy = false; }
+    } finally { file.busy = false; if (this.offer === offer) this.idle(offer); }
   }
 
   /** upload-status: how much of a file arrived, also shortly after the transfer ended (the reply may have been lost). */
@@ -279,6 +301,7 @@ class Lan extends EventEmitter {
     const offer = this.offer;
     this.offer = null;
     if (offer) {
+      clearTimeout(offer.idle);
       for (const f of offer.files.values()) if (f.partial && !f.complete) { try { fs.unlinkSync(f.partial); } catch {} f.partial = null; }
       this.receipts = [offer, ...this.receipts].slice(0, 4);
     }

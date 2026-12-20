@@ -1,6 +1,5 @@
 import { LAN_ONLY } from '../common/Edition';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { bundleManager } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
@@ -12,12 +11,6 @@ import { chatKind } from '../common/ConversationStore';
 import { ChatButton } from './ChatButton';
 import { util } from '@kit.ArkTS';
 import { Release } from '../common/Updates';
-
-function appVersion(): string {
-  try { return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName; }
-  catch (_) { return ''; }
-}
-const APP_VERSION: string = appVersion();
 
 @Entry
 @Component
@@ -51,6 +44,8 @@ struct Index {
   private readonly titleOptions: NavigationTitleOptions = immersiveTitleOptions();
   private service?: Runtime;
   private foldablePhone: boolean = false;
+  private updateTimer: number = -1;
+  private appVersion: string = '';
 
   aboutToAppear(): void {
     // Shrink the page above the keyboard instead of pushing the chat header off screen.
@@ -59,6 +54,7 @@ struct Index {
       this.foldablePhone = deviceInfo.deviceType === 'phone' && display.isFoldable();
     } catch (_) {}
     this.service = runtime();
+    this.appVersion = this.service?.appVersion() ?? '';
     this.service?.observe((snapshot: Snapshot): void => {
       // A conversation opened from elsewhere (for example a notification) replaces the settings screen.
       const opened = snapshot.chatPeer?.info.fingerprint;
@@ -73,7 +69,7 @@ struct Index {
     });
     this.updatesOn = this.service?.updatesEnabled() ?? true;
     // Like the other Arcus apps: a quiet check (at most once a day) shortly after start.
-    setTimeout((): void => { void this.checkUpdates(false); }, 15000);
+    this.updateTimer = setTimeout((): void => { void this.checkUpdates(false); }, 15000);
   }
 
   private async checkUpdates(manual: boolean): Promise<void> {
@@ -97,7 +93,7 @@ struct Index {
     if (!service) { return; }
     this.getUIContext().showAlertDialog({
       title: service.string('update_title', release.version),
-      message: service.string('update_text', APP_VERSION),
+      message: service.string('update_text', this.appVersion),
       buttonDirection: DialogButtonDirection.VERTICAL,
       buttons: [
         { value: service.string('update_now'), fontColor: $r('app.color.accent'),
@@ -108,7 +104,10 @@ struct Index {
     });
   }
 
-  aboutToDisappear(): void { this.service?.observe(); }
+  aboutToDisappear(): void {
+    clearTimeout(this.updateTimer);
+    this.service?.observe();
+  }
 
   onPageShow(): void { this.visible = true; }
   onPageHide(): void { this.visible = false; }
@@ -855,7 +854,7 @@ struct Index {
         .width('100%').margin({ top: 6 })
       }
       Row({ space: 12 }) {
-        Text('Arcus ' + APP_VERSION).fontSize(13).fontColor($r('app.color.muted')).layoutWeight(1)
+        Text('Arcus ' + this.appVersion).fontSize(13).fontColor($r('app.color.muted')).layoutWeight(1)
         Button(this.checkingUpdates ? $r('app.string.settings_checking') : $r('app.string.settings_check_update'))
           .buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.checkingUpdates)
           .fontSize(14).fontColor($r('app.color.accent')).padding(0)

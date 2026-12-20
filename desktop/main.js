@@ -265,9 +265,22 @@ async function sendFiles(peerId, paths, conversation) {
   try {
     if (peerId.startsWith('web-')) { await web.sendFiles(peerId, paths); return { ok: true, count: paths.length }; }
     const peer = lan.list().find(p => p.id === peerId);
-    const sent = await lan.send(peerId, paths, p => send('progress', { direction: 'out', peer: peerId, ...p }), conversation);
+    // Progress comes for every piece read (64 KiB to LocalSend apps): the window needs it a few times a second at most.
+    let shown = 0;
+    const progress = p => { const now = Date.now(); if (p.done || now - shown >= 100) { shown = now; send('progress', { direction: 'out', peer: peerId, ...p }); } };
+    const sent = await lan.send(peerId, paths, progress, conversation);
     if (conversation && peer?.chat) {
-      for (const f of sent) chats.add(peerId, peer.alias, { id: crypto.randomUUID(), out: true, kind: kind(f.name), body: f.name, size: f.size, path: f.path });
+      const pasted = path.join(app.getPath('temp'), 'Arcus-pasted') + path.sep;
+      for (const f of sent) {
+        const id = crypto.randomUUID();
+        let kept = f.path;
+        // A pasted picture lives in the temp folder, which the system empties: the conversation keeps its own copy.
+        if (f.path.startsWith(pasted)) {
+          try { kept = chats.attachment(peerId, id, f.name); await fs.promises.copyFile(f.path, kept); }
+          catch { if (kept !== f.path) await fs.promises.unlink(kept).catch(() => {}); kept = f.path; }
+        }
+        chats.add(peerId, peer.alias, { id, out: true, kind: kind(f.name), body: f.name, size: f.size, path: kept });
+      }
       chatChanged(peerId);
     }
     return { ok: true, count: paths.length };
@@ -305,6 +318,7 @@ ipcMain.handle('paste-file', (_e, name, data) => {
   } catch { return null; }
 });
 ipcMain.handle('send-text', async (_e, peerId, text) => {
+  peerId = String(peerId);
   text = String(text || '').trim();
   if (!text || Buffer.byteLength(text) > 4096) return { ok: false, error: 'length' };
   try {
@@ -380,12 +394,19 @@ ipcMain.handle('set', (_e, key, value) => {
 let pendingUpdate = null, updating = false;
 /**
  * Network for the update check and download: Chromium's stack first, then Node's. On some Windows PCs Chromium's TLS
- * handshake with GitHub fails (net_error -184/-202) while Node's and PowerShell's succeed.
+ * handshake with GitHub fails (net_error -184/-202) while Node's and PowerShell's succeed. Each attempt may wait
+ * `timeout` ms for the reply to start (GitHub can be blocked or very slow, e.g. in mainland China); update.js bounds
+ * the body itself.
  */
-async function updateFetch(url, options) {
-  try { return await net.fetch(url, options); }
+async function updateFetch(url, { timeout = 20000, ...options } = {}) {
+  const attempt = async fetcher => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(Object.assign(new Error('timeout ' + timeout + ' ms'), { code: 'ETIMEDOUT' })), timeout);
+    try { return await fetcher(url, { ...options, signal: controller.signal }); } finally { clearTimeout(timer); }
+  };
+  try { return await attempt((u, o) => net.fetch(u, o)); }
   catch (first) {
-    try { return await fetch(url, options); }
+    try { return await attempt(fetch); }
     catch (second) { updateLog(url, first, second); throw second; }
   }
 }
@@ -426,7 +447,11 @@ ipcMain.handle('update-action', async (_e, action) => {
     if (result.restart) { quitting = true; setTimeout(() => app.quit(), 300); return { ok: true, restart: true }; }
     shell.openPath(result.folder);
     return { ok: true, folder: result.folder, manual: result.manual };
-  } catch (e) { return { ok: false, error: e.code || 'update_failed' }; } finally { updating = false; }
+  } catch (e) {
+    // The window explains only these two; the real cause (network, disk full, unpacking) goes to update.log.
+    updateLog('install', e);
+    return { ok: false, error: e.code === 'update_corrupt' ? 'update_corrupt' : 'update_failed' };
+  } finally { updating = false; }
 });
 ipcMain.handle('folder', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.saveDir });

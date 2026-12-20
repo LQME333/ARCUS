@@ -139,10 +139,6 @@
       "value": "Accept"
     },
     {
-      "name": "transfer_background_reason",
-      "value": "Continue an active file transfer when Arcus is in the background."
-    },
-    {
       "name": "transfer_batch_name",
       "value": "%1$s files"
     },
@@ -171,20 +167,12 @@
       "value": "Save to Files"
     },
     {
-      "name": "transfer_exported",
-      "value": "File saved"
-    },
-    {
       "name": "transfer_failed",
       "value": "Transfer failed"
     },
     {
       "name": "transfer_file_limit",
       "value": "Select up to 30 files per transfer."
-    },
-    {
-      "name": "transfer_gallery",
-      "value": "Save to Gallery"
     },
     {
       "name": "transfer_keep_open",
@@ -197,10 +185,6 @@
     {
       "name": "transfer_offer_title",
       "value": "Incoming file"
-    },
-    {
-      "name": "transfer_received",
-      "value": "Received %1$s"
     },
     {
       "name": "transfer_recent",
@@ -267,10 +251,6 @@
       "value": "Could not get write access. Choose another folder."
     },
     {
-      "name": "start_timed_receive",
-      "value": "Start 10 min"
-    },
-    {
       "name": "stop_timed_receive",
       "value": "End now"
     },
@@ -329,10 +309,6 @@
     {
       "name": "receive_choose",
       "value": "Choose duration"
-    },
-    {
-      "name": "receive_active",
-      "value": "Receiving"
     },
     {
       "name": "desktop_open",
@@ -499,9 +475,7 @@
     {"name": "notification_files_received", "value": "%s files received"},
     {"name": "chat_send_short", "value": "Send"},
     {"name": "chat_no_messages", "value": "No messages yet"},
-    {"name": "web_pair_button", "value": "Add device · Pair web browser"},
     {"name": "web_pair_title", "value": "Pair web browser"},
-    {"name": "web_pair_address", "value": "Service HTTPS address"},
     {"name": "web_pair_ticket", "value": "Code from another of your devices (optional)"},
     {"name": "web_pair_busy", "value": "Generating…"},
     {"name": "web_pair_new", "value": "New code"},
@@ -515,7 +489,6 @@
     {"name": "web_err_timeout", "value": "The Arcus service took too long to answer. Try again later."},
     {"name": "web_err_offline", "value": "Could not connect to the Arcus service. Check the network."},
     {"name": "web_err_unpaired", "value": "This device is no longer registered. Register it again."},
-    {"name": "web_err_ticket", "value": "The registration credential is wrong or has expired."},
     {"name": "web_err_rejected", "value": "The Arcus service refused the request."},
     {"name": "web_err_gone", "value": "That web device has been removed."},
     {"name": "web_err_conflict", "value": "This device identity is already registered."},

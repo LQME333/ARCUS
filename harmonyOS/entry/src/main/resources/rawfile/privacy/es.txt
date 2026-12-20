@@ -1,6 +1,6 @@
 Política de privacidad de Arcus
 
-Fecha de entrada en vigor: 14 de diciembre de 2026
+Fecha de entrada en vigor: 20 de diciembre de 2026
 
 Arcus envía archivos, mensajes y texto del portapapeles directamente entre dispositivos de la misma red Wi-Fi. No necesita cuenta y no incluye anuncios, analítica ni otros componentes de recogida de datos de terceros. Esta política explica qué trata la edición de AppGallery de Arcus, para qué y dónde se guarda.
 
@@ -21,9 +21,9 @@ Solo en los datos de Arcus en este dispositivo, sin subirse nunca: el nombre y e
 Usa Borrar conversación o Eliminar dispositivo para borrarlos; desinstalar Arcus elimina todos sus datos.
 
 4. Permisos
-• Internet (ohos.permission.INTERNET): encontrar dispositivos y transferir archivos y mensajes en la red local; no se usa para conectar con servidores de internet.
+• Internet (ohos.permission.INTERNET): encontrar dispositivos y transferir archivos y mensajes en la red local; no se usa para conectar con servidores de internet. Solo cuando tocas Buscar ahora, el sistema pregunta a AppGallery si hay una versión más reciente de Arcus.
 • Información de red (ohos.permission.GET_NETWORK_INFO): comprobar la conexión Wi-Fi y obtener la dirección local.
-• Ejecución en segundo plano (ohos.permission.KEEP_BACKGROUND_RUNNING): solo durante el periodo de recepción que actives.
+• Ejecución en segundo plano (ohos.permission.KEEP_BACKGROUND_RUNNING): solo mientras hay una transferencia de archivos en curso, durante el periodo de recepción que actives o, en ordenadores, si activas Seguir recibiendo al cerrar la ventana.
 • Ventana siempre visible (ohos.permission.WINDOW_TOPMOST): solo en ordenadores y pantallas grandes, cuando tocas Fijar.
 • Notificaciones: avisan de mensajes y archivos nuevos; puedes desactivarlas en los ajustes del sistema.
 Para enviar imágenes o archivos Arcus usa los selectores del sistema y solo ve lo que eliges; el sistema pide confirmación antes de guardar en la Galería.

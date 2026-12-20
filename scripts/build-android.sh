@@ -23,17 +23,21 @@ SRC=$ROOT/android/src/main
 OUT=$ROOT/android/build/manual
 VERSION_CODE=$(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' "$ROOT/android/build.gradle")
 VERSION_NAME=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" "$ROOT/android/build.gradle")
+# build.gradle is the one place for the version and the SDK levels, so this build and Android Studio's always agree.
+MIN_SDK=$(sed -n 's/.*minSdk \([0-9]*\).*/\1/p' "$ROOT/android/build.gradle")
+TARGET_SDK=$(sed -n 's/.*targetSdk \([0-9]*\).*/\1/p' "$ROOT/android/build.gradle")
+[[ -n "$VERSION_CODE" && -n "$VERSION_NAME" && -n "$MIN_SDK" && -n "$TARGET_SDK" ]] || { echo "Cannot read the version or SDK levels from android/build.gradle" >&2; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT"/{gen,classes,dex}
 sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.arcus.transfer">|' \
   "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/res.zip"
-"$BT/aapt2" link -I "$JAR" --manifest "$OUT/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 34 \
+"$BT/aapt2" link -I "$JAR" --manifest "$OUT/AndroidManifest.xml" --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --compile-sdk-version-code 36 \
   --compile-sdk-version-name 16 $([[ "$MODE" == "--release" ]] || echo --debug-mode) --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
 javac -nowarn -Xlint:none -source 17 -target 17 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" \
   $(find "$SRC/java" "$OUT/gen" -name '*.java') 2>&1 | grep -v -e '^Note:' -e 'warning: \[options\]' || true
 [[ -f "$OUT/classes/app/arcus/transfer/Home.class" ]] || { echo "Java compilation failed" >&2; exit 1; }
-"$BT/d8" --min-api 29 --lib "$JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+"$BT/d8" --min-api "$MIN_SDK" --lib "$JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 cp "$OUT/base.apk" "$OUT/unsigned.apk"; (cd "$OUT/dex" && zip -q -j "$OUT/unsigned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 if [[ "$MODE" == "--release" ]]; then

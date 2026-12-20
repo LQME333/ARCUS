@@ -75,7 +75,8 @@ enum LocalSend {
         var host: String
         var lastSeen = Date.now
         var id: String { info.fingerprint }
-        var online: Bool { Date.now.timeIntervalSince(lastSeen) < 15 }
+        var online: Bool { online(at: .now) }
+        func online(at date: Date) -> Bool { date.timeIntervalSince(lastSeen) < 15 }
 
         func endpoint(_ route: String, _ query: [URLQueryItem] = []) -> URL? {
             var components = URLComponents()
@@ -86,5 +87,25 @@ enum LocalSend {
             components.queryItems = query.isEmpty ? nil : query
             return components.url
         }
+    }
+}
+
+/// Decides when the visible device list must be replaced. A device's online dot is worked out from its
+/// `lastSeen` when the panel draws, so the list is replaced when a device comes, goes or changes what is
+/// shown, when one went on- or offline since the last replacement, and shortly before the shown copy of a
+/// device would turn grey while the device is still announcing itself.
+enum PeerListing {
+    static func changed(shown: [LocalSend.Peer], shownOnline: [Bool], current: [LocalSend.Peer], now: Date) -> Bool {
+        guard shown.count == current.count, shownOnline.count == current.count else { return true }
+        let soon = now.addingTimeInterval(2)
+        for (index, (old, new)) in zip(shown, current).enumerated() {
+            guard old.id == new.id, old.host == new.host, old.info.alias == new.info.alias,
+                  old.info.port == new.info.port, old.info.deviceModel == new.info.deviceModel,
+                  old.info.deviceType == new.info.deviceType, old.info.arcusFormFactor == new.info.arcusFormFactor,
+                  old.info.arcusChat == new.info.arcusChat,
+                  new.online(at: now) == shownOnline[index],
+                  old.online(at: soon) == new.online(at: soon) else { return true }
+        }
+        return false
     }
 }

@@ -2,7 +2,7 @@ import { LAN_ONLY } from './Edition';
 import { WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
 import { bundleManager, common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
-import { updateManager } from '@kit.StoreKit';
+import lazy { updateManager } from '@kit.StoreKit';
 import { latestRelease, newer, Release, UPDATE_INTERVAL, UpdateCheck } from './Updates';
 import { display, window } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
@@ -10,7 +10,7 @@ import { preferences } from '@kit.ArkData';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { pushService } from '@kit.PushKit';
+import lazy { pushService } from '@kit.PushKit';
 import { fileIo as fs, fileShare, fileUri, picker } from '@kit.CoreFileKit';
 import lazy { filePreview } from '@kit.PreviewKit';
 import { i18n, intl } from '@kit.LocalizationKit';
@@ -24,7 +24,8 @@ import { Discovery } from '../network/Discovery';
 import { LocalizedStrings } from './LocalizedStrings';
 import { FileTransfer, mimeType } from '../network/FileTransfer';
 import { HttpClient, HttpServer, HttpStream, Request } from '../network/Http';
-import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, shownKind, validChat } from './ConversationStore';
+import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, shownKind, validChat,
+  validRecordId } from './ConversationStore';
 
 export interface PastedContent {
   uris: string[];
@@ -146,6 +147,8 @@ export class Runtime {
   /** HTTP port in use; it moves off 53317 when another app (often LocalSend) already holds it. */
   private httpPort: number = PORT;
   private receiveRunning: boolean = false;
+  /** The device list last published (without lastSeen), so an unchanged list does not redraw every screen. */
+  private shownPeers: string = '';
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -207,6 +210,11 @@ export class Runtime {
     this.discovery = new Discovery((): DeviceInfo => this.identity(), (devices: Peer[]): void => {
       this.state.peers = devices;
       if (this.foreground) { this.clipboard.update(devices); }
+      // Discovery reports every second; the screens only change when a device appears, leaves or changes.
+      const shown = devices.map((peer: Peer): string => JSON.stringify(peer.info) + '|' + peer.host + '|' + peer.online)
+        .join('\n');
+      if (shown === this.shownPeers) { return; }
+      this.shownPeers = shown;
       this.publish();
     });
     this.files = new FileTransfer(context.filesDir + '/ArcusReceived', {
@@ -228,6 +236,7 @@ export class Runtime {
       batchName: (count: number): string => this.string('transfer_batch_name', String(count))
     }, context.filesDir + '/Received');
     this.state.recent = this.files.listReceived();
+    this.cleanPasted();
     this.http = new HttpServer((request, stream): Promise<void> => {
       // HDC forwards connections from the host Mac to the emulator over loopback.
       if (this.emulator && request.host === '127.0.0.1') { request.host = '10.0.2.2'; }
@@ -331,6 +340,7 @@ export class Runtime {
   }
 
   async copyPushPairing(): Promise<void> {
+    if (LAN_ONLY) { return; }
     try {
       if (!await notificationManager.isNotificationEnabled()) {
         await notificationManager.requestEnableNotification(this.context);
@@ -407,7 +417,7 @@ export class Runtime {
     this.setForeground(this.desiredForeground);
   }
 
-  declinePrivacy(): void { void this.context.terminateSelf(); }
+  declinePrivacy(): void { this.context.terminateSelf().catch((): void => {}); }
 
   setForeground(value: boolean): void {
     this.desiredForeground = value;
@@ -673,10 +683,7 @@ export class Runtime {
 
   updatesEnabled(): boolean { return this.preferences.getSync('updates', true) as boolean; }
 
-  setUpdatesEnabled(enabled: boolean): void {
-    this.preferences.putSync('updates', enabled);
-    void this.preferences.flush();
-  }
+  setUpdatesEnabled(enabled: boolean): void { this.set('updates', enabled); }
 
   /**
    * Looks for a newer Arcus. The AppGallery edition asks AppGallery (StoreKit), which shows its own update dialog
@@ -698,15 +705,19 @@ export class Runtime {
       }
     }
     if (!manual) {
-      if (!this.updatesEnabled()) { return {}; }
+      // Nothing goes out to the internet before the user agreed to the privacy policy.
+      if (!this.updatesEnabled() || !this.state.privacyAccepted) { return {}; }
       const last = this.preferences.getSync('updateChecked', 0) as number;
       if (Date.now() - last < UPDATE_INTERVAL) { return {}; }
     }
     try {
       const release = await latestRelease();
       this.preferences.putSync('updateChecked', Date.now());
-      void this.preferences.flush();
-      if (!newer(release.version, this.appVersion())) { return manual ? { message: 'update_none' } : {}; }
+      this.preferences.flush().catch((): void => {});
+      const current = this.appVersion();
+      // Without our own version every release would look newer: offer nothing rather than the same version.
+      if (current === '') { return manual ? { message: 'update_failed' } : {}; }
+      if (!newer(release.version, current)) { return manual ? { message: 'update_none' } : {}; }
       if (!manual && this.preferences.getSync('skipVersion', '') === release.version) { return {}; }
       return { release: release };
     } catch (_) {
@@ -714,10 +725,7 @@ export class Runtime {
     }
   }
 
-  skipUpdate(version: string): void {
-    this.preferences.putSync('skipVersion', version);
-    void this.preferences.flush();
-  }
+  skipUpdate(version: string): void { this.set('skipVersion', version); }
 
   /** Opens the release page in the browser, where the new HAP can be downloaded. */
   openUpdate(release: Release): void {
@@ -747,11 +755,20 @@ export class Runtime {
     if (bytes >= 1000000000) { divisor = 1000000000; unit = 'gigabyte'; }
     else if (bytes >= 1000000) { divisor = 1000000; unit = 'megabyte'; }
     else if (bytes >= 1000) { divisor = 1000; unit = 'kilobyte'; }
-    const options: intl.NumberOptions = {
-      style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1
-    };
-    return new intl.NumberFormat(language, options).format(bytes / divisor);
+    // Sizes are drawn for every file in a conversation; building an ICU formatter each time is slow.
+    const key = language + '|' + unit;
+    let format = this.sizeFormats.get(key);
+    if (!format) {
+      const options: intl.NumberOptions = {
+        style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1
+      };
+      format = new intl.NumberFormat(language, options);
+      this.sizeFormats.set(key, format);
+    }
+    return format.format(bytes / divisor);
   }
+
+  private readonly sizeFormats: Map<string, intl.NumberFormat> = new Map<string, intl.NumberFormat>();
 
   setClipboard(value: boolean): void {
     this.state.clipboard = value;
@@ -816,6 +833,8 @@ export class Runtime {
       const open=this.state.chatPeer;
       if(open?.info.deviceType==='web'){this.state.chatPeer=this.web.peers.find((p:Peer):boolean=>p.info.fingerprint===open.info.fingerprint);}
       for(const m of messages){
+        // A malformed message is skipped (and acknowledged) so it cannot block the ones after it.
+        if(!validRecordId(m.id)||typeof m.body!=='string'){await this.web.accepted(m.seq);continue;}
         const sent=m.sender===this.fingerprint;
         const id=sent?m.recipient:m.sender;
         const record:ChatRecord={id:m.id,date:m.date,outgoing:sent,kind:'text',body:m.body,bytes:utf8(m.body).length};
@@ -833,30 +852,20 @@ export class Runtime {
         }else{await this.appendChat(id,record);}
         await this.web.accepted(m.seq);
       }
+    }catch(_){ this.web.failures++; /* Retried soon: see WebConnection.syncDelay. */ }finally{
+      this.webBusy=false;
+      // web.sync() may have changed the web devices (names, online state) even when a later message failed.
       this.publish();
-    }catch(_){ this.web.failures++; /* Retried soon: see WebConnection.syncDelay. */ }finally{this.webBusy=false;}
+    }
   }
 
-  async chooseFile(peer: Peer, conversation: boolean = false, visuals: boolean = false): Promise<void> {
+  /** Send from the device dialog: pick files and send them right away. */
+  async chooseFile(peer: Peer): Promise<void> {
     const target = [...this.state.peers,...this.web.peers].find((candidate: Peer): boolean =>
       candidate.online && candidate.info.fingerprint === peer.info.fingerprint);
     if (!target) { return; }
-    if (visuals) {
-      try {
-        const options = new photoAccessHelper.PhotoSelectOptions();
-        options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
-        options.maxSelectNumber = MAX_FILES;
-        const result = await new photoAccessHelper.PhotoViewPicker().select(options);
-        if (result.photoUris.length > 0) { this.send(result.photoUris, target, undefined, conversation); }
-      } catch (_) { this.notice('transfer_failed'); }
-      return;
-    }
-    try {
-      const selection = new picker.DocumentSelectOptions();
-      selection.maxSelectNumber = MAX_FILES;
-      const result = await new picker.DocumentViewPicker(this.context).select(selection);
-      if (result.length > 0) { this.send(result, target, undefined, conversation); }
-    } catch (_) { this.notice('transfer_failed'); }
+    const uris = await this.pickFiles(false);
+    if (uris.length > 0) { this.send(uris, target); }
   }
 
   private send(uris: string[], peer: Peer, shared?: SharedItem, conversation: boolean = false): void {
@@ -1136,9 +1145,6 @@ export class Runtime {
           data.addRecord(pasteboard.MIMETYPE_PIXELMAP, picture);
         } catch (_) {} finally { await source.release().catch((): void => {}); }
       }
-      const property = data.getProperty();
-      property.shareOption = pasteboard.ShareOption.CROSSDEVICE;
-      data.setProperty(property);
       await pasteboard.getSystemPasteboard().setData(data);
       return true;
     } catch (_) { return false; }
@@ -1222,7 +1228,10 @@ export class Runtime {
           const copy = await this.cacheCopy(record.uri);
           if (copy !== '') { result.uris.push(copy); }
         } else if (record.pixelMap && !hasFiles) {
-          const packed = await image.createImagePacker().packToData(record.pixelMap, { format: 'image/png', quality: 100 });
+          const packer = image.createImagePacker();
+          let packed: ArrayBuffer;
+          try { packed = await packer.packToData(record.pixelMap, { format: 'image/png', quality: 100 }); }
+          finally { await packer.release().catch((): void => {}); }
           const copy = await this.cacheBytes(this.pastedName('png'), new Uint8Array(packed));
           if (copy !== '') { result.uris.push(copy); }
         } else if (typeof record.plainText === 'string' && result.text === '') {
@@ -1238,6 +1247,14 @@ export class Runtime {
     const two = (n: number): string => (n < 10 ? '0' : '') + n;
     return `Arcus ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ` +
       `${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.${extension}`;
+  }
+
+  /** Pasted copies only live in a conversation's tray, which is not kept across launches: drop the old ones. */
+  private cleanPasted(): void {
+    const root = this.context.cacheDir + '/pasted';
+    fs.listFile(root).then(async (names: string[]): Promise<void> => {
+      for (const name of names) { await fs.rmdir(root + '/' + name).catch((): void => {}); }
+    }).catch((): void => {});
   }
 
   private async pastedFolder(): Promise<string> {

@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>Arcus 隐私政策</title>
+<link rel="icon" href="/img/arcus-64.png" type="image/png" sizes="64x64">
 <link rel="icon" href="/img/arcus.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/arcus-256.png">
 <link rel="stylesheet" href="/style.css">
 <style>
   .policy { max-width: 760px; margin: 0 auto; padding: 32px 22px 24px; line-height: 1.75; }
@@ -70,7 +72,8 @@
     <li>服务保存组内设备和浏览器的名称、随机标识、设备类型（手机、平板、电脑或浏览器）和最后在线时间，用来显示设备列表和在线状态。浏览器配对时会用浏览器和系统的名称命名自己（例如“Chrome · macOS”），之后可以改名。</li>
     <li>超过 30 天没有上线的 App 设备会被自动移除；超过 7 天没有上线的设备，你组里的任何设备都可以手动移除。移除时它的消息和附件一并删除。</li>
     <li>发给网页设备或由网页设备发出的消息和附件保存在服务上，<strong>最多 7 天后自动删除</strong>；删除该网页设备时会立即一并删除。单个附件最大 32 MB，每台设备 7 天内最多发送 256 MB。</li>
-    <li>为防止滥用，配对码输错过多时会临时记录来源 IP 地址，5 分钟后删除；同一网络注册新设备的次数按 IP 地址计数，1 小时后删除。</li>
+    <li>为防止滥用，配对码输错时会临时记录来源 IP 地址（IPv6 记录其所在的 /64 网段）以限制尝试次数，5 分钟后删除；同一网络注册新设备的次数按同样的方式计数，1 小时后删除。</li>
+    <li>网页版把配对凭据、设备列表和聊天记录保存在当前浏览器的网站数据中（localStorage 和 IndexedDB），附件按需从服务下载。在网页版里删除此浏览器、或它被你的其他设备移除时，这些数据会一并清除；清除浏览器的网站数据也会删除它们。</li>
     <li>局域网内设备之间的传输始终不经过该服务。</li>
   </ul>
   <p><strong>检查更新</strong>：Mac、Windows、Linux、Android 版和 GitHub 上的鸿蒙版每天最多一次向 GitHub（<code>api.github.com</code>）查询 Arcus 的最新版本号；你选择更新时，再从 GitHub 下载安装包，并用发布时公布的 SHA-256 校验。查询时 GitHub 会像访问任何网站一样看到你的 IP 地址，Arcus 不发送任何其他信息。可以在设置中关闭“自动检查更新”。华为应用市场版不连接 GitHub：你点“检查更新”时，由华为应用市场查询并安装新版本。更新会保留聊天记录、设置和已接收的文件。</p>
@@ -93,7 +96,7 @@
 
   <h2 id="en">Privacy Policy (English summary)</h2>
   <p><strong>The HarmonyOS edition on AppGallery only uses your local network.</strong> It never contacts an Arcus server and sends nothing to the developer. To let devices find each other it shares, only inside your local network, the device name, type and model, a random device ID and its local IP address and port. Files, messages and clipboard text go directly from one device to another. Arcus only reads the clipboard when you tap the system Paste button: in a conversation, to put the files, pictures or text there in the tray, or, with clipboard sync turned on, to send the text to your other devices. Chats, attachments and settings stay in the app's data on your device; uninstalling Arcus removes them.</p>
-  <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. No account is needed: your devices and browsers form a group of their own that nobody else can see. It keeps each device's name (browsers name themselves after the browser and system, such as "Chrome · macOS"), random ID, type and last-seen time; app devices not seen for 30 days are removed automatically, and any device of the group can remove one not seen for 7 days. It keeps the messages and attachments of web devices for at most 7 days (they are deleted at once when you remove that web device). It keeps the IP address of repeated failed pairing attempts for 5 minutes and counts new registrations per IP address for 1 hour.</p>
+  <p>The optional web feature of the Mac, Windows, Linux and Android apps and the web version relays messages for paired web devices through the Arcus web service on Cloudflare. No account is needed: your devices and browsers form a group of their own that nobody else can see. It keeps each device's name (browsers name themselves after the browser and system, such as "Chrome · macOS"), random ID, type and last-seen time; app devices not seen for 30 days are removed automatically, and any device of the group can remove one not seen for 7 days. It keeps the messages and attachments of web devices for at most 7 days (they are deleted at once when you remove that web device). It keeps the IP address (for IPv6, its /64 network) of failed pairing attempts for 5 minutes and counts new registrations the same way for 1 hour. The web version keeps its pairing credential, device list and chat history in the browser's site data (localStorage and IndexedDB) and clears them when the browser is deleted or removed by another of your devices.</p>
   <p>Update check: the Mac, Windows, Linux and Android apps and the HarmonyOS build from GitHub ask GitHub (<code>api.github.com</code>) for the latest Arcus version at most once a day, and download the package from GitHub only when you choose to update, verifying it against the published SHA-256. GitHub sees your IP address, as any website does; Arcus sends nothing else. Turn it off with “Check for updates” in Settings. The AppGallery edition never contacts GitHub: when you tap Check now, AppGallery looks for the new version and installs it. Updating keeps your chats, settings and received files. Questions: <a href="https://github.com/LQME333/ARCUS/issues">GitHub Issues</a>.</p>
 </main>
 

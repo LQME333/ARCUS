@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -34,6 +36,14 @@ def localize(resources):
             directory.mkdir(exist_ok=True)
             with (directory / f"{catalog.stem}.strings").open("wb") as stream:
                 plistlib.dump(values, stream, fmt=plistlib.FMT_BINARY)
+
+
+def check_xcode_project(sources):
+    """Warn when macOS/Arcus.xcodeproj misses a Swift file that this script compiles."""
+    listed = set(re.findall(r'path = "([^"]+\.swift)"', (ROOT / "Arcus.xcodeproj" / "project.pbxproj").read_text()))
+    missing = [str(source.relative_to(ROOT)) for source in sources if str(source.relative_to(ROOT)) not in listed]
+    if missing:
+        print("warning: the Xcode project does not list " + ", ".join(missing), file=sys.stderr)
 
 
 def running_instances(output):
@@ -129,6 +139,7 @@ def main():
         for filename in ("MenuBarIcon.png", "MenuBarIcon@2x.png", "MenuBarIcon@3x.png"):
             shutil.copyfile(ICONS / "menubar" / filename, resources / filename)
         sources = sorted(ROOT.glob("*/*.swift"))
+        check_xcode_project(sources)
         subprocess.run(["swiftc", "-O", "-swift-version", "6", "-strict-concurrency=complete",
                         "-target", f"{platform.machine()}-apple-macosx26.0",
                         *sources, "-o", executable], check=True)

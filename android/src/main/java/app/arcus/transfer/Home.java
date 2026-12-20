@@ -52,7 +52,7 @@ public final class Home extends Activity {
             shared=b.getParcelableArrayList("shared");sharedText=b.getString("sharedText");}
         else receiveShare(getIntent());
         openFromNotification(getIntent());
-        draw();
+        // No draw() here: onStart, which always follows, builds the screen (once instead of twice at launch).
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receiveShare(i);openFromNotification(i);draw();}
     /** Files or text shared to Arcus from another app wait in a card on the device list until a device is chosen. */
@@ -62,18 +62,32 @@ public final class Home extends Activity {
         if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_SEND_MULTIPLE.equals(action))return;
         ArrayList<Uri> uris=new ArrayList<>();
         ClipData clip=i.getClipData();
-        if(clip!=null)for(int k=0;k<clip.getItemCount();k++){Uri u=clip.getItemAt(k).getUri();if(u!=null&&!uris.contains(u))uris.add(u);}
-        try{if(Intent.ACTION_SEND.equals(action)){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null&&!uris.contains(u))uris.add(u);}
-            else{ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)for(Uri u:list)if(u!=null&&!uris.contains(u))uris.add(u);}}catch(Exception ignored){}
-        String text=i.getStringExtra(Intent.EXTRA_TEXT);
+        if(clip!=null)for(int k=0;k<clip.getItemCount();k++){Uri u=clip.getItemAt(k).getUri();if(shareable(u)&&!uris.contains(u))uris.add(u);}
+        try{if(Intent.ACTION_SEND.equals(action)){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(shareable(u)&&!uris.contains(u))uris.add(u);}
+            else{ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)for(Uri u:list)if(shareable(u)&&!uris.contains(u))uris.add(u);}}catch(Exception ignored){}
+        // Some apps share text as styled text rather than a String.
+        CharSequence shareText=null;try{shareText=i.getCharSequenceExtra(Intent.EXTRA_TEXT);}catch(Exception ignored){}
+        String text=shareText==null?null:shareText.toString();
         i.setAction(null); // handled once, not again when the screen is rebuilt
         if(!uris.isEmpty()){
             if(uris.size()>MAX_FILES){uris.subList(MAX_FILES,uris.size()).clear();
                 new AlertDialog.Builder(this).setMessage(t("You can send up to 30 files at a time. The first 30 were kept.","Puedes enviar hasta 30 archivos a la vez. Se han conservado los 30 primeros.","每次最多发送 30 个文件，已保留前 30 个。")).setPositiveButton(android.R.string.ok,null).show();}
             shared=uris;sharedText=null;
         }else if(text!=null&&!text.trim().isEmpty()){shared=null;sharedText=text;}
-        else return;
+        else{toast(t("Arcus can't open what was shared","Arcus no puede abrir lo que se ha compartido","Arcus 无法打开分享的内容"));return;}
         settings=false;if(!wide())chatPeer=null;
+    }
+    /**
+     * Only content:// addresses are taken from other apps. A file:// address would be opened with Arcus's own rights,
+     * so another app could make Arcus send its private files (settings, web device key) to a device.
+     */
+    static boolean acceptable(Uri u){return u!=null&&ContentResolver.SCHEME_CONTENT.equals(u.getScheme());}
+    /** Shared from another app: never Arcus's own files, which that app could not read itself. */
+    static boolean shareable(Uri u){
+        if(!acceptable(u)||u.getAuthority()==null)return false;
+        // "0@app.arcus.transfer.files" (a user id before the authority) reaches the same provider: compare without it.
+        String a=u.getAuthority();
+        return !Files.AUTHORITY.equalsIgnoreCase(a.substring(a.lastIndexOf('@')+1));
     }
     /** Opens a conversation; anything shared to Arcus goes into its tray (files) or message field (text), ready to send. */
     void openChat(String id){
@@ -103,7 +117,13 @@ public final class Home extends Activity {
     Updater updater;
     @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
-    @Override protected void onDestroy(){if(web.home==this)web.home=null;super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(web.home==this)web.home=null;
+        // Nothing of this screen keeps running or keeps it in memory once it is gone (a theme or language change
+        // from the system makes a new one).
+        main.removeCallbacksAndMessages(null);thumbJobs.shutdownNow();updater.close();
+        super.onDestroy();
+    }
     /** Asks once, on first launch, so background reception can show messages and files. */
     void askNotifications(){
         if(Build.VERSION.SDK_INT<33||link.prefs.getBoolean("askedNotifications",false))return;
@@ -132,6 +152,7 @@ public final class Home extends Activity {
     /** The conversation's scroll position survives redraws, so reading older messages is not interrupted. */
     ScrollView chatView;String chatShownPeer;int chatShownCount,chatScrollY;boolean chatAtBottom=true;
     void draw(){
+        if(isDestroyed())return; // a late refresh for a screen that has been replaced
         int scrollY=scroll==null?0:scroll.getScrollY();
         if(chatView!=null){chatScrollY=chatView.getScrollY();chatAtBottom=!chatView.canScrollVertically(1);chatView=null;}
         if(chatPeer==null||settings)chatShownPeer=null; // reopening a conversation starts at its newest message
@@ -173,7 +194,8 @@ public final class Home extends Activity {
         iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
         sharedCard();
         heading(t("Nearby devices","Dispositivos cercanos","附近的设备"));
-        if(link.peers.isEmpty()&&web.isEmpty()&&link.chats.contacts().isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
+        Map<String,String> contacts=link.chats.contacts();
+        if(link.peers.isEmpty()&&web.isEmpty()&&contacts.isEmpty())add(label(t("Looking on Wi-Fi…","Buscando en la red Wi-Fi…","正在 Wi-Fi 中寻找设备…"),15,muted),10);
         for(Map.Entry<String,Link.Peer> e:new TreeMap<>(link.peers).entrySet()){
             Link.Peer peer=e.getValue();LinearLayout c=card(),r=row();c.addView(r);
             r.addView(deviceTile(peer.icon,accent),dp(42),dp(42));
@@ -190,7 +212,7 @@ public final class Home extends Activity {
             gap(r);iconAt(r,chatButton(w[0]));
             selectable(c,w[0]);add(c,8);
         }
-        for(Map.Entry<String,String> e:link.chats.contacts().entrySet()){
+        for(Map.Entry<String,String> e:contacts.entrySet()){
             if(link.peers.containsKey(e.getKey())||e.getKey().startsWith("web-"))continue;
             LinearLayout c=card(),r=row();c.addView(r);c.setAlpha(0.75f);
             r.addView(deviceTile(Link.Peer.iconFor(link.prefs.getString("kind:"+e.getKey(),"")),muted),dp(42),dp(42));
@@ -277,12 +299,13 @@ public final class Home extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;
         if(req==1){ArrayList<Uri> list=new ArrayList<>();ClipData clip=data.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++)list.add(clip.getItemAt(i).getUri());else if(data.getData()!=null)list.add(data.getData());
             // From a conversation, chosen files wait in the tray above the message field until Send.
+            list.removeIf(Objects::isNull);if(list.isEmpty())return;
             if(pickConversation&&target!=null&&target.equals(chatPeer)){stage(target,list);return;}
             if(target!=null&&target.startsWith("web-")){web.sendFiles(target,list);return;}
             Link.Peer p=target==null?null:link.peers.get(target);if(p==null)p=pickerPeer;
-            if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null)link.send(p,list,pickConversation);else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
+            if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null){if(!link.send(p,list,pickConversation))toast(t("Transfer in progress","Envío en curso","正在发送"));}else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
         }else if(req==2&&data.getData()!=null){Uri u=data.getData();try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);link.prefs.edit().putString("tree",u.toString()).apply();draw();}catch(Exception e){toast(e.toString());}}
-        else if(req==3&&exporting!=null&&data.getData()!=null){File f=exporting;Uri u=data.getData();exporting=null;boolean keep=exportKeep;link.jobs.execute(()->{try{if(keep)Storage.copyOut(this,f,u);else Storage.export(this,f,u);link.report(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.report(e.toString());}});}
+        else if(req==3&&exporting!=null&&data.getData()!=null){File f=exporting;Uri u=data.getData();exporting=null;boolean keep=exportKeep;link.jobs.execute(()->{try{if(keep)Storage.copyOut(this,f,u);else Storage.export(this,f,u);link.report(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.report(t("Couldn't save: ","No se pudo guardar: ","保存失败：")+f.getName());}});}
     }
     Link.Peer pickerPeer;
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
@@ -392,7 +415,7 @@ public final class Home extends Activity {
             // Pasted photos, screenshots and files go to the tray; pasted text stays in the field.
             ClipData c=payload.getClip();ClipData rest=null;
             for(int i=0;i<c.getItemCount();i++){ClipData.Item item=c.getItemAt(i);
-                if(item.getUri()!=null)pasteFile(id,item.getUri(),c.getDescription());
+                if(acceptable(item.getUri()))pasteFile(id,item.getUri(),c.getDescription());
                 else if(rest==null)rest=new ClipData(c.getDescription(),item);else rest.addItem(item);}
             return rest==null?null:new ContentInfo.Builder(payload).setClip(rest).build();});
         draftView=input;LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.setMargins(dp(8),0,dp(8),0);composer.addView(input,ip);
@@ -402,9 +425,11 @@ public final class Home extends Activity {
         send.setOnClickListener(v->{
             String text=input.getText().toString().trim();
             if(online&&!staged.isEmpty()){
-                if(!isWeb&&link.sending){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}
-                ArrayList<Uri> files=new ArrayList<>(staged);staged.clear();
-                if(isWeb)web.sendFiles(id,files);else link.send(peer,files,true);
+                ArrayList<Uri> files=new ArrayList<>(staged);
+                // While another transfer runs (sending, or a file coming in) the files stay in the tray.
+                if(!isWeb&&!link.send(peer,files,true)){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}
+                staged.clear();
+                if(isWeb)web.sendFiles(id,files);
                 if(text.isEmpty()||!canSend){draw();return;}
             }
             if(!canSend||text.isEmpty())return;
@@ -450,9 +475,7 @@ public final class Home extends Activity {
                 else{tv.setTextIsSelectable(true);tv.setOnLongClickListener(null);}}).show();return true;});
             return b;}
         if("image".equals(m.kind)&&m.file!=null&&m.file.exists()){
-            android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;
-            android.graphics.BitmapFactory.decodeFile(m.file.getPath(),o);int sample=1;while(o.outWidth/sample>dp(480))sample*=2;
-            o=new android.graphics.BitmapFactory.Options();o.inSampleSize=sample;Bitmap bm=android.graphics.BitmapFactory.decodeFile(m.file.getPath(),o);
+            Bitmap bm=picture(m.file,dp(240));
             if(bm!=null){ImageView iv=new ImageView(this);iv.setImageBitmap(bm);iv.setAdjustViewBounds(true);iv.setMaxWidth(dp(240));iv.setMaxHeight(dp(240));b.addView(iv);}
         }
         TextView tv=label("📎 "+m.body,15,color);tv.setTypeface(null,Typeface.BOLD);tv.setMaxWidth(dp(260));b.addView(tv);
@@ -476,7 +499,36 @@ public final class Home extends Activity {
     static final int GROUP_WIDTH=278;
     final Set<String> expandedGroups=new HashSet<>();
     final java.util.concurrent.ExecutorService thumbJobs=java.util.concurrent.Executors.newSingleThreadExecutor();
-    final android.util.LruCache<String,Bitmap> thumbs=new android.util.LruCache<>(96);
+    /** Pictures already made, by file and size; limited to an eighth of the app's memory, counted in bytes. */
+    final android.util.LruCache<String,Bitmap> thumbs=new android.util.LruCache<String,Bitmap>((int)Math.min(Integer.MAX_VALUE,Runtime.getRuntime().maxMemory()/8)){
+        @Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}
+    };
+    /**
+     * A photo in a message bubble, no larger than it is shown and turned the way it was taken (EXIF), made once and
+     * then reused: every redraw of the conversation (a device coming or going, a new message) used to decode each
+     * photo again, at up to twice the size shown, on the main thread.
+     */
+    Bitmap picture(File f,int px){
+        String key=f.getPath()+"#"+px;Bitmap hit=thumbs.get(key);if(hit!=null)return hit;
+        try{
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
+            int w=o.outWidth,h=o.outHeight;if(w<=0||h<=0)return null;
+            int sample=1;while(Math.max(w,h)/(sample*2)>=px)sample*=2;
+            BitmapFactory.Options real=new BitmapFactory.Options();real.inSampleSize=sample;
+            Bitmap bm=BitmapFactory.decodeFile(f.getPath(),real);if(bm==null)return null;
+            int degrees=0;
+            try{switch(new android.media.ExifInterface(f.getPath()).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)){
+                case android.media.ExifInterface.ORIENTATION_ROTATE_90:degrees=90;break;
+                case android.media.ExifInterface.ORIENTATION_ROTATE_180:degrees=180;break;
+                case android.media.ExifInterface.ORIENTATION_ROTATE_270:degrees=270;break;
+                default:break;}}catch(Exception ignored){}
+            float scale=Math.min(1f,px/(float)Math.max(bm.getWidth(),bm.getHeight()));
+            if(degrees!=0||scale<1f){Matrix mx=new Matrix();mx.postScale(scale,scale);mx.postRotate(degrees);
+                Bitmap turned=Bitmap.createBitmap(bm,0,0,bm.getWidth(),bm.getHeight(),mx,true);if(turned!=bm)bm.recycle();bm=turned;}
+            thumbs.put(key,bm);
+            return bm;
+        }catch(Exception|OutOfMemoryError e){return null;}
+    }
     View groupCard(List<Chats.Msg> g,boolean isWeb,ScrollView scroll){
         Chats.Msg first=g.get(0);boolean out=first.out;String key=first.id;int color=out?0xffffffff:ink,sub=out?0xddffffff:muted;
         LinearLayout b=column();pad(b,10,10);
@@ -548,6 +600,7 @@ public final class Home extends Activity {
     void thumbInto(ImageView iv,File f,String kind,int px){
         String key=f.getPath()+"@"+px;iv.setTag(key);Bitmap hit=thumbs.get(key);
         if(hit!=null){iv.setImageBitmap(hit);return;}
+        if(thumbJobs.isShutdown())return;
         thumbJobs.execute(()->{
             Bitmap bm=null;android.util.Size size=new android.util.Size(px,px);
             try{bm="video".equals(kind)?android.media.ThumbnailUtils.createVideoThumbnail(f,size,null):android.media.ThumbnailUtils.createImageThumbnail(f,size,null);}catch(Exception ignored){}
@@ -562,7 +615,7 @@ public final class Home extends Activity {
         lines.add(t("Name: ","Nombre: ","名称：")+name);
         lines.add(t("Kind: ","Tipo: ","类型：")+Link.mimeFor(name));
         // Below 1,000 bytes the short form already is the exact size; digits are grouped as in Arcus's language.
-        String exact=t(String.format(Locale.US,"%,d",n),String.format(new Locale("es","ES"),"%,d",n),String.format(Locale.US,"%,d",n));
+        String exact=t(String.format(Locale.US,"%,d",n),String.format(Locale.forLanguageTag("es-ES"),"%,d",n),String.format(Locale.US,"%,d",n));
         lines.add(t("Size: ","Tamaño: ","大小：")+android.text.format.Formatter.formatFileSize(this,n)+(n<1000?"":t(" ("+exact+" bytes)"," ("+exact+" bytes)","（"+exact+" 字节）")));
         if(f!=null&&"image".equals(Chats.kind(name))){
             BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
@@ -593,7 +646,9 @@ public final class Home extends Activity {
                 case 1:try{clipboard().setPrimaryClip(ClipData.newUri(getContentResolver(),f.getName(),shareable(f)));toast(t("Copied","Copiado","已复制"));}catch(Exception e){toast(e.toString());}break;
                 case 2:exportFile(f,true);break;
                 case 3:try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(Link.mimeFor(f.getName())).putExtra(Intent.EXTRA_STREAM,shareable(f))
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),f.getName()));}catch(Exception e){toast(e.toString());}break;
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),f.getName())
+                    // Arcus does not accept its own files from the share sheet (see shareable): do not offer itself there.
+                    .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,new android.content.ComponentName[]{new android.content.ComponentName(this,Home.class)}));}catch(Exception e){toast(e.toString());}break;
                 case 4:fileDetails(f,m);break;
                 default:discard.run();
             }}).show();

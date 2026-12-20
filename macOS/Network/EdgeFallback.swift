@@ -106,6 +106,8 @@ private final class EdgeConnection: @unchecked Sendable {
     private let timeout: TimeInterval
     private var received = Data()
     private var finished = false
+    private var ready = false
+    private static let handshakeLimit: TimeInterval = 8
     private var continuation: CheckedContinuation<Data, Error>?
 
     init(ip: String, host: String, timeout: TimeInterval) {
@@ -133,6 +135,7 @@ private final class EdgeConnection: @unchecked Sendable {
                     guard let self else { return }
                     switch state {
                     case .ready:
+                        self.ready = true
                         self.connection.send(content: request, completion: .contentProcessed { error in
                             if let error { self.finish(.failure(error)) } else { self.read() }
                         })
@@ -141,7 +144,12 @@ private final class EdgeConnection: @unchecked Sendable {
                     }
                 }
                 self.connection.start(queue: self.queue)
-                self.queue.asyncAfter(deadline: .now() + self.timeout) { [self] in self.finish(.failure(URLError(.timedOut))) }
+                // An address that is filtered often accepts TCP and then never finishes the TLS handshake.
+                self.queue.asyncAfter(deadline: .now() + EdgeConnection.handshakeLimit) { [weak self] in
+                    guard let self, !self.ready else { return }
+                    self.finish(.failure(URLError(.timedOut)))
+                }
+                self.queue.asyncAfter(deadline: .now() + self.timeout) { [weak self] in self?.finish(.failure(URLError(.timedOut))) }
             }
         }
     }

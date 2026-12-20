@@ -6,4 +6,4 @@ Background reception uses a foreground service with an ongoing notification. It 
 
 ## Build
 
-Open this directory in Android Studio with Android SDK 36, JDK 17 or later and Gradle 9.1. Build with `gradle assembleDebug`. The APK appears in `build/outputs/apk/debug/`. Use the same signing key for subsequent updates to an installed test APK.
+Releases are built without Gradle by `zsh scripts/build-android.sh` (Android SDK build-tools and platform 36, JDK 17 or later): with no option it makes a debug APK in `build/manual/`, `--release` a release APK signed with the release key. `build.gradle` holds the version number the script reads, and also lets Android Studio with Gradle 9.1 open and build this directory (`gradle assembleDebug`, APK in `build/outputs/apk/debug/`). Use the same signing key for subsequent updates to an installed APK.

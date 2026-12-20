@@ -75,8 +75,10 @@ function drawList() {
   $('#empty').hidden = arcus.members.length > 0;
 }
 
-let drawSeq = 0;
+let drawSeq = 0, urls = [];
 const shown = new Map(); // peer -> message keys already on screen, so only new bubbles animate
+// Object URLs of the files on screen; each redraw lets go of the previous set instead of leaking one per file per redraw.
+const blobUrl = blob => { const url = URL.createObjectURL(blob); urls.push(url); return url; };
 async function drawChat() {
   const seq = ++drawSeq;
   const peer = arcus.members.find(m => m.id === current);
@@ -84,9 +86,10 @@ async function drawChat() {
   $('#peerState').textContent = peer ? (peer.online ? t('online') : t('offline')) : '';
   $('#peerMenu').hidden = !peer; $('#composer').hidden = !peer;
   const list = $('#messages');
-  if (!peer) { list.replaceChildren(); return; }
+  if (!peer) { list.replaceChildren(); urls.forEach(URL.revokeObjectURL); urls = []; return; }
   const rows = await arcus.conversation(peer.id);
   if (seq !== drawSeq) return; // a newer redraw started while this one read storage
+  const old = urls; urls = [];
   const seen = shown.get(peer.id) || new Set();
   list.replaceChildren(...rows.map(row => {
     const li = document.createElement('li'); li.className = row.out ? 'out' : 'in';
@@ -96,15 +99,16 @@ async function drawChat() {
       const a = document.createElement('a'); a.className = 'file';
       a.textContent = row.body; a.download = row.body;
       const meta = document.createElement('small'); meta.textContent = size(row.size);
-      if (row.blob) { a.href = URL.createObjectURL(row.blob); a.onclick = () => setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+      if (row.blob) a.href = blobUrl(row.blob);
       if (row.blob && /^image\//.test(row.mime || '')) {
-        const img = document.createElement('img'); img.src = URL.createObjectURL(row.blob); img.alt = ''; img.onload = () => URL.revokeObjectURL(img.src); li.append(img);
+        const img = document.createElement('img'); img.src = a.href; img.alt = ''; li.append(img);
       }
       li.append(a, meta);
     } else li.textContent = row.body;
     return li;
   }));
   shown.set(peer.id, seen);
+  old.forEach(URL.revokeObjectURL);
   list.scrollTop = list.scrollHeight;
 }
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';

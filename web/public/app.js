@@ -3,6 +3,9 @@
 // your group. History is kept in this browser (IndexedDB); the service keeps messages and attachments for 7 days.
 const $=s=>document.querySelector(s);
 const REMOVED='这个浏览器已被你的另一台设备移除，需要重新配对。';
+// Network trouble gets a plain message instead of a browser error such as "Failed to fetch", and never an endless wait.
+const OFFLINE='无法连接 Arcus 服务，请检查网络后重试。', SLOW='连接 Arcus 服务超时，请检查网络后重试。', CONNECTING='正在连接 Arcus 服务…';
+const unavailable=status=>`Arcus 服务暂时不可用${status?`（${status}）`:''}，请稍后重试。`;
 /** A readable name for this browser, such as "Chrome · macOS", so it can be told apart in the device lists. */
 function browserName(){
   const ua=navigator.userAgent;
@@ -29,16 +32,29 @@ async function records(batch){
 }
 function display(){const connected=!!session;$('#pair').hidden=connected;$('#settings').hidden=!connected;$('#me').hidden=!connected;$('#workspace').hidden=!connected||!$('#prefs').hidden}
 function error(e){$('#notice').textContent=e.message}
+// form.requestSubmit() needs Safari 16 / iOS 16; older phones get the same submit event dispatched by hand.
+const submit=form=>form.requestSubmit?form.requestSubmit():form.dispatchEvent(new Event('submit',{cancelable:true}));
+// Every request gives up after 20 s without an answer. Attachments then have as long as they need to arrive.
 async function api(path,body={}){
-  const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body)});
-  if(!response.ok){if(response.status===401){await reset();throw Error(REMOVED)}throw Error((await response.json()).error)}
-  return path==='file'?response.blob():response.json();
+  const control=new AbortController(), timer=setTimeout(()=>control.abort(),20000);
+  try{
+    const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body),signal:control.signal});
+    if(response.status===401){await reset();throw Error(REMOVED)}
+    if(!response.ok){let message;try{message=(await response.json()).error}catch{}throw Object.assign(Error(message||unavailable(response.status)),{network:!message||response.status>=500,status:response.status})}
+    if(path==='file'){clearTimeout(timer);return await response.blob()}
+    return await response.json();
+  }catch(e){
+    if(control.signal.aborted)throw Object.assign(Error(SLOW),{network:true});
+    if(e instanceof TypeError)throw Object.assign(Error(OFFLINE),{network:true});
+    if(e instanceof SyntaxError)throw Object.assign(Error(unavailable()),{network:true});
+    throw e;
+  }finally{clearTimeout(timer)}
 }
 // Forget this browser's identity and its cached conversations, e.g. after removal from another device.
 async function reset(){
   const owner=session?.id;
-  session=null;localStorage.removeItem('arcus.session');peer='';peers=[];cursor=0;cache=[];
-  for(const url of thumbs.values())URL.revokeObjectURL(url);thumbs.clear();
+  session=null;localStorage.removeItem('arcus.session');localStorage.removeItem('arcus.peers');localStorage.removeItem('arcus.read');read={};peer='';peers=[];cursor=0;cache=[];
+  for(const {url} of thumbs.values())URL.revokeObjectURL(url);thumbs.clear();thumbBytes=0;
   $('#prefs').hidden=true;$('#messages').replaceChildren();$('nav').replaceChildren();$('#me').textContent='';
   $('#workspace').classList.remove('opened');display();
   if(!owner)return;
@@ -122,13 +138,25 @@ function head(){
   $('#remove').hidden=!target?.removable;
 }
 
-// Image attachments show as thumbnails, fetched once per page and kept as object URLs.
-const IMAGE=/\.(png|jpe?g|gif|webp|avif|bmp)$/i, thumbs=new Map(), loading=new Map();
+// Image attachments show as thumbnails, fetched once per page and kept as object URLs: up to 192 MB of them, after
+// which the least recently shown pictures that are not on screen are let go (they are fetched again when needed).
+const IMAGE=/\.(png|jpe?g|gif|webp|avif|bmp)$/i, thumbs=new Map(), loading=new Map(), THUMB_BUDGET=192*1048576;
+let thumbBytes=0;
+function trimThumbs(){
+  if(thumbBytes<=THUMB_BUDGET)return;
+  const visible=new Set([...document.querySelectorAll('#messages img')].map(img=>img.src));
+  for(const [seq,{url,size}] of thumbs){
+    if(thumbBytes<=THUMB_BUDGET)break;
+    if(visible.has(url))continue;
+    URL.revokeObjectURL(url);thumbs.delete(seq);thumbBytes-=size;
+  }
+}
 async function download(m){
   try{
-    const url=thumbs.get(m.seq)||URL.createObjectURL(await api('file',{seq:m.seq}));
+    const url=thumbs.get(m.seq)?.url||URL.createObjectURL(await api('file',{seq:m.seq}));
     const a=document.createElement('a');a.href=url;a.download=m.file;a.click();
-    if(!thumbs.has(m.seq))setTimeout(()=>URL.revokeObjectURL(url),2000);
+    // Some mobile browsers read the file a while after the click.
+    if(!thumbs.has(m.seq))setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){error(e)}
 }
 function fileCard(m,note){
@@ -146,9 +174,13 @@ function attachment(m){
   return b;
 }
 function picture(img,m,expired){
-  if(thumbs.has(m.seq)){img.src=thumbs.get(m.seq);return}
-  if(!loading.has(m.seq))loading.set(m.seq,api('file',{seq:m.seq}).then(blob=>{const url=URL.createObjectURL(blob);thumbs.set(m.seq,url);return url}).finally(()=>loading.delete(m.seq)));
-  loading.get(m.seq).then(url=>{img.src=url}).catch(()=>expired?.());
+  const kept=thumbs.get(m.seq);
+  if(kept){thumbs.delete(m.seq);thumbs.set(m.seq,kept);img.src=kept.url;return}
+  if(!loading.has(m.seq))loading.set(m.seq,api('file',{seq:m.seq}).then(blob=>{
+    const url=URL.createObjectURL(blob);thumbs.set(m.seq,{url,size:blob.size});thumbBytes+=blob.size;return url;
+  }).finally(()=>loading.delete(m.seq)));
+  // Only a 404 means the attachment is gone; a network failure leaves the picture to be tried again later.
+  loading.get(m.seq).then(url=>{img.src=url}).catch(e=>{if(e.status===404)expired?.()});
 }
 // Several files sent together (6 or more in a row, each within a minute): one card with four squares and the
 // count; a click lists them all. The same rule as the Mac, Windows, Android and HarmonyOS apps.
@@ -180,7 +212,7 @@ function groupCard(files){
 async function draw(jump){
   if(!session)return;
   head();
-  const items=cache=await records();if(!session)return;
+  const items=cache;
   const list=$('#messages'), nodes=[];let day='';
   const conversation=items.filter(x=>x.sender===peer||x.recipient===peer);
   for(let i=0;i<conversation.length;i++){
@@ -201,24 +233,47 @@ async function draw(jump){
   list.replaceChildren(...nodes);
   if(jump||atBottom)list.scrollTop=list.scrollHeight;
   if(peers.some(x=>x.id===peer)&&markRead(peer,conversation))devices();
+  trimThumbs();
 }
+// What the device list shows. The last-seen time of an online device changes on every poll but is not shown.
+const shape=list=>JSON.stringify(list.map(p=>[p.id,p.name,p.type,p.online,p.removable,p.online?0:p.seen]));
 async function updateState(){
+  const owner=session?.id;
   const state=await api('state',{after:cursor});
-  const changed=JSON.stringify(peers)!==JSON.stringify(state.peers);peers=state.peers;
+  if(!owner||session?.id!==owner)return;
+  const changed=shape(peers)!==shape(state.peers);peers=state.peers;
+  // The list is kept so the devices and their history still show when the service cannot be reached.
+  if(changed)localStorage.setItem('arcus.peers',JSON.stringify({owner,peers}));
   if(!peers.some(x=>x.id===peer))peer=sorted()[0]?.id||'';
   $('#me').textContent=state.name;$('#me').title=state.name;
   if(document.activeElement!==$('#alias'))$('#alias').value=state.name;
-  if(state.messages.length){await records(state.messages);cursor=state.messages.at(-1).seq;active()}
-  if(state.messages.length)await draw();
+  if(state.messages.length){
+    await records(state.messages);if(session?.id!==owner)return;
+    const known=new Set(cache.map(m=>m.seq));cache=cache.concat(state.messages.filter(m=>!known.has(m.seq)));
+    cursor=state.messages[state.messages.length-1].seq;active();
+    await draw();devices();
+  }
   else if(changed){devices();head()}
-  if(state.messages.length)devices();
+}
+function savedPeers(){
+  try{const saved=JSON.parse(localStorage.getItem('arcus.peers')||'null');
+    if(saved?.owner===session?.id&&Array.isArray(saved.peers))return saved.peers.map(p=>({...p,online:false}))}catch{}
+  return [];
 }
 
+// A connection problem stays on screen until the next request goes through.
+let trouble='';
 function sync(){
   if(!session)return Promise.resolve(false);
   if(!pendingSync){
-    pendingSync=updateState().then(()=>true).catch(e=>{error(e);return false})
-      .finally(()=>{pendingSync=null});
+    const slow=setTimeout(()=>{if(!$('#notice').textContent)$('#notice').textContent=CONNECTING},2000);
+    pendingSync=updateState().then(()=>{
+      if([trouble,CONNECTING].includes($('#notice').textContent))$('#notice').textContent='';
+      trouble='';return true;
+    }).catch(e=>{
+      if($('#notice').textContent===CONNECTING)$('#notice').textContent='';
+      error(e);if(e.network)trouble=e.message;return false;
+    }).finally(()=>{clearTimeout(slow);pendingSync=null});
   }
   return pendingSync;
 }
@@ -230,11 +285,15 @@ function upload(body,name){
   return new Promise((resolve,reject)=>{
     const x=new XMLHttpRequest();x.open('POST','/api/send');
     x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('Authorization','Bearer '+session.secret);
-    x.upload.onprogress=e=>{if(e.lengthComputable)$('#notice').textContent=`正在发送 ${name}… ${Math.round(e.loaded/e.total*100)}%`};
+    // Give up when nothing moves for a minute, however long the whole upload takes on a slow connection.
+    let stall=0;const wait=()=>{clearTimeout(stall);stall=setTimeout(()=>x.abort(),60000)};
+    x.upload.onprogress=e=>{wait();if(e.lengthComputable)$('#notice').textContent=`正在发送 ${name}… ${Math.round(e.loaded/e.total*100)}%`};
     x.onload=()=>{let data={};try{data=JSON.parse(x.responseText)}catch{}
-      if(x.status>=200&&x.status<300)resolve(data);else if(x.status===401){reset();reject(Error(REMOVED))}else reject(Error(data.error||'发送失败'))};
-    x.onerror=()=>reject(Error('网络连接失败，请稍后重试'));
-    x.send(JSON.stringify(body));
+      if(x.status>=200&&x.status<300)resolve(data);else if(x.status===401){reset();reject(Error(REMOVED))}else reject(Error(data.error||unavailable(x.status)))};
+    x.onerror=()=>reject(Error(OFFLINE));
+    x.onabort=()=>reject(Error(SLOW));
+    x.onloadend=()=>clearTimeout(stall);
+    wait();x.send(JSON.stringify(body));
   });
 }
 const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(r.error);r.readAsDataURL(file)});
@@ -253,15 +312,18 @@ async function sendFiles(files){
 }
 function resize(){const d=$('#draft');d.style.height='auto';d.style.height=Math.min(d.scrollHeight,152)+'px'}
 
+// Sending the same draft to the same device again after a timeout reuses its id: the service keeps one copy even if
+// the first try arrived.
+let draftId=null, draftTo='';
 $('#compose').onsubmit=async e=>{
   e.preventDefault();const send=$('#compose button');if(send.disabled)return;
   const text=$('#draft').value;if(!text.trim())return;
-  send.disabled=true;active();
-  try{await api('send',{to:peer,id:crypto.randomUUID(),body:text});$('#draft').value='';resize();$('#notice').textContent='';await sync()}
+  send.disabled=true;active();if(draftTo!==peer)draftId=null;draftId??=crypto.randomUUID();draftTo=peer;
+  try{await api('send',{to:peer,id:draftId,body:text});draftId=null;$('#draft').value='';resize();$('#notice').textContent='';await sync()}
   catch(e){error(e)}finally{send.disabled=false;$('#draft').focus()}
 };
-$('#draft').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#compose').requestSubmit()}});
-$('#draft').addEventListener('input',resize);
+$('#draft').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit($('#compose'))}});
+$('#draft').addEventListener('input',()=>{draftId=null;resize()});
 $('#draft').addEventListener('paste',e=>{const files=e.clipboardData?.files;if(files?.length){e.preventDefault();sendFiles(files)}});
 $('#file').onchange=()=>sendFiles($('#file').files);
 // Drop files anywhere on the conversation to send them.
@@ -280,11 +342,12 @@ $('#refresh').onclick=async () => {
   finally{refresh.disabled=false;refresh.removeAttribute('aria-busy')}
 };
 $('#pairForm').onsubmit=async e=>{
-  e.preventDefault();
+  e.preventDefault();const button=$('#pairForm button');if(button.disabled)return;
+  button.disabled=true;$('#notice').textContent='';
   try{
     session=await api('pair',{code:$('#code').value.replace(/\s/g,''),name:browserName()});localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
-    peers=[];cursor=0;$('#code').value='';$('#notice').textContent='';display();await sync();
-  }catch(e){error(e)}
+    peers=[];cursor=0;cache=[];$('#code').value='';$('#notice').textContent='';display();await sync();
+  }catch(e){error(e)}finally{button.disabled=false}
 };
 // The QR code in the Arcus apps opens this page as …/#pair=12345678: pair right away and drop the code from the address.
 function pairFromLink(){
@@ -292,7 +355,7 @@ function pairFromLink(){
   if(!linked)return;
   history.replaceState(null,'',location.pathname+location.search);
   if(session)$('#notice').textContent='这个浏览器已经配对过了。';
-  else{$('#code').value=linked;$('#pairForm').requestSubmit()}
+  else{$('#code').value=linked;submit($('#pairForm'))}
 }
 pairFromLink();addEventListener('hashchange',pairFromLink);
 $('#settings').onclick=()=>{$('#prefs').hidden=!$('#prefs').hidden;display()};
@@ -312,7 +375,12 @@ $('#remove').onclick=async()=>{
 };
 $('#back').onclick=()=>{$('#workspace').classList.remove('opened');devices()};
 
-display();if(session){records().then(async rows=>{cache=rows;cursor=rows.at(-1)?.seq||0;await sync();devices();await draw(true)}).catch(error)}
+// Start with what this browser already has (devices and history), then ask the service.
+display();
+if(session){
+  peers=savedPeers();peer=sorted()[0]?.id||'';
+  records().then(async rows=>{cache=rows;cursor=rows[rows.length-1]?.seq||0;devices();await draw(true);await sync();devices();await draw(true)}).catch(error);
+}
 // Ask the server often only while someone is using the page: every 3 s for 2 minutes after any activity,
 // every 30 s when idle, and not at all while the tab is hidden. This keeps the free service within its limits.
 let lastActivity=Date.now(), timer=0;

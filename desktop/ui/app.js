@@ -26,7 +26,7 @@ const TEXT = {
     web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
     web_cert: '无法安全连接到 Arcus 服务：收到的证书不受信任。这台电脑的网络可能被拦截（代理、抓包或安全软件）。',
     web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
-    web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_ticket: '注册凭据错误或已过期。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。', web_err_code: '配对码不正确或已过期，请在另一台设备上换一个码。', web_err_full: '服务器存储空间已满，请稍后再试。',
+    web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。', web_err_code: '配对码不正确或已过期，请在另一台设备上换一个码。', web_err_full: '服务器存储空间已满，请稍后再试。',
     web_file_limit: '附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。',
     sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
     sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
@@ -54,7 +54,7 @@ const TEXT = {
     web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
     web_cert: 'No se pudo conectar de forma segura al servicio Arcus: el certificado recibido no es de confianza. La red de este ordenador podría estar interceptada (proxy, captura de tráfico o software de seguridad).',
     web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
-    web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_ticket: 'La credencial de registro es incorrecta o ha caducado.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.', web_err_code: 'El código es incorrecto o ha caducado; pide otro en el otro dispositivo.', web_err_full: 'El almacenamiento del servidor está lleno. Inténtalo más tarde.',
+    web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.', web_err_code: 'El código es incorrecto o ha caducado; pide otro en el otro dispositivo.', web_err_full: 'El almacenamiento del servidor está lleno. Inténtalo más tarde.',
     web_file_limit: 'Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días.',
     sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
     sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
@@ -82,7 +82,7 @@ const TEXT = {
     web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
     web_cert: 'Couldn’t connect securely to the Arcus service: the certificate received isn’t trusted. This computer’s network may be intercepted (proxy, traffic capture or security software).',
     web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
-    web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_ticket: 'The registration credential is wrong or has expired.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.', web_err_code: 'The code is wrong or has expired; get a new one on the other device.', web_err_full: 'The server storage is full. Try again later.',
+    web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.', web_err_code: 'The code is wrong or has expired; get a new one on the other device.', web_err_full: 'The server storage is full. Try again later.',
     web_file_limit: 'Attachment too large: 32 MB per file and 256 MB per device every 7 days.',
     sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
     sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
@@ -238,7 +238,15 @@ function drawChatHead() {
   $('#draft').placeholder = canText ? t('message') : !online ? t('device_offline') : t('no_chat');
   drawTray();
 }
-async function loadMessages() {
+/** Redraws the open conversation; calls made while one is under way (a burst of files) share a single redraw after it. */
+let loadingMessages = null, loadAgain = false;
+function loadMessages() {
+  if (loadingMessages) { loadAgain = true; return loadingMessages; }
+  loadingMessages = (async () => { do { loadAgain = false; await drawMessages(); } while (loadAgain); })()
+    .finally(() => { loadingMessages = null; });
+  return loadingMessages;
+}
+async function drawMessages() {
   if (!current) return;
   const peer = current;
   drawChatHead();
@@ -250,8 +258,8 @@ async function loadMessages() {
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   if (!list.length) { box.replaceChildren(el('li', 'none', all.length ? t('chat_empty') : t('no_messages'))); return; }
   box.replaceChildren(...chatItems(list).map(items => items.length > 1 ? groupCard(peer, items) : bubble(peer, items[0])));
-  if (nearBottom || loadMessages.peer !== peer) box.scrollTop = box.scrollHeight;
-  loadMessages.peer = peer;
+  if (nearBottom || drawMessages.peer !== peer) box.scrollTop = box.scrollHeight;
+  drawMessages.peer = peer;
 }
 // ---- Search and filter (same choices as the Mac and HarmonyOS apps) ----
 const KINDS = ['text', 'image', 'video', 'audio', 'pdf', 'document', 'spreadsheet', 'archive', 'other'];
@@ -584,7 +592,7 @@ function drawWeb() {
   const enrolled = !!state.web?.enrolled;
   $('#enroll').hidden = enrolled; $('#pairing').hidden = !enrolled;
   $('#siteUrl').textContent = state.web?.site || '';
-  if (enrolled) { drawWebList(); if (Date.now() >= codeExpires) newCode(); }
+  if (enrolled) { drawWebList(); if (Date.now() >= codeExpires) newCode(); else startCodeTimer(); }
   else setTimeout(() => $('#ticket').focus(), 50);
 }
 let webCount = -1;
@@ -627,6 +635,10 @@ async function newCode() {
   $('#pairCode').textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
   drawQr($('#pairQr'), state.web.site + '/#pair=' + r.code);
   codeExpires = r.expires || Date.now() + 300000;
+  startCodeTimer();
+}
+/** Counts down the code on screen while the dialog is open (also when it is opened again with the same code). */
+function startCodeTimer() {
   clearInterval(codeTimer);
   const tick = () => {
     const left = Math.max(0, codeExpires - Date.now());
@@ -634,7 +646,8 @@ async function newCode() {
     const s = Math.ceil(left / 1000);
     $('#codeExpiry').textContent = t('web_expires', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   };
-  tick(); codeTimer = setInterval(tick, 1000);
+  tick();
+  if ($('#webDialog').open) codeTimer = setInterval(tick, 1000);
 }
 $('#webBtn').onclick = openWeb;
 $('#closeWeb').onclick = () => $('#webDialog').close();

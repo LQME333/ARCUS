@@ -40,20 +40,36 @@ const SEEN_WRITE = 1800000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+/**
+ * Rate limits count per IPv4 address, and per /64 network for IPv6: one home connection or phone usually holds a whole
+ * /64, so counting single IPv6 addresses would let one person try codes from billions of addresses.
+ */
+export function bucket(ip){
+  ip=String(ip??'').split('%')[0];
+  const v4=/^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);if(v4)return v4[1];
+  if(!ip.includes(':'))return ip;
+  const [head,tail]=ip.toLowerCase().split('::'),groups=s=>s?s.split(':').flatMap(g=>g.includes('.')?['0','0']:[g]):[];
+  const left=groups(head),right=groups(tail),all=tail===undefined?left:[...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right];
+  return all.slice(0,4).map(g=>(parseInt(g,16)||0).toString(16)).join(':')+'::/64';
+}
 function name(value){if(typeof value!=='string'||!value.trim()||value.trim().length>64)fail(400,'设备名称须为 1–64 个字符');return value.trim()}
 
-export function dispatch(store, key, route, auth, ip, b) {
+export function dispatch(store, key, route, auth, address, b) {
     const {get, all, run, transaction} = store;
     const reply = (status, data) => Response.json(data, {status});
-    const now = Date.now();
+    const now = Date.now(), ip = bucket(address);
+    // The addresses kept for rate limits are dropped within a minute of their window ending.
+    if(!(store.pruned>now-60000)){
+      store.pruned=now;
+      run('DELETE FROM limits WHERE until<?',now);
+      run('DELETE FROM enrolls WHERE until<?',now);
+    }
     if(!(store.cleaned>now-600000)){
       store.cleaned=now;
       transaction(()=>{
         run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE date<?)',now-RETENTION);
         run('DELETE FROM messages WHERE date<?',now-RETENTION);
         run('DELETE FROM codes WHERE expires<?',now-86400000);
-        run('DELETE FROM limits WHERE until<?',now);
-        run('DELETE FROM enrolls WHERE until<?',now);
         const gone="SELECT id FROM devices WHERE kind='native' AND seen<?";
         run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE sender IN ('+gone+') OR recipient IN ('+gone+'))',now-EXPIRE,now-EXPIRE);
         run('DELETE FROM messages WHERE sender IN ('+gone+') OR recipient IN ('+gone+')',now-EXPIRE,now-EXPIRE);
@@ -85,6 +101,7 @@ export function dispatch(store, key, route, auth, ip, b) {
       if(auth && !admin && !ticket && !/^\d{8}$/.test(auth))fail(403,'注册凭据错误或已过期');
       const old=get('SELECT * FROM devices WHERE id=?',b.id);
       if(old && (old.kind!=='native'||old.secret!==hash(b.secret)))fail(409,'设备身份冲突');
+      const label=name(b.name);
       const type=TYPES.has(b.type)?b.type:(old?.type??null);
       let group=old?.grp;
       if(admin||ticket) group=OWNER;
@@ -99,7 +116,7 @@ export function dispatch(store, key, route, auth, ip, b) {
         // A device that joins another group brings along the browsers it paired, if it was their only device.
         if(old && old.grp!==group && !get("SELECT id FROM devices WHERE grp=? AND kind='native' AND id<>?",old.grp,old.id))
           run("UPDATE devices SET grp=? WHERE grp=? AND kind='web'",group,old.grp);
-        run('INSERT INTO devices(id,name,kind,secret,grp,type,seen) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,grp=excluded.grp,type=excluded.type,seen=excluded.seen',b.id,name(b.name),'native',hash(b.secret),group,type,now);
+        run('INSERT INTO devices(id,name,kind,secret,grp,type,seen) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,grp=excluded.grp,type=excluded.type,seen=excluded.seen',b.id,label,'native',hash(b.secret),group,type,now);
         if(auth && /^\d{8}$/.test(auth)) run('UPDATE codes SET used=1 WHERE code=?',auth);
         if(ticket) run('DELETE FROM registration WHERE secret=?',hash(auth));
         if(auth && /^\d{8}$/.test(auth)) run('DELETE FROM limits WHERE ip=?',ip);
@@ -173,7 +190,7 @@ export function dispatch(store, key, route, auth, ip, b) {
           fail(400,'文件名包含无效字符');
         if(Buffer.byteLength(file)>220) fail(400,'文件名过长，请缩短后重试（最多 220 个 UTF-8 字节）');
         if(typeof b.data!=='string') fail(400,'附件无效');
-        bytes=Buffer.from(b.data,'base64');
+        bytes=Buffer.from(b.data,'base64');b.data=null;
         if(bytes.length>33554432) fail(413,'单文件上限为 32 MiB');
         const used=get('SELECT coalesce(sum(length(p.data)),0) AS n FROM parts p JOIN messages m ON m.seq=p.seq WHERE m.sender=?',me.id).n;
         if(used+bytes.length>DEVICE_QUOTA) fail(413,'这台设备 7 天内发送的附件已达 256 MiB 上限，请稍后再发');
@@ -190,10 +207,27 @@ export function dispatch(store, key, route, auth, ip, b) {
       });return reply(200,{ok:true});
     }
     if(route==='/api/file'||route==='/api/file-json'){
-      const m=get('SELECT file,bytes FROM messages WHERE seq=? AND (sender=? OR recipient=?)',Number(b.seq),me.id,me.id);
+      const seq=Number(b.seq), m=get('SELECT file,bytes FROM messages WHERE seq=? AND (sender=? OR recipient=?)',seq,me.id,me.id);
       if (!m?.file) fail(404,'附件不存在或已过期（服务器只保留 7 天）');
-      const bytes = m.bytes ? Buffer.from(m.bytes) : Buffer.concat(all('SELECT data FROM parts WHERE seq=? ORDER BY part',Number(b.seq)).map(p=>Buffer.from(p.data)));
-      return route==='/api/file-json' ? reply(200,{data:bytes.toString('base64')}) : new Response(bytes,{headers:{'Content-Type':'application/octet-stream'}});
+      // The answer is written into one buffer of its final size, reading the 256 KiB parts one at a time, so a
+      // 32 MiB attachment is not held several times over (parts, file, base64, JSON) within the 128 MB of a Worker.
+      const view=data=>Buffer.from(data instanceof ArrayBuffer?data:data.buffer,data.byteOffset??0,data.byteLength);
+      const {size,count}=m.bytes?{size:m.bytes.byteLength,count:1}:get('SELECT coalesce(sum(length(data)),0) AS size,count(*) AS count FROM parts WHERE seq=?',seq);
+      const part=i=>view(m.bytes??get('SELECT data FROM parts WHERE seq=? AND part=?',seq,i).data);
+      if(route==='/api/file'){
+        const out=Buffer.allocUnsafe(size);let at=0;
+        for(let i=0;i<count;i++){const p=part(i);out.set(p,at);at+=p.length}
+        return new Response(out,{headers:{'Content-Type':'application/octet-stream'}});
+      }
+      const out=Buffer.allocUnsafe(11+4*Math.ceil(size/3));let at=out.write('{"data":"',0,'latin1'),carry=null;
+      for(let i=0;i<count;i++){
+        // Base64 works in groups of 3 bytes: the 1 or 2 bytes left over from a part go in front of the next one.
+        const p=carry?Buffer.concat([carry,part(i)]):part(i), last=i===count-1, cut=last?p.length:p.length-p.length%3;
+        at+=out.write(p.subarray(0,cut).toString('base64'),at,'latin1');
+        carry=cut<p.length?Buffer.from(p.subarray(cut)):null;
+      }
+      out.write('"}',at,'latin1');
+      return new Response(out,{headers:{'Content-Type':'application/json'}});
     }
     fail(404,'不存在');
 }
@@ -214,7 +248,8 @@ export async function api(request, store, key, ip) {
       chunks.push(part);
     }
     let body;
-    try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{fail(400,'请求格式错误')}
+    // splice(0) lets the received chunks go as soon as they are joined: an attachment arrives as up to 45 MB of JSON.
+    try{body=JSON.parse(Buffer.concat(chunks.splice(0)).toString())}catch{fail(400,'请求格式错误')}
     if(!body || typeof body!=='object' || Array.isArray(body)) fail(400,'请求格式错误');
     const auth=(request.headers.get('authorization')||'').replace(/^Bearer(\s+|$)/,'').trim();
     return dispatch(store,key,url.pathname,auth,ip,body);

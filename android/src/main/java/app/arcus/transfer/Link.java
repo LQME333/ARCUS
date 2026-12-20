@@ -105,6 +105,12 @@ final class Link {
         web = new WebDevices(this);
         inbox=new File(c.getFilesDir(),"received");inbox.mkdirs();
         File[] stale=c.getCacheDir().listFiles((d,n)->n.startsWith("arcus-part-"));if(stale!=null)for(File f:stale)f.delete();
+        // Pasted files wait in the cache until they are sent, web attachments until they are saved; a day later
+        // neither is needed any more.
+        for(String folder:new String[]{"pasted","web"}){
+            File[] old=new File(c.getCacheDir(),folder).listFiles(f->System.currentTimeMillis()-f.lastModified()>86400000L);
+            if(old!=null)for(File f:old)Chats.delete(f);
+        }
         timer.scheduleWithFixedDelay(()->{try{tick();}catch(Exception ignored){}},0,5,TimeUnit.SECONDS);
     }
     String tr(String en,String es,String zh){
@@ -131,7 +137,7 @@ final class Link {
             // packet does not leave them offline until the next probe.
             lastProbe=0;
             timer.execute(()->{try{announce(true);}catch(Exception ignored){}synchronized(this){probeKnown();}});
-        }catch(Exception e){stop();report(e.toString());}
+        }catch(Exception e){stop();report(tr("Arcus can't receive on this network right now: ","Arcus no puede recibir en esta red ahora: ","Arcus 暂时无法在当前网络接收：")+(e.getMessage()!=null?e.getMessage():e.getClass().getSimpleName()));}
     }
     /** Discovery socket on 53317, shared with other apps there (LocalSend sets address reuse too).
      *  Without it Arcus still receives and sends files and finds peers that announce themselves; tick() retries. */
@@ -224,8 +230,9 @@ final class Link {
             if(p==null)missing=true;
             probes.execute(()->probe(host,port,1500));
         }
-        // An offline contact may have a new address: scan the network, at most once a minute.
-        if(missing&&now-lastScan>60000){lastScan=now;scan();}
+        // An offline contact may have a new address: scan the network, at most once a minute, and only while Arcus is
+        // on screen (in background reception others find this device; 254 connections a minute would only cost battery).
+        if(missing&&ui!=null&&now-lastScan>60000){lastScan=now;scan();}
     }
     private void scan(){
         for(NetworkInterface n:cards())for(InterfaceAddress a:n.getInterfaceAddresses()){
@@ -279,6 +286,10 @@ final class Link {
     }
     synchronized void tick()throws Exception{
         long now=SystemClock.elapsedRealtime();
+        // Background reception ends at its deadline even if the phone slept meanwhile (the service's own timer
+        // only counts time awake, so its notification could stay long after the chosen duration).
+        long deadline=Reception.deadline;
+        if(background&&deadline>0&&now>=deadline)context.stopService(new Intent(context,Reception.class));
         if(offer!=null&&!offer.busy&&now-offer.last>65000){discardOffer();idle();}
         receipts.values().removeIf(o -> now-o.last>90000);
         if(peers.values().removeIf(p->now-p.seen>25000))changed();
@@ -289,6 +300,10 @@ final class Link {
     }
     static byte[] read(InputStream in,int n)throws IOException{
         byte[] b=new byte[n];new DataInputStream(in).readFully(b);return b;
+    }
+    /** The next n bytes of in, read into buffer, as a stream. */
+    static InputStream filled(InputStream in,byte[] buffer,int n)throws IOException{
+        new DataInputStream(in).readFully(buffer,0,n);return new ByteArrayInputStream(buffer,0,n);
     }
     static void copy(InputStream in,OutputStream out,long length)throws IOException{
         byte[] b=new byte[65536];while(length>0){int n=in.read(b,0,(int)Math.min(b.length,length));if(n<0)throw new EOFException();out.write(b,0,n);length-=n;}
@@ -460,7 +475,7 @@ final class Link {
     JSONObject metadata(Uri uri,String key)throws Exception{
         try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
             if(c==null||!c.moveToFirst()||c.isNull(1))throw new IOException("Unknown file size");
-            String name=c.getString(0);long size=c.getLong(1);if(!validName(name)||size<0)throw new IOException("Invalid file");
+            String name=c.getString(0);long size=c.getLong(1);if(name==null||!validName(name)||size<0)throw new IOException("Invalid file");
             return new JSONObject().put("id",key).put("fileName",name).put("size",size).put("fileType",mime(uri,name));
         }
     }
@@ -532,10 +547,19 @@ final class Link {
             return true;
         }catch(Exception e){return false;}
     }
-    synchronized void send(Peer peer,List<Uri> uris){send(peer,uris,false);}
-    synchronized void send(Peer peer,List<Uri> uris,boolean conversation){
-        if(sending||offer!=null||uris.isEmpty()||uris.size()>30)return;sending=true;
-        jobs.execute(()->{String session=null;try{
+    /** Why a send failed, in words for the user where the reason is a usual one. */
+    private String failure(Exception e){
+        String m=e.getMessage();
+        if("HTTP 403".equals(m))return tr("the other device declined or is not receiving right now","el otro dispositivo lo rechazó o no está recibiendo ahora","对方拒绝了，或当前没有在接收");
+        if("HTTP 409".equals(m))return tr("the other device is busy with another transfer","el otro dispositivo está ocupado con otro envío","对方正在进行另一项传输");
+        if(e instanceof ConnectException||e instanceof SocketTimeoutException||e instanceof NoRouteToHostException)
+            return tr("the other device can't be reached","no se puede conectar con el otro dispositivo","无法连接到对方设备");
+        return m!=null?m:e.getClass().getSimpleName();
+    }
+    /** Starts sending; false when another transfer (either way) is still running, so nothing was sent. */
+    synchronized boolean send(Peer peer,List<Uri> uris,boolean conversation){
+        if(sending||offer!=null||uris.isEmpty()||uris.size()>30)return false;sending=true;
+        jobs.execute(()->{String session=null;byte[] buffer=null;try{
             JSONObject files=new JSONObject();List<String> keys=new ArrayList<>();for(Uri u:uris){String k=id();keys.add(k);files.put(k,metadata(u,k));}
             byte[] req=new JSONObject().put("info",identity()).put("files",files).put("arcusChunked",true).put("arcusChat",conversation&&peer.chat).toString().getBytes(StandardCharsets.UTF_8);
             report(tr("Waiting for receiver…","Esperando al receptor…","等待对方接收…"));JSONObject resp=post(peer,"prepare-upload",req.length,new ByteArrayInputStream(req));
@@ -543,8 +567,11 @@ final class Link {
             if(chunk<0||chunk>4194304)throw new IOException("Invalid chunk size");
             for(int i=0;i<uris.size();i++){String k=keys.get(i);JSONObject f=files.getJSONObject(k);long size=f.getLong("size"),offset=0;
                 String query="?sessionId="+Uri.encode(session)+"&fileId="+k+"&token="+Uri.encode(tokens.getString(k));report(tr("Sending: ","Enviando: ","正在发送：")+f.getString("fileName"));
-                try(InputStream in=context.getContentResolver().openInputStream(uris.get(i))){do{long len=chunk==0?size:Math.min(chunk,size-offset);
-                    InputStream body = chunk == 0 ? in : new ByteArrayInputStream(read(in,(int)len));
+                try(InputStream in=context.getContentResolver().openInputStream(uris.get(i))){if(in==null)throw new IOException("Cannot read "+f.getString("fileName"));
+                  do{long len=chunk==0?size:Math.min(chunk,size-offset);
+                    // One chunk buffer for the whole transfer instead of a new 4 MiB array per chunk.
+                    if(chunk>0&&buffer==null)buffer=new byte[chunk];
+                    InputStream body = chunk == 0 ? in : filled(in,buffer,(int)len);
                     try { post(peer,"upload"+query+(chunk==0?"":"&arcusOffset="+offset),len,body); }
                     catch (Exception original) {
                         if (!resp.optBoolean("arcusReceipts") || !confirmed(peer, query, offset+len, size)) throw original;
@@ -554,7 +581,8 @@ final class Link {
             }
             report(tr("Sent to ","Enviado a ","已发送给 ")+peer.name);
         }catch(Exception e){if(session!=null)try{post(peer,"cancel?sessionId="+Uri.encode(session),0,new ByteArrayInputStream(new byte[0]));}catch(Exception ignored){}
-            report(tr("Send failed: ","Error al enviar: ","发送失败：")+e.getMessage());
+            report(tr("Send failed: ","Error al enviar: ","发送失败：")+failure(e));
         }finally{sending=false;idle();}});
+        return true;
     }
 }

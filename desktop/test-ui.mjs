@@ -4,7 +4,7 @@ import { join } from 'node:path'; import crypto from 'node:crypto';
 const require = createRequire(import.meta.url);
 const { _electron } = await import(process.env.ARCUS_PLAYWRIGHT || 'playwright-core');
 const { Lan } = require('/Users/lqme/Documents/GitHub/ARCUS/desktop/lan.js');
-const D = '/Users/lqme/Documents/GitHub/ARCUS/desktop', DATA = process.env.HOME + '/arcus-testdata';
+const D = '/Users/lqme/Documents/GitHub/ARCUS/desktop', DATA = process.env.DATA || process.env.HOME + '/arcus-testdata'; // fixtures: photo.png, 中文 名字 测试.txt, random-3MB.bin, empty.txt, batch-01…30.txt, over31/
 const EV = process.env.EV; mkdirSync(EV, { recursive: true });
 const dir = mkdtempSync(join(process.env.S, 'suite-'));
 const results = []; const rec = (id, ok, note = '') => { results.push({ id, ok, note }); console.log(ok ? '✅' : '❌', id, note); };
@@ -98,9 +98,10 @@ try {
   // Language switch
   for (const [code, re] of [['es', /Dispositivos cercanos/], ['en', /Nearby devices/], ['zh', /附近的设备/]]) {
     await win.click('#settingsBtn'); await win.selectOption('#languageSelect', code); await win.click('#closeSettings');
-    const body = await win.textContent('#home');
-    const mixed = code !== 'zh' && /[一-鿿]/.test(body.replace(/Arcus 测试节点|测试-改名-✅|中文 名字 测试\.txt|测试节点/g, ''));
-    rec('N-02 ' + code, re.test(body) && !mixed, mixed ? 'mixed Chinese' : '');
+    const body = await win.innerText('#home'); // what is on screen (hidden cards keep their last text)
+    const rest = body.replace(/Arcus 测试节点|测试-改名-✅|中文 名字 测试\.txt|测试节点/g, '');
+    const mixed = code !== 'zh' && /[一-鿿]/.test(rest);
+    rec('N-02 ' + code, re.test(body) && !mixed, mixed ? 'mixed Chinese: ' + rest.match(/.{0,20}[一-鿿]+.{0,20}/g).join(' | ') : '');
     if (code === 'es') await shot('desktop-es');
   }
   // Theme
@@ -127,7 +128,8 @@ try {
   const data = JSON.parse(readFileSync(join(dir, 'data', 'chats.json'), 'utf8'));
   rec('X-01', t1 !== t2 && still === 1 && !(data.messages?.[id]?.length), `${t1} → ${t2}`);
   rec('X-03 reappears', await card().count() === 1);
-  // Offline
+  // Offline: a device is listed while offline only with a conversation (the one above was deleted), so start one.
+  await node.sendChat(id, '离线前的消息'); await sleep(500);
   node.stop(); t0 = Date.now();
   await win.locator('.device.offline').waitFor({ timeout: 40000 }).then(() => rec('D-02', true, `${Date.now() - t0} ms`)).catch(async () => rec('D-02', false, 'cards: ' + await win.textContent('#devices')));
   rec('errors', errors.length === 0, errors.join(' | '));

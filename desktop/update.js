@@ -13,6 +13,11 @@ const { spawn, execFile } = require('child_process');
 const API = process.env.ARCUS_UPDATE_URL || 'https://api.github.com/repos/LQME333/ARCUS/releases/latest';
 const PLATFORM = process.env.ARCUS_UPDATE_PLATFORM || process.platform; // tests: pretend to be Linux on a Mac
 const DAY = 86400000;
+// Every step is bounded, so a blocked or very slow GitHub (common in mainland China) ends in a clear "failed"
+// instead of a check or download that never finishes: `timeout` is how long fetch may wait for the reply headers
+// (the caller's fetch enforces it), STALL how long a body may send nothing.
+const HEADERS_TIMEOUT = 20000, STALL = 60000;
+const failed = (message, code = 'update_failed') => Object.assign(new Error(message), { code });
 
 /** True when version a is newer than version b ("1.0.10" > "1.0.9"). */
 function newer(a, b) {
@@ -34,48 +39,91 @@ function trusted(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com'; } catch { return false; }
 }
 
+/** Reads a body chunk by chunk; fails when it stays silent for `stall` ms (and drops the connection). */
+async function pump(r, onChunk, stall = STALL) {
+  const reader = r.body.getReader();
+  for (;;) {
+    let timer;
+    const silent = new Promise((_, reject) => { timer = setTimeout(() => reject(failed('stalled')), stall); });
+    let step;
+    try { step = await Promise.race([reader.read(), silent]); }
+    catch (e) { reader.cancel().catch(() => {}); throw e; }
+    finally { clearTimeout(timer); }
+    if (step.done) return;
+    await onChunk(step.value);
+  }
+}
+
+/** A small text body (release details, checksums), at most 4 MiB. */
+async function text(r) {
+  if (!r.body) return '';
+  const chunks = []; let size = 0;
+  await pump(r, chunk => { size += chunk.length; if (size > 4 * 1024 * 1024) throw failed('too large'); chunks.push(chunk); }, HEADERS_TIMEOUT);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 async function latest(fetch) {
-  const r = await fetch(API, { headers: { 'User-Agent': 'Arcus-Updater', Accept: 'application/vnd.github+json' } });
-  if (!r.ok) throw Object.assign(Error('update_http_' + r.status), { code: 'update_failed' });
-  const release = await r.json();
+  const r = await fetch(API, { headers: { 'User-Agent': 'Arcus-Updater', Accept: 'application/vnd.github+json' }, timeout: HEADERS_TIMEOUT });
+  if (!r.ok) throw failed('update_http_' + r.status);
+  const release = JSON.parse(await text(r));
   const name = assetName();
-  const find = n => (release.assets || []).find(a => a.name === n);
+  const find = n => (Array.isArray(release.assets) ? release.assets : []).find(a => a?.name === n);
   const asset = name && find(name), sums = find('SHA256SUMS');
+  // The version names a folder (Arcus-<version>), so only plain version characters are accepted.
+  const version = String(release.tag_name || '').replace(/^v/i, '');
+  const valid = /^[0-9][0-9A-Za-z.+-]{0,31}$/.test(version);
   return {
-    version: String(release.tag_name || '').replace(/^v/i, ''), page: release.html_url || '', name,
-    url: asset && trusted(asset.browser_download_url) ? asset.browser_download_url : null,
+    version, page: release.html_url || '', name,
+    url: valid && asset && trusted(asset.browser_download_url) ? asset.browser_download_url : null,
     sums: sums && trusted(sums.browser_download_url) ? sums.browser_download_url : null
   };
 }
 
-/** Streams the package to disk while hashing it; progress(0..1). Rejects when it does not match SHA256SUMS. */
+/**
+ * Streams the package to <name>.part while hashing it; progress(0..1). Only a complete file that matches SHA256SUMS
+ * gets its real name; a failed or interrupted download leaves nothing behind (Linux downloads into Downloads).
+ */
 async function download(fetch, info, dir, progress) {
   const headers = { 'User-Agent': 'Arcus-Updater' };
-  const sums = info.sums ? await (await fetch(info.sums, { headers })).text() : '';
-  const line = sums.split('\n').find(l => l.trim().endsWith(' ' + info.name));
+  if (!info.sums) throw failed('no checksum');
+  const listed = await fetch(info.sums, { headers, timeout: HEADERS_TIMEOUT });
+  if (!listed.ok) throw failed('checksums ' + listed.status);
+  const line = (await text(listed)).split('\n').find(l => l.trim().endsWith(' ' + info.name));
   const expected = line && line.trim().split(/\s+/)[0].toLowerCase();
-  if (!expected) throw Object.assign(Error('no checksum'), { code: 'update_failed' });
-  const r = await fetch(info.url, { headers });
-  if (!r.ok || !r.body) throw Object.assign(Error('download ' + r.status), { code: 'update_failed' });
+  if (!expected) throw failed('no checksum');
+  const r = await fetch(info.url, { headers, timeout: HEADERS_TIMEOUT });
+  if (!r.ok || !r.body) throw failed('download ' + r.status);
   const total = Number(r.headers.get('content-length')) || 0;
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, info.name), out = fs.createWriteStream(file), hash = crypto.createHash('sha256');
-  let done = 0;
-  const reader = r.body.getReader();
+  const file = path.join(dir, info.name), part = file + '.part', hash = crypto.createHash('sha256');
+  const out = fs.createWriteStream(part);
+  let done = 0, broken = null;
+  out.on('error', e => { broken ||= e; });
   try {
-    for (;;) {
-      const { value, done: end } = await reader.read();
-      if (end) break;
+    await pump(r, async value => {
+      if (broken) throw broken;
       hash.update(value); done += value.length;
-      if (!out.write(value)) await new Promise(resolve => out.once('drain', resolve));
-      if (total) progress(done / total);
-    }
-  } finally { await new Promise(resolve => out.end(resolve)); }
-  if (hash.digest('hex') !== expected) { fs.rmSync(file, { force: true }); throw Object.assign(Error('checksum mismatch'), { code: 'update_corrupt' }); }
+      if (!out.write(value)) await new Promise(resolve => {
+        const go = () => { out.off('drain', go); out.off('error', go); resolve(); };
+        out.on('drain', go); out.on('error', go);
+      });
+      if (total) progress(Math.min(1, done / total));
+    });
+    await new Promise((resolve, reject) => out.end(e => e ? reject(e) : resolve()));
+    if (broken) throw broken;
+    if (hash.digest('hex') !== expected) throw failed('checksum mismatch', 'update_corrupt');
+    fs.renameSync(part, file);
+  } catch (e) {
+    // Close the file before deleting it: Windows refuses to delete an open file.
+    if (!out.closed) await new Promise(resolve => { out.once('close', resolve); out.destroy(); });
+    try { fs.rmSync(part, { force: true }); } catch {}
+    throw e;
+  }
   return file;
 }
 
-const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { windowsHide: true }, e => e ? reject(e) : resolve()));
+// Unpacking a large package can be slow (antivirus scans every file on Windows), but never endless.
+const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { windowsHide: true, timeout: 10 * 60000 }, e => e ? reject(e) : resolve()));
 
 /** The folder inside the unpacked package that holds the program (Arcus-win32-x64, Arcus-linux-arm64…). */
 function programFolder(dir) {

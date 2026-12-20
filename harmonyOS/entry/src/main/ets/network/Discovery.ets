@@ -2,6 +2,9 @@ import { socket } from '@kit.NetworkKit';
 import { DeviceInfo, HttpError, ipv4, MULTICAST, Peer, PORT, text, utf8, validDevice } from '../model/Protocol';
 import { HttpClient } from './Http';
 
+/** Devices remembered for direct probing; the oldest is forgotten first (stray or spoofed announcements). */
+const KNOWN_LIMIT: number = 32;
+
 export class Discovery {
   private udp?: socket.MulticastSocket;
   private interval: number = -1;
@@ -88,7 +91,12 @@ export class Discovery {
   remember(info: DeviceInfo, host: string): void {
     if (!ipv4(host) || !validDevice(info) || info.fingerprint === this.identity().fingerprint) { return; }
     this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
+    this.known.delete(info.fingerprint);
     this.known.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
+    if (this.known.size > KNOWN_LIMIT) {
+      const oldest = this.known.keys().next();
+      if (!oldest.done) { this.known.delete(oldest.value); }
+    }
     this.tick();
   }
 

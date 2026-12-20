@@ -10,7 +10,7 @@ export interface Request {
   host: string;
 }
 
-export function combine(first: Uint8Array, second: Uint8Array): Uint8Array {
+function combine(first: Uint8Array, second: Uint8Array): Uint8Array {
   const result = new Uint8Array(first.length + second.length);
   result.set(first);
   result.set(second, first.length);

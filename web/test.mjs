@@ -260,3 +260,54 @@ test('removing stale devices, automatic expiry after 30 days and browser names',
     await rm(dir,{recursive:true});
   }
 });
+
+test('attachments of every size come back byte for byte, as JSON and as binary', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'arcus-test-'));
+  const child = spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',ARCUS_DATA:dir},stdio:['ignore','pipe','inherit']});
+  try {
+    const [ready] = await once(child.stdout,'data');
+    const base='http://127.0.0.1:'+ready.toString().match(/port: (\d+)/)[1];
+    const post=(path,body,token)=>fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+    const mac={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Mac'};
+    assert.equal((await post('enroll',mac,'')).status,200);
+    const web=await (await post('pair',{code:(await (await post('code',{},mac.secret)).json()).code},'')).json();
+    // Parts are 256 KiB, and base64 works in groups of 3 bytes: sizes around both boundaries.
+    for(const size of [0,1,2,3,262143,262144,262145,262146,524288,524289,786433]){
+      const data=randomBytes(size);
+      assert.equal((await post('send',{id:randomUUID(),to:web.id,body:'',file:size+'.bin',data:data.toString('base64')},mac.secret)).status,200);
+      const {messages}=await (await post('state',{},web.secret)).json();
+      const seq=messages.at(-1).seq;assert.equal(messages.at(-1).size,size);
+      const json=await post('file-json',{seq},web.secret);
+      assert.equal(json.status,200);assert.match(json.headers.get('content-type'),/^application\/json/);
+      assert.ok(Buffer.from((await json.json()).data,'base64').equals(data),'file-json '+size);
+      const raw=await post('file',{seq},web.secret);
+      assert.equal(raw.status,200);assert.ok(Buffer.from(await raw.arrayBuffer()).equals(data),'file '+size);
+    }
+    assert.equal((await post('file-json',{seq:'x'},web.secret)).status,404);
+  } finally {
+    child.kill(); await once(child,'exit'); await rm(dir,{recursive:true});
+  }
+});
+
+test('wrong codes count per IPv4 address and per IPv6 /64 network', async () => {
+  const { bucket, api, tables, migrate } = await import('./api.mjs');
+  assert.equal(bucket('203.0.113.7'),'203.0.113.7');
+  assert.equal(bucket('::ffff:203.0.113.7'),'203.0.113.7');
+  assert.equal(bucket('2001:db8:aa:bb:1:2:3:4'),'2001:db8:aa:bb::/64');
+  assert.equal(bucket('2001:0DB8:00aa:00bb::9'),'2001:db8:aa:bb::/64');
+  assert.equal(bucket('2001:db8::1'),'2001:db8:0:0::/64');
+  assert.equal(bucket('fe80::1%en0'),'fe80:0:0:0::/64');
+  assert.equal(bucket('::1'),'0:0:0:0::/64');
+  assert.equal(bucket('local'),'local');
+  const db=new DatabaseSync(':memory:');
+  for(const t of tables)db.exec(t);
+  const store={get:(s,...a)=>db.prepare(s).get(...a),all:(s,...a)=>db.prepare(s).all(...a),run:(s,...a)=>db.prepare(s).run(...a),
+    transaction(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}};
+  migrate(store.run);
+  const pair=async ip=>(await api(new Request('http://x/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:'{"code":"00000000"}'}),store,'',ip)).status;
+  for(let i=1;i<=5;i++)assert.equal(await pair('2001:db8:1:2::'+i),400);
+  assert.equal(await pair('2001:db8:1:2:ffff::9'),429);
+  assert.equal(await pair('2001:db8:1:3::1'),400);
+  assert.equal(await pair('198.51.100.1'),400);
+  db.close();
+});

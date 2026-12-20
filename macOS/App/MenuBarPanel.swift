@@ -374,6 +374,7 @@ struct MenuBarPanel: View {
                         Task { if let key = await state.updater.check(manual: true) { state.notice = key } }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(state.updater.checking)
                 }
                 if let notice = state.notice { Text(localization.string(notice)).font(.caption).foregroundStyle(.secondary) }
             }

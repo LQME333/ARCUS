@@ -63,7 +63,7 @@ function parseInvite(text) {
 }
 
 class Arcus extends EventTarget {
-  constructor() { super(); this.peers = new Map(); this.members = []; this.ws = null; }
+  constructor() { super(); this.peers = new Map(); this.members = []; this.ws = null; this.retry = 3000; }
 
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
@@ -81,8 +81,9 @@ class Arcus extends EventTarget {
   }
 
   async call(route, body) {
+    // Requests give up after 20 s instead of waiting for as long as the browser does.
     const response = await fetch(this.space.server + '/api/' + route, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20000)
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Object.assign(new Error(data.error || 'network'), { status: response.status });
@@ -134,19 +135,21 @@ class Arcus extends EventTarget {
     url.searchParams.set('space', this.space.space); url.searchParams.set('id', this.me.id);
     const ws = this.ws = new WebSocket(url);
     ws.onmessage = async event => {
-      const m = JSON.parse(event.data);
+      let m;
+      try { m = JSON.parse(event.data); } catch { return; }
       if (m.type === 'challenge') ws.send(JSON.stringify({ type: 'auth', sig: await sign(this.me.privateKey, 'ws\n' + m.nonce) }));
       else if (m.type === 'ready' || m.type === 'members') this.updateMembers(m.members);
-      else if (m.type === 'signal') this.onSignal(m.from, m.data);
+      else if (m.type === 'signal') this.onSignal(m.from, m.data).catch(err => console.warn('arcus signal', err));
       else if (m.type === 'removed') this.forget();
     };
     ws.onclose = event => {
       this.ws = null;
       this.emit('status', 'offline');
       if (event.code === 4001) { if (this.space) this.forget(); return; }
-      if (this.space) setTimeout(() => this.connect(), 3000);
+      // Retry after 3 s, doubling up to a minute while the service stays unreachable.
+      if (this.space) { setTimeout(() => this.connect(), this.retry); this.retry = Math.min(this.retry * 2, 60000); }
     };
-    ws.onopen = () => this.emit('status', 'online');
+    ws.onopen = () => { this.retry = 3000; this.emit('status', 'online'); };
   }
 
   updateMembers(members) {

@@ -16,6 +16,8 @@ const FILE_LIMIT = 32 * 1024 * 1024;
 // hostname, so on such a failure we retry through neighbouring addresses, then a few fixed ones. The
 // certificate is still verified against our hostname, so an intercepted connection is never accepted.
 const EDGE_FALLBACK = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
+// Trying other addresses is bounded: each one may stay silent for EDGE_IDLE ms, and no new one is tried after EDGE_BUDGET ms.
+const EDGE_IDLE = 10000, EDGE_BUDGET = 30000;
 const neighbours = ip => { const p = ip.split('.').map(Number); return [1, -1, 2].map(d => [p[0], p[1], p[2], (p[3] - 1 + d + 254) % 254 + 1].join('.')); };
 
 /** Turns a connection failure into a code the interface explains (Node and Chromium word them differently). */
@@ -34,12 +36,15 @@ function statusKey(status, route) {
     409: 'web_err_conflict', 413: 'web_file_limit', 429: 'web_err_too_many', 507: 'web_err_full' }[status] || 'web_err_server';
 }
 
-/** POST through one specific address, keeping the hostname for SNI and certificate checks. Fetch-like reply. */
-function postVia(ip, url, { headers, body, signal }) {
+/**
+ * POST through one specific address, keeping the hostname for SNI and certificate checks. Fetch-like reply.
+ * A connection silent for `idle` ms (an address that swallows packets) fails instead of waiting for the full timeout.
+ */
+function postVia(ip, url, { headers, body, signal }, idle = EDGE_IDLE) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const req = https.request({
-      host: u.hostname, servername: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'POST', headers, signal,
+      host: u.hostname, servername: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'POST', headers, signal, timeout: idle,
       lookup: (_host, options, done) => options?.all ? done(null, [{ address: ip, family: 4 }]) : done(null, ip, 4)
     }, res => {
       const chunks = [];
@@ -50,6 +55,7 @@ function postVia(ip, url, { headers, body, signal }) {
       });
       res.on('error', reject);
     });
+    req.on('timeout', () => req.destroy(Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' })));
     req.on('error', reject);
     req.end(body);
   });
@@ -77,16 +83,18 @@ class Web extends EventEmitter {
   get enrolled() { return !!this.settings.webSecret; }
 
   /** Retries through other Cloudflare addresses and remembers the first that answers with a valid certificate. */
-  async viaOtherEdge(url, init) {
+  async viaOtherEdge(url, init, idle) {
+    const end = Date.now() + EDGE_BUDGET;
     const tried = new Set([this.edge]);
     const candidates = [];
     try { for (const ip of await dns.resolve4(new URL(url).hostname)) { tried.add(ip); candidates.push(...neighbours(ip)); } } catch {}
     candidates.push(...EDGE_FALLBACK);
     for (const ip of candidates) {
       if (tried.has(ip)) continue;
+      if (Date.now() > end) break;
       tried.add(ip);
       try {
-        const response = await postVia(ip, url, init());
+        const response = await postVia(ip, url, init(), idle);
         if (/^error code: 10\d\d/.test(response.text)) continue; // Cloudflare: address not serving this hostname
         this.edge = ip;
         return response;
@@ -98,15 +106,22 @@ class Web extends EventEmitter {
 
   async request(route, body, token = this.settings.webSecret) {
     const url = `${this.base}/api/${route}`;
-    const timeout = route === 'send' || route === 'file-json' ? 120000 : 20000;
+    const large = route === 'send' || route === 'file-json';
+    // AbortSignal.timeout limits the whole exchange: a 32 MiB attachment (about 45 MB of JSON) on a slow uplink
+    // needs minutes: 5 minutes, as on the Mac and HarmonyOS. The edge path still gives up after 60 s without data.
+    const timeout = large ? 300000 : 20000, idle = large ? 60000 : EDGE_IDLE;
     const init = () => ({ method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') }, body: JSON.stringify(body) });
     let response;
+    const started = Date.now();
     try {
-      response = this.edge ? await postVia(this.edge, url, init()) : await this.fetcher(url, init());
+      response = this.edge ? await postVia(this.edge, url, init(), idle) : await this.fetcher(url, init());
     } catch (e) {
       const code = networkError(e);
-      response = code === 'web_dns' || !this.base.startsWith('https://') ? null : await this.viaOtherEdge(url, init);
+      // A large transfer that ran out of time after a while was slow, not intercepted: sending it all again
+      // elsewhere would only double the wait. (A timeout within 30 s is a connection that never started.)
+      const slow = large && code === 'web_timeout' && Date.now() - started > 30000;
+      response = code === 'web_dns' || slow || !this.base.startsWith('https://') ? null : await this.viaOtherEdge(url, init, idle);
       if (!response) throw Object.assign(new Error(code), { code });
     }
     let data = {};
@@ -155,9 +170,14 @@ class Web extends EventEmitter {
    */
   get delay() {
     if (Date.now() < (this.activeUntil || 0)) return 3000;
-    const normal = this.peers.length ? 30000 : 600000;
-    // A failed request (no network yet, a slow proxy) is retried after 5, 10, 20… up to 60 s.
-    return this.failures ? Math.min(normal, 60000, 5000 * 2 ** Math.min(this.failures - 1, 4)) : normal;
+    // Until one poll has answered, the web devices are not known yet (they are not saved): never wait 10 minutes.
+    const normal = this.peers.length || !this.polled ? 30000 : 600000;
+    // A failed request (no network yet, a slow proxy) is retried after 5, 10, 20, 40 s… but never more often than
+    // usual once it keeps failing (a network that blocks the service), and each failure may try several addresses.
+    // Before the first answer the usual interval is not known yet: keep retrying, at most every 60 s.
+    if (!this.failures) return normal;
+    const backoff = 5000 * 2 ** Math.min(this.failures - 1, 7);
+    return this.polled ? Math.min(normal, backoff) : Math.min(60000, backoff);
   }
 
   active() {
@@ -171,9 +191,11 @@ class Web extends EventEmitter {
     this.running = true;
     this.loop = async () => {
       if (!this.running) return;
-      if (this.enrolled) { try { await this.poll(); this.failures = 0; } catch { this.failures = (this.failures || 0) + 1; } }
+      // Not registered: nothing to ask. enroll() starts the loop again.
+      if (!this.enrolled) { this.running = false; return; }
+      try { await this.poll(); this.failures = 0; } catch { this.failures = (this.failures || 0) + 1; }
       clearTimeout(this.timer);
-      this.timer = setTimeout(this.loop, this.enrolled ? this.delay : 3000);
+      if (this.running) this.timer = setTimeout(this.loop, this.delay);
     };
     this.loop();
   }
@@ -191,24 +213,33 @@ class Web extends EventEmitter {
     this.polling = true;
     try {
       for (;;) {
-        const state = await this.request('state', { after: this.settings.webCursor || 0, type: deviceType() });
+        const after = this.settings.webCursor || 0;
+        const state = await this.request('state', { after, type: deviceType() });
         this.setPeers((state.peers || []).map(p => ({ id: String(p.id), name: String(p.name), online: p.online === true })));
+        this.polled = true;
         const changed = new Set();
         for (const m of state.messages || []) {
           const out = m.sender === this.fingerprint, peer = out ? m.recipient : m.sender;
           const name = this.peers.find(p => p.id === peer)?.name;
           const file = typeof m.file === 'string' ? m.file : null;
+          let sentPath = out && this.pending.has(m.id) ? this.pending.get(m.id) : null;
+          // A pasted picture lives in the temp folder (…/Arcus-pasted/<id>/name), which the system empties: the
+          // conversation keeps its own copy (32 MiB at most for web devices).
+          if (sentPath && file && path.basename(path.dirname(path.dirname(sentPath))) === 'Arcus-pasted') {
+            try { const copy = this.chats.attachment(peer, 'w' + m.seq, file); fs.copyFileSync(sentPath, copy); sentPath = copy; } catch {}
+          }
           const fresh = this.chats.add(peer, name, {
             id: 'w' + m.seq, seq: m.seq, out, date: m.date || Date.now(),
             kind: file ? kind(file) : 'text', body: file || m.body, size: Number(m.size) || 0,
-            path: out && this.pending.has(m.id) ? this.pending.get(m.id) : null
+            path: sentPath
           });
           this.pending.delete(m.id);
           if (fresh) { changed.add(peer); if (!out) { this.active(); this.emit('message', { peer, alias: name || 'Web', text: file || m.body }); } }
-          this.settings.webCursor = Math.max(this.settings.webCursor || 0, m.seq);
+          if (Number.isSafeInteger(m.seq)) this.settings.webCursor = Math.max(this.settings.webCursor || 0, m.seq);
         }
         if (changed.size) { this.saveSettings(); this.emit('changed', [...changed]); }
-        if ((state.messages || []).length < 100) break;
+        // A full page means more are waiting; stop if the cursor did not move, so a bad reply cannot loop forever.
+        if ((state.messages || []).length < 100 || (this.settings.webCursor || 0) === after) break;
       }
     } finally { this.polling = false; }
   }
@@ -238,6 +269,7 @@ class Web extends EventEmitter {
   async download(peer, message) {
     if (message.path && fs.existsSync(message.path)) return message.path;
     const data = await this.request('file-json', { seq: message.seq });
+    if (typeof data.data !== 'string') throw Object.assign(new Error('web_err_server'), { code: 'web_err_server' });
     const target = this.chats.attachment(peer, message.id, message.body);
     fs.writeFileSync(target, Buffer.from(data.data, 'base64'));
     this.chats.update(peer, message.id, { path: target });

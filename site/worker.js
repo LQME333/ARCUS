@@ -44,12 +44,38 @@ export default {
       return new Response(null, { headers });
     }
 
-    const object = await env.DOWNLOADS.get(key, { range: request.headers, onlyIf: request.headers });
+    let object, ignoreRange = false;
+    try {
+      object = await env.DOWNLOADS.get(key, { range: request.headers, onlyIf: request.headers });
+    } catch (e) {
+      // R2 rejects a Range it cannot satisfy (for example past the end of the file): answer 416, not a 500 page.
+      // Any other failure is not the client's fault and stays an error.
+      if (!request.headers.has('range')) throw e;
+      const range = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get('range').trim());
+      const valid = range && (range[1] !== '' || range[2] !== '') &&
+        (range[1] === '' || range[2] === '' || Number(range[2]) >= Number(range[1]));
+      if (!valid) {
+        // An invalid or multi-part Range is ignored, as HTTP says: the whole file.
+        object = await env.DOWNLOADS.get(key, { onlyIf: request.headers });
+        ignoreRange = true;
+      } else {
+        const head = await env.DOWNLOADS.head(key);
+        if (!head) return new Response('Not found', { status: 404 });
+        // Only a start past the end (or an empty suffix) is the client's fault; anything else stays an error.
+        const unsatisfiable = range[1] === '' ? Number(range[2]) === 0 : Number(range[1]) >= head.size;
+        if (!unsatisfiable) throw e;
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${head.size}` } });
+      }
+    }
     if (!object) return new Response('Not found', { status: 404 });
     headers.set('etag', object.httpEtag);
-    if (!('body' in object)) return new Response(null, { status: 304, headers });
+    // A failed condition: 304 for If-None-Match / If-Modified-Since, 412 for If-Match / If-Unmodified-Since.
+    if (!('body' in object)) {
+      const strict = request.headers.has('if-match') || request.headers.has('if-unmodified-since');
+      return new Response(null, { status: strict ? 412 : 304, headers });
+    }
 
-    const ranged = request.headers.has('range') && object.range;
+    const ranged = !ignoreRange && request.headers.has('range') && object.range;
     if (!ranged) {
       headers.set('content-length', String(object.size));
       return new Response(object.body, { headers });

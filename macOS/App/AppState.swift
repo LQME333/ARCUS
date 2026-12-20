@@ -46,6 +46,8 @@ final class AppState {
     private var discoveryFailed = false
 
     let web = WebConnection()
+    /// Copies of files sent to web devices, by message id, until the next sync archives them in the conversation.
+    private var webSentFiles: [UUID: (url: URL, bytes: Int64)] = [:]
     /// Offers newer releases from GitHub (see Updater).
     let updater = Updater()
     private let launched = Date.now
@@ -77,12 +79,19 @@ final class AppState {
                 let peer = sent ? m.recipient : m.sender
                 if let originalName = m.file {
                     let filename = FileStore.validName(originalName) ? originalName : "Arcus-\(m.seq).bin"
-                    let data = try await web.request("file",["seq":m.seq])
-                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                    try data.write(to:temp,options:.atomic)
+                    let temp: URL, size: Int64
+                    // A file this Mac just sent is archived from the copy kept at sending, not downloaded again.
+                    if sent, let kept = webSentFiles.removeValue(forKey: m.id) {
+                        (temp, size) = kept
+                    } else {
+                        let data = try await web.request("file",["seq":m.seq])
+                        temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        try await Task.detached { try data.write(to: temp, options: .atomic) }.value
+                        size = Int64(data.count)
+                    }
                     defer { try? FileManager.default.removeItem(at:temp) }
                     let record = ChatRecord(id:m.id,date:Date(timeIntervalSince1970:m.date/1000),outgoing:sent,
-                                            kind:ChatKind(filename:filename,mime:UTType(filenameExtension:(filename as NSString).pathExtension)?.preferredMIMEType ?? ""),body:filename,bytes:Int64(data.count))
+                                            kind:ChatKind(filename:filename,mime:UTType(filenameExtension:(filename as NSString).pathExtension)?.preferredMIMEType ?? ""),body:filename,bytes:size)
                     try await appendChat(record,peer:peer,attachment:temp)
                 } else {
                     try await storeChat(ChatEnvelope(id:m.id,sender:m.sender,text:m.body),peer:peer,outgoing:sent,date:Date(timeIntervalSince1970:m.date/1000))
@@ -108,6 +117,8 @@ final class AppState {
     private(set) var clipboardEnabled: Bool
     private(set) var clipboardFlash = false
     private(set) var devices: [LocalSend.Peer] = []
+    /// Whether each of `devices` was online when the list was last replaced (see `refreshPeers`).
+    @ObservationIgnored private var shownOnline: [Bool] = []
     private(set) var chatHistory: [String: [ChatRecord]] = [:]
     private(set) var chatContacts: [String: String] = [:]
     private(set) var unreadChats: Set<String> = []
@@ -184,9 +195,9 @@ final class AppState {
     private func listen(_ receiver: LocalSendReceiver, port: UInt16 = LocalSend.port) {
         do {
             let server = try MiniHTTPServer(port: port) { request, stream in try await receiver.handle(request, stream: stream) }
-            server.start { [weak self] state in
+            server.start { [weak self, weak server] state in
                 Task { @MainActor in
-                    guard let self, self.server === server else { return }
+                    guard let self, let server, self.server === server else { return }
                     switch state {
                     case .ready:
                         self.networkListenerFailed = false
@@ -285,11 +296,17 @@ final class AppState {
         await refreshPeers()
     }
 
+    /// Runs every second. The device list is replaced only when something shown changes (a device, its name or
+    /// address, or whether it is online), so the open panel is not redrawn every second for nothing.
     private func refreshPeers() async {
         let now = Date.now
         peersByID = peersByID.filter { now.timeIntervalSince($0.value.lastSeen) < 60 }
-        devices = peersByID.values.sorted { $0.info.alias.localizedStandardCompare($1.info.alias) == .orderedAscending }
-        await clipboard?.updatePeers(devices)
+        let current = peersByID.values.sorted { $0.info.alias.localizedStandardCompare($1.info.alias) == .orderedAscending }
+        if PeerListing.changed(shown: devices, shownOnline: shownOnline, current: current, now: now) {
+            devices = current
+            shownOnline = current.map { $0.online(at: now) }
+        }
+        await clipboard?.updatePeers(current)
     }
 
     private func showOffer(_ incoming: IncomingOffer) async {
@@ -333,11 +350,16 @@ final class AppState {
             Task {
                 do {
                     for url in files {
-                        let scope = url.startAccessingSecurityScopedResource()
-                        defer { if scope { url.stopAccessingSecurityScopedResource() } }
-                        guard try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max <= 33554432 else { throw HTTPFailure(413) }
                         webActive()
-                        _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":"","file":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()])
+                        let id = UUID()
+                        let (payload, copy) = try await Self.webAttachment(url, id: id, to: peerID)
+                        // Registered first: a sync running meanwhile may already list the message.
+                        webSentFiles[id] = copy
+                        do { _ = try await web.request("send", payload: payload) }
+                        catch {
+                            if webSentFiles.removeValue(forKey: id) != nil { try? FileManager.default.removeItem(at: copy.url) }
+                            throw error
+                        }
                     }
                     await syncWeb()
                 } catch { notice = "transfer_failed" }
@@ -355,7 +377,7 @@ final class AppState {
             }
             return
         }
-        guard outgoing == nil, sendingPending == nil else { return }
+        guard outgoing == nil, sendingPending == nil else { notice = "transfer_busy"; return }
         guard let peer = peersByID[peerID], peer.online else { notice = "device_offline"; return }
         let id = UUID()
         let task = Task { [self] in
@@ -380,6 +402,28 @@ final class AppState {
             if outgoing?.id == id { outgoing = nil }
         }
         outgoing = (id, task)
+    }
+
+    /// Reads a file for a web device off the main thread: a private copy, so the conversation keeps exactly the
+    /// bytes that were sent, and the JSON body of the request (32 MiB at most, sent as base64).
+    @concurrent
+    private nonisolated static func webAttachment(_ source: URL, id: UUID, to peer: String) async throws
+        -> (payload: Data, copy: (url: URL, bytes: Int64)) {
+        let scope = source.startAccessingSecurityScopedResource()
+        defer { if scope { source.stopAccessingSecurityScopedResource() } }
+        guard try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max <= 33554432 else { throw HTTPFailure(413) }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: source, to: copy)
+        do {
+            let data = try Data(contentsOf: copy)
+            guard data.count <= 33554432 else { throw HTTPFailure(413) }
+            let body: [String: Any] = ["id": id.uuidString, "to": peer, "body": "", "file": source.lastPathComponent,
+                                       "data": data.base64EncodedString()]
+            return (try JSONSerialization.data(withJSONObject: body), (copy, Int64(data.count)))
+        } catch {
+            try? FileManager.default.removeItem(at: copy)
+            throw error
+        }
     }
 
     func loadChat(_ peer: String) async {
@@ -713,6 +757,8 @@ final class AppState {
         panel.canChooseDirectories = true
         panel.directoryURL = saveDirectory
         panel.prompt = localization.string("settings_select")
+        // A menu bar app must come to the front first, or the panel can open behind other windows.
+        NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil,

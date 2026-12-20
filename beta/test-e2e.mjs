@@ -65,6 +65,12 @@ try {
   await a.page.fill('#renameInput', '平板'); await a.page.click('#renameSave');
   await b.page.locator('#myName', { hasText: '平板' }).waitFor({ timeout: 10000 });
 
+  // Leaving the page shows the device as offline to the others right away, and coming back as online.
+  await b.page.goto('about:blank');
+  await a.page.locator('.device', { hasText: '平板' }).locator('.dot:not(.on)').waitFor({ timeout: 10000 });
+  await b.page.goto(base);
+  await a.page.locator('.device', { hasText: '平板' }).locator('.dot.on').waitFor({ timeout: 15000 });
+
   await a.page.click('#peerMenu'); await a.page.click('#deleteBtn');
   await b.page.waitForSelector('#welcome:not([hidden])', { timeout: 10000 });
   await a.page.locator('#empty:not([hidden])').waitFor();

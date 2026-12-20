@@ -27,6 +27,9 @@ interface ChatAppendResult {
 
 const UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Record ids become file names in the conversation folder, so only UUIDs are accepted. */
+export function validRecordId(id: string): boolean { return typeof id === 'string' && UUID_PATTERN.test(id); }
+
 export function validChat(value: ChatEnvelope): boolean {
   return value !== null && typeof value === 'object' && typeof value.id === 'string' && UUID_PATTERN.test(value.id) &&
     typeof value.sender === 'string' && typeof value.text === 'string' && value.text.trim() !== '' &&
@@ -48,7 +51,6 @@ export function chatKind(filename: string, mime: string): string {
   return 'other';
 }
 
-/** Older versions stored some photos (for example .jpe or .heif sent as plain files) as "other". */
 /** From this many files in a row on, they are shown as one card (the same rule on every platform). */
 export const GROUP_MIN: number = 6;
 export interface ChatItem { key: string; records: ChatRecord[]; }
@@ -75,6 +77,7 @@ export function chatItems(list: ChatRecord[]): ChatItem[] {
   return items;
 }
 
+/** Older versions stored some photos (for example .jpe or .heif sent as plain files) as "other". */
 export function shownKind(record: ChatRecord): string {
   return record.kind === 'other' ? chatKind(record.body, '') : record.kind;
 }
@@ -124,6 +127,7 @@ export class ConversationStore {
   append(peer: string, record: ChatRecord, source: string = '', moveAttachment: boolean = false):
     Promise<ChatAppendResult> {
     const work = this.queue.then(async (): Promise<ChatAppendResult> => {
+      if (!validRecordId(record.id)) { throw new Error('Invalid conversation record'); }
       const history = await this.load(peer);
       if (history.some((entry: ChatRecord): boolean => entry.id.toLowerCase() === record.id.toLowerCase() &&
         entry.outgoing === record.outgoing)) { return { records: history, inserted: false }; }

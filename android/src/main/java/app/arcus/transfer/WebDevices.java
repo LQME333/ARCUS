@@ -31,7 +31,7 @@ final class WebDevices {
     private final SQLiteDatabase db;
     private JSONArray peers = new JSONArray();
     private boolean running, polling;
-    /** Failed polls in a row: retried after 5, 10, 20… up to 60 s instead of waiting the full interval. */
+    /** Failed polls in a row: retried after 5, 10, 20… s, never later than the normal interval. */
     private int failures;
     /**
      * Every request counts against the free service limits: ask every 3 s only for 2 minutes after web activity
@@ -56,10 +56,17 @@ final class WebDevices {
         // The last list, so paired browsers show at once after a restart (grey until the service confirms them).
         try{JSONArray saved=new JSONArray(link.prefs.getString("webPeers","[]"));for(int i=0;i<saved.length();i++)saved.getJSONObject(i).put("online",false);peers=saved;}catch(Exception ignored){}
     }
+    /** Files are limited to 32 MiB by the service. */
+    private static final long FILE_LIMIT=32L*1024*1024;
     private JSONObject request(String operation, JSONObject payload, String token) throws Exception {
+        EdgeFallback.Reply reply=exchange(operation,payload.toString().getBytes(StandardCharsets.UTF_8),token);
+        try{return new JSONObject(reply.text());}catch(JSONException e){return new JSONObject();}
+    }
+    /** One request to the service; an error (with a message for the user) unless it answers 200. */
+    private EdgeFallback.Reply exchange(String operation, byte[] body, String token) throws Exception {
         URL url=new URL(SERVICE + "/api/" + operation);
-        byte[] body=payload.toString().getBytes(StandardCharsets.UTF_8);
-        int timeout=60000;
+        // Same limits as the desktop app: 20 s for an answer, 2 minutes for a file going up or coming down.
+        int timeout=operation.equals("send")||operation.equals("file-json")?120000:20000;
         EdgeFallback.Reply reply=null;
         String edge=EdgeFallback.edge;
         if(edge!=null){try{reply=EdgeFallback.post(edge,url,token,body,timeout);}catch(IOException e){EdgeFallback.edge=null;}}
@@ -71,10 +78,13 @@ final class WebDevices {
                 if(reply==null)throw new IOException(networkText(e));
             }
         }
-        JSONObject json;
-        try{json=new JSONObject(reply.body);}catch(JSONException e){json=new JSONObject();}
         if(reply.status!=200)throw new IOException(statusText(reply.status,operation));
-        return json;
+        return reply;
+    }
+    /** A byte buffer whose contents can be used without copying them (a file as base64 can be 43 MB). */
+    private static final class Bytes extends ByteArrayOutputStream {
+        Bytes(int size){super(size);}
+        byte[] array(){return buf;}
     }
     private static EdgeFallback.Reply direct(URL url,String token,byte[] body,int timeout)throws IOException{
         HttpURLConnection conn=(HttpURLConnection)url.openConnection();
@@ -83,13 +93,17 @@ final class WebDevices {
             conn.setRequestMethod("POST"); conn.setConnectTimeout(6000); conn.setReadTimeout(timeout);
             conn.setRequestProperty("Content-Type","application/json");
             conn.setRequestProperty("Authorization","Bearer " + token); conn.setDoOutput(true);
+            // A file (up to 43 MB as base64) is streamed as is instead of being copied into another buffer first; small
+            // requests stay buffered, so the connection can still retry them by itself on a stale pooled connection.
+            if(body.length>1<<20)conn.setFixedLengthStreamingMode(body.length);
             try(OutputStream out=conn.getOutputStream()) {out.write(body);}
             int status=conn.getResponseCode();
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            int expected=conn.getContentLength();
+            Bytes bytes=new Bytes(expected>0?Math.min(expected,48<<20):8192);
             try(InputStream in=status==200?conn.getInputStream():conn.getErrorStream()) {
                 if(in!=null){byte[] buffer=new byte[65536];for(int n;(n=in.read(buffer))>0;)bytes.write(buffer,0,n);}
             }
-            return new EdgeFallback.Reply(status,bytes.toString("UTF-8"));
+            return new EdgeFallback.Reply(status,bytes.array(),bytes.size());
         }finally{conn.disconnect();}
     }
     /** Why the service could not be reached, in the app's language (same wording as the other apps). */
@@ -123,7 +137,9 @@ final class WebDevices {
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
     interface Work {void run()throws Exception;}
     private void submit(Work work){
-        io.execute(()->{try{work.run();}catch(Exception e){main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.toast(e.getMessage());});}});
+        io.execute(()->{try{work.run();}catch(Exception e){
+            String message=e.getMessage()!=null?e.getMessage():statusText(0,"");
+            main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.toast(message);});}});
     }
     void pair(){
         if(!token().isEmpty()){issue();return;}
@@ -139,6 +155,7 @@ final class WebDevices {
             .setView(key).setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(link.tr("Start","Empezar","开始"),(dialog,index)->{
                 String ticket=key.getText().toString().replaceAll("\\s","");
+                connecting();
                 submit(()->{
                     String secret=link.prefs.getString("webRegistrationSecret","");
                     if(secret.isEmpty()){
@@ -155,10 +172,15 @@ final class WebDevices {
                 });
             }).show();
     }
-    private void issue(){submit(this::showCode);}
+    private void issue(){connecting();submit(this::showCode);}
+    /** Where the service is slow or blocked the answer can take up to half a minute: say that something is happening. */
+    private void connecting(){
+        Home h=home;if(h!=null&&!h.isDestroyed())h.toast(link.tr("Connecting to the Arcus service…","Conectando con el servicio Arcus…","正在连接 Arcus 服务…"));
+    }
     private void showCode()throws Exception{
         active();
-        String code=api("code",new JSONObject()).getString("code");
+        String code=api("code",new JSONObject()).optString("code");
+        if(!code.matches("\\d{8}"))throw new IOException(statusText(0,"code"));
         main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     /** The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself. Always black on white. */
@@ -174,6 +196,9 @@ final class WebDevices {
         ImageView image=new ImageView(context);
         image.setImageBitmap(android.graphics.Bitmap.createBitmap(pixels,size,size,android.graphics.Bitmap.Config.ARGB_8888));
         image.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // Phones that darken light apps by themselves (force dark) would otherwise invert the code to white on black,
+        // which some scanners do not read.
+        image.setForceDarkAllowed(false);box.setForceDarkAllowed(false);
         int pad=Math.round(12*context.getResources().getDisplayMetrics().density);
         box.setPadding(pad,pad,pad,0);box.addView(image,new LinearLayout.LayoutParams(size,size));
         return box;
@@ -189,13 +214,14 @@ final class WebDevices {
             boolean failed=false;
             try{f.get(25,java.util.concurrent.TimeUnit.SECONDS);failures=0;}
             catch(Exception e){f.cancel(true);failed=true;failures++;android.util.Log.w("ArcusWeb","sync failed: "+e);}
-            long wait=failed?Math.min(delay(),Math.min(60000,5000L<<Math.min(failures-1,4))):delay();
+            // A short failure is retried soon; while the service stays unreachable (for example where workers.dev is
+            // blocked) the retries slow down to the normal interval instead of asking every minute all day.
+            long wait=failed?Math.min(delay(),5000L<<Math.min(failures-1,7)):delay();
             main.post(()->{polling=false;if(running){main.removeCallbacks(this);main.postDelayed(this,wait);}});
         });
     }};
     void start(){running=true;main.removeCallbacks(tick);main.post(tick);}
     void stop(){running=false;main.removeCallbacks(tick);}
-    void close(){stop();io.execute(db::close);io.shutdown();}
     private void poll()throws Exception{
         // The cursor is kept apart from the rows: clearing or deleting a conversation must not fetch it again.
         long after=Math.max(link.prefs.getLong("webCursor",0),android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(max(seq),0) FROM messages",null));
@@ -300,15 +326,21 @@ final class WebDevices {
         active();
         submit(()->{
             for(Uri uri:uris){
-                String name="file";long size;
+                String name;long size;
                 try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
-                    if(c==null||!c.moveToFirst())throw new IOException("unreadable");name=c.getString(0);size=c.getLong(1);
+                    if(c==null||!c.moveToFirst())throw new IOException("unreadable");name=c.getString(0);size=c.isNull(1)?-1:c.getLong(1);
                 }
-                if(size>32L*1024*1024)throw new IOException(link.tr("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB"));
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(InputStream in=context.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("unreadable");Link.copy(in,bytes,size);}
-                api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body","").put("file",name)
-                    .put("data",android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)));
+                if(name==null||name.isEmpty())name="file";
+                String tooLarge=link.tr("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB");
+                if(size>FILE_LIMIT)throw new IOException(tooLarge);
+                try(InputStream in=context.getContentResolver().openInputStream(uri)){
+                    if(in==null)throw new IOException("unreadable");
+                    byte[] body;
+                    try{body=sendBody(peer,Link.id(),name,in,size);}
+                    catch(OutOfMemoryError e){throw new IOException(link.tr("Not enough memory to send this file.","No hay memoria suficiente para enviar este archivo.","内存不足，无法发送这个文件。"));}
+                    if(body==null)throw new IOException(tooLarge);
+                    exchange("send",body,token());
+                }
             }
             poll();
         });
@@ -316,10 +348,83 @@ final class WebDevices {
     /** Downloads an attachment into the cache and lets the user pick where to keep it. */
     void save(String seq,String name){
         submit(()->{
-            JSONObject data=request("file-json",new JSONObject().put("seq",Long.parseLong(seq)),token());
-            File out=new File(context.getCacheDir(),name);
-            try(FileOutputStream f=new FileOutputStream(out)){f.write(android.util.Base64.decode(data.getString("data"),android.util.Base64.DEFAULT));}
-            main.post(()->{Home h=home;if(h!=null)h.exportFile(out,false);});
+            EdgeFallback.Reply reply=exchange("file-json",new JSONObject().put("seq",Long.parseLong(seq)).toString().getBytes(StandardCharsets.UTF_8),token());
+            // The name comes from the other device: only its last part is used, so it cannot point outside this folder.
+            File dir=new File(new File(context.getCacheDir(),"web"),seq);Chats.delete(dir);dir.mkdirs();
+            File out=new File(dir,fileName(name));
+            try(FileOutputStream f=new FileOutputStream(out)){writeData(reply,f);}
+            catch(Exception e){out.delete();throw e;}
+            main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.exportFile(out,false);});
         });
     }
+
+    /**
+     * A file name that is safe to create: the last part of name, control characters replaced, shortened (keeping the
+     * extension) to fit, or "file" when nothing usable is left.
+     */
+    static String fileName(String name){
+        String n=name==null?"":name;
+        n=n.substring(Math.max(n.lastIndexOf('/'),n.lastIndexOf('\\'))+1).replaceAll("[\\p{Cntrl}]","_").trim();
+        if(n.isEmpty()||n.equals(".")||n.equals(".."))return "file";
+        int dot=n.lastIndexOf('.');String ext=dot>0&&n.length()-dot<=16?n.substring(dot):"",base=n.substring(0,n.length()-ext.length());
+        while(!base.isEmpty()&&(base+ext).getBytes(StandardCharsets.UTF_8).length>200)base=base.substring(0,base.offsetByCodePoints(base.length(),-1));
+        n=base.isEmpty()?"file"+ext:base+ext;
+        return Link.validName(n)?n:"file";
+    }
+
+    /**
+     * The JSON body of a "send" with a file, {"to","id","body","file","data"}, built straight into one array: the
+     * file is read once and its base64 written in place, instead of keeping the file, its base64 text and the JSON
+     * text in memory at the same time (several hundred MB for a 32 MB file). size is -1 when unknown. Returns null
+     * when the file is larger than the service accepts.
+     */
+    static byte[] sendBody(String to,String id,String name,InputStream in,long size)throws IOException{
+        byte[] raw=null;
+        if(size<0){ // unknown size: read it first, up to the limit
+            ByteArrayOutputStream all=new ByteArrayOutputStream();byte[] b=new byte[65536];
+            for(int n;(n=in.read(b))>0;){all.write(b,0,n);if(all.size()>FILE_LIMIT)return null;}
+            raw=all.toByteArray();size=raw.length;
+        }
+        if(size>FILE_LIMIT)return null;
+        byte[] head=("{\"to\":"+JSONObject.quote(to)+",\"id\":"+JSONObject.quote(id)+",\"body\":\"\",\"file\":"+JSONObject.quote(name)+",\"data\":\"").getBytes(StandardCharsets.UTF_8);
+        byte[] tail="\"}".getBytes(StandardCharsets.UTF_8);
+        long encoded=(size+2)/3*4;
+        byte[] body=new byte[(int)(head.length+encoded+tail.length)];
+        System.arraycopy(head,0,body,0,head.length);
+        int[] at={head.length};
+        OutputStream into=new OutputStream(){
+            @Override public void write(int b)throws IOException{if(at[0]>=head.length+encoded)throw new IOException("file changed");body[at[0]++]=(byte)b;}
+            @Override public void write(byte[] b,int off,int len)throws IOException{if(at[0]+len>head.length+encoded)throw new IOException("file changed");System.arraycopy(b,off,body,at[0],len);at[0]+=len;}
+        };
+        try(OutputStream base64=java.util.Base64.getEncoder().wrap(into)){
+            if(raw!=null)base64.write(raw);else Link.copy(in,base64,size);
+        }
+        if(at[0]!=head.length+encoded)throw new IOException("file changed");
+        System.arraycopy(tail,0,body,at[0],tail.length);
+        return body;
+    }
+
+    /**
+     * Writes the file of a "file-json" answer, {"data":"<base64>"}, decoding the base64 straight from the answer's
+     * bytes instead of turning them into text twice (JSON, then base64). Falls back to a plain JSON parse when the
+     * answer does not have that simple shape.
+     */
+    static void writeData(EdgeFallback.Reply reply,OutputStream out)throws Exception{
+        byte[] b=reply.body;int n=reply.length,start=-1,end=-1;
+        byte[] key="\"data\"".getBytes(StandardCharsets.US_ASCII);
+        outer:for(int i=0;i+key.length<=n;i++){
+            for(int k=0;k<key.length;k++)if(b[i+k]!=key[k])continue outer;
+            int j=i+key.length;while(j<n&&(b[j]==' '||b[j]==':'||b[j]=='\n'||b[j]=='\r'||b[j]=='\t'))j++;
+            if(j<n&&b[j]=='"'){start=j+1;end=start;while(end<n&&base64(b[end]))end++;if(end>=n||b[end]!='"')start=-1;}
+            break;
+        }
+        if(start<0){ // not the expected shape: let the JSON parser deal with escapes
+            out.write(java.util.Base64.getMimeDecoder().decode(new JSONObject(reply.text()).getString("data")));
+            return;
+        }
+        try(InputStream decoded=java.util.Base64.getDecoder().wrap(new ByteArrayInputStream(b,start,end-start))){
+            byte[] buffer=new byte[65536];for(int k;(k=decoded.read(buffer))>0;)out.write(buffer,0,k);
+        }
+    }
+    private static boolean base64(byte c){return c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='+'||c=='/'||c=='=';}
 }

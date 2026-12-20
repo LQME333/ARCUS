@@ -129,7 +129,11 @@ def verify(binary, directory, check_timeout, large):
             return dict(sessionId=reply["sessionId"], fileId="f1", token=reply["files"]["f1"])
 
         assert json.loads(post("register", json.dumps(identity).encode()))["alias"] == "Arcus probe"
-        prepare("../outside.bin", 100, expected=400)
+        for unsafe in ["../outside.bin", "..\\outside.bin", "/etc/passwd", "..", ".", "",
+                       "line\nbreak.txt", "nul\x00.txt", "rtl\u202egnp.exe", "x" * 221]:
+            prepare(unsafe, 100, expected=400)
+        assert not (directory / "outside.bin").exists()
+        print("Nombres de archivo peligrosos rechazados con HTTP 400", flush=True)
         prepare("rejected.bin", 100, expected=403)
         print("Recepción rechazada con HTTP 403", flush=True)
         if check_timeout:

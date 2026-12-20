@@ -16,6 +16,29 @@ const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: '
   pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip' };
 const mime = name => MIME[(/\.([^.]+)$/.exec(name) || [])[1]?.toLowerCase()] || 'application/octet-stream';
 
+/**
+ * A file name that is safe to create in a folder of this computer: never a path (a name from another device or the
+ * web service cannot leave the folder), no control characters, and on Windows none of the characters, endings and
+ * device names it refuses (Mac and Android names such as "What?.pdf" or "a:b.txt" are allowed there).
+ */
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$/i;
+function safeName(name, platform = process.platform) {
+  let s = String(name ?? '').replace(/[\\/\u0000-\u001f\u007f]/g, '_');
+  if (platform === 'win32') {
+    s = s.replace(/[<>:"|?*]/g, '_').replace(/[. ]+$/, '');
+    if (RESERVED.test(s)) s = '_' + s;
+  }
+  if (!s.trim() || s === '.' || s === '..') s = 'file';
+  // Leave room for " (2)" and similar within the usual 255-byte limit, keeping the extension.
+  if (Buffer.byteLength(s) > 240) {
+    const ext = /\.[^.]{1,16}$/.exec(s)?.[0] || '';
+    let stem = [...s.slice(0, s.length - ext.length)];
+    while (stem.length && Buffer.byteLength(stem.join('') + ext) > 240) stem.pop();
+    s = (stem.join('') || 'file') + ext;
+  }
+  return s;
+}
+
 class Chats {
   constructor(dir) {
     this.dir = dir;
@@ -46,9 +69,9 @@ class Chats {
 
   /** Where an attachment of a message is kept. */
   attachment(peer, id, name) {
-    const dir = path.join(this.root, digest(peer), id);
+    const dir = path.join(this.root, digest(peer), safeName(id));
     fs.mkdirSync(dir, { recursive: true });
-    return path.join(dir, name);
+    return path.join(dir, safeName(name));
   }
 
   /** Adds a message unless one with the same id and direction exists; returns whether it was new. */
@@ -85,4 +108,4 @@ class Chats {
   }
 }
 
-module.exports = { Chats, kind, mime };
+module.exports = { Chats, kind, mime, safeName };

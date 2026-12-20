@@ -139,10 +139,6 @@
       "value": "Aceptar"
     },
     {
-      "name": "transfer_background_reason",
-      "value": "Continuar una transferencia activa cuando Arcus esté en segundo plano."
-    },
-    {
       "name": "transfer_batch_name",
       "value": "%1$s archivos"
     },
@@ -171,20 +167,12 @@
       "value": "Guardar en Archivos"
     },
     {
-      "name": "transfer_exported",
-      "value": "Archivo guardado"
-    },
-    {
       "name": "transfer_failed",
       "value": "Falló la transferencia"
     },
     {
       "name": "transfer_file_limit",
       "value": "Selecciona hasta 30 archivos por envío."
-    },
-    {
-      "name": "transfer_gallery",
-      "value": "Guardar en Galería"
     },
     {
       "name": "transfer_keep_open",
@@ -197,10 +185,6 @@
     {
       "name": "transfer_offer_title",
       "value": "Archivo entrante"
-    },
-    {
-      "name": "transfer_received",
-      "value": "Archivo recibido: %1$s"
     },
     {
       "name": "transfer_recent",
@@ -267,10 +251,6 @@
       "value": "No se obtuvo acceso de escritura. Elige otra carpeta."
     },
     {
-      "name": "start_timed_receive",
-      "value": "Iniciar 10 min"
-    },
-    {
       "name": "stop_timed_receive",
       "value": "Finalizar"
     },
@@ -329,10 +309,6 @@
     {
       "name": "receive_choose",
       "value": "Elegir duración"
-    },
-    {
-      "name": "receive_active",
-      "value": "En recepción"
     },
     {
       "name": "desktop_open",
@@ -499,9 +475,7 @@
     {"name": "notification_files_received", "value": "%s archivos recibidos"},
     {"name": "chat_send_short", "value": "Enviar"},
     {"name": "chat_no_messages", "value": "Aún no hay mensajes"},
-    {"name": "web_pair_button", "value": "Añadir dispositivo · Vincular navegador"},
     {"name": "web_pair_title", "value": "Vincular navegador"},
-    {"name": "web_pair_address", "value": "Dirección HTTPS del servicio"},
     {"name": "web_pair_ticket", "value": "Código de otro de tus dispositivos (opcional)"},
     {"name": "web_pair_busy", "value": "Generando…"},
     {"name": "web_pair_new", "value": "Otro código"},
@@ -515,7 +489,6 @@
     {"name": "web_err_timeout", "value": "El servicio Arcus tardó demasiado en responder. Inténtalo más tarde."},
     {"name": "web_err_offline", "value": "No se pudo conectar al servicio Arcus. Revisa la red."},
     {"name": "web_err_unpaired", "value": "Este dispositivo ya no está registrado. Vuelve a registrarlo."},
-    {"name": "web_err_ticket", "value": "La credencial de registro es incorrecta o ha caducado."},
     {"name": "web_err_rejected", "value": "El servicio Arcus rechazó la solicitud."},
     {"name": "web_err_gone", "value": "Ese dispositivo web se ha eliminado."},
     {"name": "web_err_conflict", "value": "Esta identidad de dispositivo ya está registrada."},

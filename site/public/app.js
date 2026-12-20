@@ -119,17 +119,20 @@ function apply(lang) {
     el.alt = table[el.dataset.i18nAlt] ?? original[el.dataset.i18nAlt];
   });
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.querySelector('.switch').setAttribute('aria-label', lang === 'es' ? 'Tipo de dispositivo' : lang === 'en' ? 'Device type' : '设备类型');
   document.title = lang === 'es' ? 'Arcus · Archivos entre tus dispositivos' :
     lang === 'en' ? 'Arcus · Files between your devices' : 'Arcus · 在设备之间直接传文件';
 }
 
 const select = document.getElementById('lang');
-const saved = localStorage.getItem('arcus.site.lang');
+// Some in-app browsers block site storage: the page then still works, it just does not remember the language.
+const store = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch {} } };
+const saved = store.get('arcus.site.lang');
 const guess = (navigator.language || 'zh').slice(0, 2);
 const lang = saved || (['zh', 'es', 'en'].includes(guess) ? guess : 'en');
 select.value = lang;
 apply(lang);
-select.addEventListener('change', () => { localStorage.setItem('arcus.site.lang', select.value); apply(select.value); });
+select.addEventListener('change', () => { store.set('arcus.site.lang', select.value); apply(select.value); });
 
 // Highlight the download that matches this device.
 const ua = navigator.userAgent;

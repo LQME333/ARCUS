@@ -16,6 +16,8 @@ export interface WebRequest { id?:string; name?:string; type?:string; secret?:st
 
 export const WEB_SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
 const EDGE_FALLBACK: string[] = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
+/** Longest time spent trying other Cloudflare addresses after the normal request failed. */
+const EDGE_BUDGET: number = 25000;
 interface WebReply { status: number; body: string; }
 
 function neighbours(ip: string): string[] {
@@ -58,16 +60,22 @@ export class WebConnection {
   /** Never true in the LAN-only AppGallery edition, so nothing is synced or sent to the web service. */
   get enrolled(): boolean { return !LAN_ONLY && this.secret.length > 0; }
   async request(route: string, body: WebRequest, key: string = this.secret, base: string = this.base): Promise<string> {
+    // The AppGallery edition never contacts the web service, whatever calls this.
+    if (LAN_ONLY) { throw new Error('web_err_offline'); }
     if (!/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+$/.test(base)) {
       throw new Error('web_err_offline');
     }
     let reply: WebReply;
+    const started = Date.now();
     try {
       reply = await this.post(base, route, body, key);
     } catch (e) {
       const code = (e as BusinessError).code;
       // 2300006: name not resolved; the other network failures may be an intercepted Cloudflare address.
-      if (code === 2300006 || !base.startsWith('https://')) { throw new Error(networkKey(code)); }
+      // 2300028 on an attachment after a while: the line was slow, not intercepted; sending it all again elsewhere
+      // only doubles the wait. (Within 30 s it is a connection that never started.)
+      const slow = code === 2300028 && (route === 'send' || route === 'file-json') && Date.now() - started > 30000;
+      if (code === 2300006 || slow || !base.startsWith('https://')) { throw new Error(networkKey(code)); }
       const other = await this.viaOtherEdge(base, route, body, key);
       if (!other) { throw new Error(networkKey(code)); }
       reply = other;
@@ -75,13 +83,16 @@ export class WebConnection {
     if (reply.status !== 200) { throw new Error(statusKey(reply.status, route)); }
     return reply.body;
   }
-  private async post(base: string, route: string, body: WebRequest, key: string): Promise<WebReply> {
+  private async post(base: string, route: string, body: WebRequest, key: string,
+    connectTimeout: number = 10000): Promise<WebReply> {
     const client = http.createHttp();
     try {
       const result = await client.request(base+'/api/'+route, { method: http.RequestMethod.POST,
         header: { 'Content-Type':'application/json', 'Authorization':'Bearer '+key },
         extraData: JSON.stringify(body), expectDataType: http.HttpDataType.STRING,
-        maxLimit:route==='file-json'?46*1024*1024:5*1024*1024, readTimeout:60000, connectTimeout:10000 });
+        maxLimit:route==='file-json'?46*1024*1024:5*1024*1024, connectTimeout:connectTimeout,
+        // readTimeout limits the whole exchange here (not idle time): attachments of up to 32 MiB get 5 minutes.
+        readTimeout:route==='send'||route==='file-json'?300000:60000 });
       return { status: result.responseCode as number, body: result.result as string };
     } finally { client.destroy(); }
   }
@@ -90,8 +101,11 @@ export class WebConnection {
    * with a forged certificate. Other addresses in Cloudflare's ranges serve the same hostname, so the app points
    * the hostname at a neighbouring or fixed address (a DNS rule for this app only) and tries again. TLS still
    * checks the certificate against the hostname, so an intercepted connection is never accepted.
+   * Where the service is blocked outright, every address fails: stop after EDGE_BUDGET so the user is not kept
+   * waiting for minutes, and give each address a shorter connection timeout than the first attempt.
    */
   private async viaOtherEdge(base: string, route: string, body: WebRequest, key: string): Promise<WebReply | undefined> {
+    const deadline = Date.now() + EDGE_BUDGET;
     const host = base.replace(/^https:\/\//, '').replace(/:.*$/, '');
     const tried = new Set<string>();
     const candidates: string[] = [];
@@ -106,11 +120,12 @@ export class WebConnection {
     } catch (_) {}
     candidates.push(...EDGE_FALLBACK);
     for (const ip of candidates) {
+      if (Date.now() >= deadline) { break; }
       if (tried.has(ip)) { continue; }
       tried.add(ip);
       try {
         await connection.addCustomDnsRule(host, [ip]);
-        const reply = await this.post(base, route, body, key);
+        const reply = await this.post(base, route, body, key, 5000);
         if (reply.body.startsWith('error code: 10')) { await connection.removeCustomDnsRule(host); continue; }
         return reply;
       } catch (_) {

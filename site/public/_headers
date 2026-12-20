@@ -4,3 +4,6 @@
   Referrer-Policy: no-referrer
 /downloads/*
   Content-Disposition: attachment
+# Screenshots and icons rarely change: browsers reuse them for a day instead of asking again on every visit.
+/img/*
+  Cache-Control: public, max-age=86400

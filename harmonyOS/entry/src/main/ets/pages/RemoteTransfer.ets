@@ -34,7 +34,8 @@ struct RemoteTransfer {
     }catch(e){this.problem=this.explain(e as Error);}finally{this.busy=false;}
   }
   private explain(e: Error): string {
-    return e.message.startsWith('web_err_') ? (this.service?.string(e.message) ?? e.message) : e.message;
+    // Anything else (for example an unreadable reply) is shown as a server problem, not as a raw error text.
+    return this.service?.string(e.message.startsWith('web_err_') ? e.message : 'web_err_server') ?? '';
   }
   private async remove(id: string): Promise<void> {
     const removed = await this.service?.deleteDevice(id);
