@@ -3570,19 +3570,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open this address in a browser and enter the code. Another of your devices can also join with it:"
+            "value": "Scan the QR code with your phone to pair it at once, or open this address in a browser and enter the code. Another of your devices can also join with it:"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"
+            "value": "Escanea el código QR con el móvil para vincularlo al instante, o abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："
+            "value": "用手机扫二维码就能直接配对；也可以在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："
           }
         }
       }

@@ -286,6 +286,15 @@ $('#pairForm').onsubmit=async e=>{
     peers=[];cursor=0;$('#code').value='';$('#notice').textContent='';display();await sync();
   }catch(e){error(e)}
 };
+// The QR code in the Arcus apps opens this page as …/#pair=12345678: pair right away and drop the code from the address.
+function pairFromLink(){
+  const linked=/^#pair=(\d{8})$/.exec(location.hash)?.[1];
+  if(!linked)return;
+  history.replaceState(null,'',location.pathname+location.search);
+  if(session)$('#notice').textContent='这个浏览器已经配对过了。';
+  else{$('#code').value=linked;$('#pairForm').requestSubmit()}
+}
+pairFromLink();addEventListener('hashchange',pairFromLink);
 $('#settings').onclick=()=>{$('#prefs').hidden=!$('#prefs').hidden;display()};
 $('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();$('#prefs').hidden=true;display();$('#notice').textContent='设备名称已保存'}catch(e){error(e)}};
 $('#leave').onclick=async()=>{

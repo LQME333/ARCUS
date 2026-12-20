@@ -159,7 +159,24 @@ final class WebDevices {
     private void showCode()throws Exception{
         active();
         String code=api("code",new JSONObject()).getString("code");
-        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setMessage(link.tr("Open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+    }
+    /** The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself. Always black on white. */
+    private static android.view.View qrView(Context context,String text){
+        boolean[][] m=Qr.encode(text);
+        LinearLayout box=new LinearLayout(context);box.setGravity(android.view.Gravity.CENTER);
+        if(m==null)return box;
+        int quiet=4,cells=m.length+2*quiet,density=Math.round(context.getResources().getDisplayMetrics().density);
+        int scale=Math.max(2,Math.round(200f*density/cells)),size=cells*scale;
+        int[] pixels=new int[size*size];
+        for(int y=0;y<size;y++)for(int x=0;x<size;x++){int mx=x/scale-quiet,my=y/scale-quiet;
+            pixels[y*size+x]=mx>=0&&my>=0&&mx<m.length&&my<m.length&&m[my][mx]?0xff000000:0xffffffff;}
+        ImageView image=new ImageView(context);
+        image.setImageBitmap(android.graphics.Bitmap.createBitmap(pixels,size,size,android.graphics.Bitmap.Config.ARGB_8888));
+        image.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int pad=Math.round(12*context.getResources().getDisplayMetrics().density);
+        box.setPadding(pad,pad,pad,0);box.addView(image,new LinearLayout.LayoutParams(size,size));
+        return box;
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;

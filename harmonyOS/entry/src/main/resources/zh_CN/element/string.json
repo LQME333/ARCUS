@@ -509,7 +509,7 @@
     {"name": "web_pair_expired", "value": "配对码已过期"},
     {"name": "web_pair_hint", "value": "在网页输入，5 分钟内有效，仅可使用一次。"},
     {"name": "web_button", "value": "远程"},
-    {"name": "web_pair_step", "value": "在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："},
+    {"name": "web_pair_step", "value": "用手机扫二维码就能直接配对；也可以在浏览器打开下面的网址，输入配对码。你的另一台设备也可以用这个码加入："},
     {"name": "web_err_cert", "value": "无法安全连接到 Arcus 服务：收到的证书不受信任。网络可能被拦截（代理、抓包或安全软件）。"},
     {"name": "web_err_dns", "value": "找不到 Arcus 服务，请检查网络或 DNS。"},
     {"name": "web_err_timeout", "value": "连接 Arcus 服务超时，请稍后重试。"},

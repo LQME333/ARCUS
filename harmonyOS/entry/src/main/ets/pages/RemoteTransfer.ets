@@ -58,6 +58,11 @@ struct RemoteTransfer {
         Text(this.address).fontFamily('monospace').copyOption(CopyOptions.LocalDevice)}
       Button(this.busy ? $r('app.string.web_pair_busy') : (this.code ? $r('app.string.web_pair_new') : $r('app.string.web_pair_show')), { type: ButtonType.Capsule })
         .fontColor(Color.White).backgroundColor(Color.Transparent).linearGradient({ angle: 135, colors: [['#FF8A3D', 0], ['#8B5CF6', 1]] }).opacity(this.busy ? 0.6 : 1).enabled(!this.busy).onClick(():void=>{void this.generate();})
+      if(this.code && this.now<this.expires){
+        // The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself.
+        QRCode(this.address+'/#pair='+this.code).color(Color.Black).backgroundColor(Color.White).width(184).height(184)
+          .padding(10).borderRadius(14).accessibilityLevel('no').alignSelf(ItemAlign.Center)
+      }
       if(this.code){Text(this.now<this.expires?this.code:(this.service?.string('web_pair_expired') ?? '')).fontSize(32).fontColor($r('app.color.ink'))
         Text($r('app.string.web_pair_hint')).fontSize(14).fontColor($r('app.color.muted'))}
       ForEach(this.peers,(p:Peer)=>{

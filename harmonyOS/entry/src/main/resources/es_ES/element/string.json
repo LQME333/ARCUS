@@ -509,7 +509,7 @@
     {"name": "web_pair_expired", "value": "El código ha caducado"},
     {"name": "web_pair_hint", "value": "Escríbelo en la web antes de 5 minutos. Solo sirve una vez."},
     {"name": "web_button", "value": "Web"},
-    {"name": "web_pair_step", "value": "Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"},
+    {"name": "web_pair_step", "value": "Escanea el código QR con el móvil para vincularlo al instante, o abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con él:"},
     {"name": "web_err_cert", "value": "No se pudo conectar de forma segura al servicio Arcus: el certificado no es de confianza. Esta red puede estar interceptando el tráfico."},
     {"name": "web_err_dns", "value": "No se encuentra el servicio Arcus. Revisa la red o el DNS."},
     {"name": "web_err_timeout", "value": "El servicio Arcus tardó demasiado en responder. Inténtalo más tarde."},

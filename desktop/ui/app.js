@@ -22,7 +22,7 @@ const TEXT = {
     background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
     web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB，服务器保留 7 天）。',
     web_ticket: '加入你的另一台设备（可选）', web_register: '开始', web_ticket_hint: '直接点「开始」即可。如果你已在另一台设备上用过远程，可以输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。',
-    web_step: '在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
+    web_step: '用手机扫二维码就能直接配对；也可以在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：', copy: '复制', copied: '已复制', open: '打开', web_new_code: '换一个码',
     web_expires: '%s 后失效，仅可使用一次', web_expired: '配对码已过期，请换一个码', web_paired: '已配对的网页设备', web_none: '还没有配对的网页设备。',
     web_cert: '无法安全连接到 Arcus 服务：收到的证书不受信任。这台电脑的网络可能被拦截（代理、抓包或安全软件）。',
     web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
@@ -50,7 +50,7 @@ const TEXT = {
     background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
     web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno; el servidor los guarda 7 días).',
     web_ticket: 'Unirse a otro de tus dispositivos (opcional)', web_register: 'Empezar', web_ticket_hint: 'Pulsa «Empezar». Si ya usas la web en otro dispositivo, introduce el código de 8 cifras que muestra para compartir los mismos dispositivos web.',
-    web_step: 'Abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con este código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
+    web_step: 'Escanea el código QR con el móvil para vincularlo al instante, o abre esta dirección en el navegador e introduce el código. Otro de tus dispositivos también puede unirse con este código:', copy: 'Copiar', copied: 'Copiado', open: 'Abrir', web_new_code: 'Otro código',
     web_expires: 'Caduca en %s · un solo uso', web_expired: 'El código caducó; pide otro', web_paired: 'Dispositivos web vinculados', web_none: 'Aún no hay dispositivos web vinculados.',
     web_cert: 'No se pudo conectar de forma segura al servicio Arcus: el certificado recibido no es de confianza. La red de este ordenador podría estar interceptada (proxy, captura de tráfico o software de seguridad).',
     web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
@@ -78,7 +78,7 @@ const TEXT = {
     background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
     web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each; the server keeps them for 7 days).',
     web_ticket: 'Join another of your devices (optional)', web_register: 'Start', web_ticket_hint: 'Just press Start. If you already use the web feature on another device, enter the 8-digit code it shows so both share the same web devices.',
-    web_step: 'Open this address in the browser and enter the code. Another of your devices can also join with this code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
+    web_step: 'Scan the QR code with your phone to pair it at once, or open this address in the browser and enter the code. Another of your devices can also join with this code:', copy: 'Copy', copied: 'Copied', open: 'Open', web_new_code: 'New code',
     web_expires: 'Expires in %s · single use', web_expired: 'The code expired; get a new one', web_paired: 'Paired web devices', web_none: 'No web devices paired yet.',
     web_cert: 'Couldn’t connect securely to the Arcus service: the certificate received isn’t trusted. This computer’s network may be intercepted (proxy, traffic capture or security software).',
     web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
@@ -608,17 +608,29 @@ function drawWebList() {
     return li;
   }));
 }
+// The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself. Drawn as one SVG path (no inline styles).
+function drawQr(box, text) {
+  if (!text) { box.replaceChildren(); return; }
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), m = 2, ns = 'http://www.w3.org/2000/svg';
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', `0 0 ${n + 2 * m} ${n + 2 * m}`); svg.setAttribute('shape-rendering', 'crispEdges');
+  path.setAttribute('d', d); path.setAttribute('fill', '#000'); svg.append(path); box.replaceChildren(svg);
+}
 async function newCode() {
-  $('#pairCode').textContent = '···· ····'; $('#codeExpiry').textContent = '';
+  $('#pairCode').textContent = '···· ····'; $('#codeExpiry').textContent = ''; drawQr($('#pairQr'), '');
   const r = await window.arcus.webCode();
   if (!r.ok) { $('#webError').textContent = /^web_/.test(r.error) ? t(r.error) : r.error; return; }
   $('#webError').textContent = '';
   $('#pairCode').textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
+  drawQr($('#pairQr'), state.web.site + '/#pair=' + r.code);
   codeExpires = r.expires || Date.now() + 300000;
   clearInterval(codeTimer);
   const tick = () => {
     const left = Math.max(0, codeExpires - Date.now());
-    if (!left) { clearInterval(codeTimer); $('#codeExpiry').textContent = t('web_expired'); $('#pairCode').textContent = '···· ····'; return; }
+    if (!left) { clearInterval(codeTimer); $('#codeExpiry').textContent = t('web_expired'); $('#pairCode').textContent = '···· ····'; drawQr($('#pairQr'), ''); return; }
     const s = Math.ceil(left / 1000);
     $('#codeExpiry').textContent = t('web_expires', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   };

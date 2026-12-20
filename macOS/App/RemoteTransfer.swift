@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
 import CryptoKit
+import CoreImage.CIFilterBuiltins
+import AppKit
 private typealias RemoteViewState<Value> = SwiftUI.State<Value>
 
 /// `online`: the browser is open now (the service heard from it in the last 75 s). It can be messaged either way.
@@ -144,6 +146,15 @@ final class WebConnection {
     }
 }
 
+/// The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself.
+func pairingQR(_ text: String) -> NSImage? {
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(text.utf8); filter.correctionLevel = "M"
+    guard let output = filter.outputImage,
+          let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
+    return NSImage(cgImage: image, size: NSSize(width: output.extent.width, height: output.extent.height))
+}
+
 extension View {
     /// Asks twice before a device and its local data are deleted.
     func confirmDeviceDeletion(_ isPresented: Binding<Bool>, web: Bool, perform: @escaping () -> Void) -> some View {
@@ -208,6 +219,10 @@ struct RemoteTransferView: View {
             if !web.code.isEmpty {
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     if tick.date < web.expires {
+                        if let qr = pairingQR(web.base + "/#pair=" + web.code) {
+                            Image(nsImage: qr).interpolation(.none).resizable().frame(width:168,height:168)
+                                .padding(8).background(.white,in:RoundedRectangle(cornerRadius:14)).accessibilityHidden(true)
+                        }
                         Text(web.code).font(.largeTitle.monospacedDigit()).textSelection(.enabled)
                         Text("web_code_hint").font(.caption)
                     } else { Text("web_code_expired") }

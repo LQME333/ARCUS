@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data: file:">
 <title>Arcus</title>
 <link rel="stylesheet" href="style.css">
+<script defer src="vendor/qrcode.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -111,8 +112,9 @@
     <p class="muted small" data-t="web_ticket_hint">直接点「开始」即可。如果你已在另一台设备上用过远程，可以输入那台设备显示的 8 位配对码，两台设备就会共用同一组网页设备。</p>
   </div>
   <div id="pairing" hidden>
-    <p data-t="web_step">在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：</p>
+    <p data-t="web_step">用手机扫二维码就能直接配对；也可以在浏览器打开下面的网址，输入配对码。你的另一台设备也可以输入这个码加入：</p>
     <div class="site"><code id="siteUrl"></code><button class="ghost small" id="copySite" data-t="copy">复制</button><button class="ghost small" id="openSite" data-t="open">打开</button></div>
+    <div class="qr" id="pairQr" aria-hidden="true"></div>
     <div class="code" id="pairCode">···· ····</div>
     <p class="muted small center" id="codeExpiry"></p>
     <div class="row center"><button class="ghost" id="newCode" data-t="web_new_code">换一个码</button></div>

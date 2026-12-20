@@ -44,5 +44,11 @@ try{
  let dialogs=0;page.on('dialog',d=>{dialogs++;d.accept()});
  await page.locator('#leave').click();await page.locator('#pair:visible').waitFor();
  assert.equal(dialogs,2);assert.equal((await api('state',{},device.secret)).peers.length,0);
- console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete');
+ // The QR code in the apps opens …/#pair=<code>: the browser pairs by itself and the code leaves the address bar.
+ await page.goto('about:blank');await page.goto(base+'/#pair='+(await api('code',{},device.secret)).code);
+ await page.locator('#workspace:visible').waitFor();assert.equal(await page.evaluate(()=>location.hash),'');
+ assert.equal((await api('state',{},device.secret)).peers.length,1);
+ await page.goto(base+'/#pair='+(await api('code',{},device.secret)).code);
+ await page.getByText('这个浏览器已经配对过了。',{exact:true}).waitFor();assert.equal((await api('state',{},device.secret)).peers.length,1);
+ console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete, QR link pairing');
 }finally{await ctx?.close();child.kill();await once(child,'exit');await rm(dir,{recursive:true})}
