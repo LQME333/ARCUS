@@ -3,7 +3,7 @@ const http = require('http'), net = require('net'), fs = require('fs'), crypto =
 const kit = require('./kit.cjs');
 const { TMP, check, until, sha, port, openPorts, load, P, io, info, node, sampleFiles } = kit;
 (async () => {
-  await openPorts('a', 'b', 'c', 'd', 'chunked', 'broken', 'nobody');
+  await openPorts('a', 'b', 'c', 'd', 'nobody');
   const { HttpClient } = load('network/Http'), { Phase } = load('model/Protocol');
   const ok = phase => phase === Phase.Complete, set = sampleFiles();
   const a = await node('a', port.a), b = await node('b', port.b);
@@ -35,39 +35,6 @@ const { TMP, check, until, sha, port, openPorts, load, P, io, info, node, sample
   const gone = { info: info('gone', port.nobody), host: '127.0.0.1', online: true };
   r = await a.files.send([set[2]], gone);
   check(!ok(r) && a.log.at(-1).phase === Phase.Failed && !a.files.active, 'peer vanished: Failed, not stuck');
-  // A LocalSend-like server that answers with Transfer-Encoding: chunked (Node does when no length is given)
-  const got = {};
-  const ls = http.createServer((q, s) => {
-    const u = new URL(q.url, 'http://x'), d = [];
-    q.on('data', x => d.push(x));
-    q.on('end', () => {
-      if (u.pathname.endsWith('prepare-upload')) {
-        const j = JSON.parse(Buffer.concat(d));
-        s.write('{"sessionId":"s1",');
-        s.write('"files":' + JSON.stringify(Object.fromEntries(Object.keys(j.files).map(k => [k, 't']))));
-        s.end('}');
-      }
-      else {
-        got[u.searchParams.get('fileId')] = Buffer.concat(d);
-        s.writeHead(200);
-        s.write('');
-        s.end();
-      }
-    });
-  }).listen(port.chunked, '127.0.0.1');
-  await until(() => ls.listening);
-  r = await a.files.send([set[1], set[0]], { info: info('ls', port.chunked), host: '127.0.0.1' });
-  check(ok(r) && Object.values(got).some(x => crypto.createHash('sha256').update(x).digest('hex') === sha(P(set[1]))), 'chunked replies: file delivered whole');
-  const bad = net.createServer(s => s.once('data', () => s.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nx'))).listen(port.broken, '127.0.0.1');
-  await until(() => bad.listening);
-  let e;
-  try {
-    await HttpClient.post({ info: info('bad', port.broken), host: '127.0.0.1' }, 'register', '{}', 1000);
-  }
-  catch (x) {
-    e = x;
-  }
-  check(e && e.status >= 400, 'malformed chunked reply is refused');
   {
     const d = await node('d', port.d);
     const boot = { info: info('x', 1), files: { f1: { id: 'f1', fileName: 'last.txt', size: 3, fileType: 'text/plain' } } };

@@ -5,8 +5,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // ---- Text in three languages, same wording as the Mac and Android apps ----
 const TEXT = {
   zh: {
-    took_none: '对方没有接收任何文件', took_some: '对方只接收了部分文件', pin_required: '对方设备要求输入 PIN 码，请在那台设备的 LocalSend 设置中关闭 PIN 码后重试',
-    secure_failed: '无法与对方设备建立安全连接，请在那台设备上重新打开 LocalSend 后重试', unreachable: '连不上对方设备，请确认它在同一 Wi-Fi 中并打开着 Arcus', file_unreadable: '无法读取文件，它可能已被移动、没有权限或正被其他程序占用', no_folders: '不能直接发送文件夹，请先压缩成 ZIP', too_long: '消息太长，请分段发送', save_failed: '无法保存，请检查磁盘空间和文件夹权限',
+    took_none: '对方没有接收任何文件', took_some: '对方只接收了部分文件',
+    unreachable: '连不上对方设备，请确认它在同一 Wi-Fi 中并打开着 Arcus', file_unreadable: '无法读取文件，它可能已被移动、没有权限或正被其他程序占用', no_folders: '不能直接发送文件夹，请先压缩成 ZIP', too_long: '消息太长，请分段发送', save_failed: '无法保存，请检查磁盘空间和文件夹权限',
     folder_missing: '无法打开保存位置，请在设置中重新选择', receive_partial: '没有收完 %s 发来的文件（%s/%s）', receive_disk: '无法保存 %s 发来的文件，请检查保存位置和磁盘空间', web_err_expired: '附件已过期，服务器只保留 7 天。',
     update_unpacking: '下载完成，正在解压…', update_waiting: '下载完成。正在传输文件，传输结束后 Arcus 会自动更新并重新打开。', update_space: '磁盘空间不足，无法下载更新。请清理后重试',
     update_blocked: '更新已下载，但无法解压或启动，可能被安全软件拦截或磁盘空间不足。当前版本没有改动，可以稍后重试，或点「查看更新内容」手动下载。',
@@ -42,8 +42,8 @@ const TEXT = {
     port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
   },
   es: {
-    took_none: 'El otro dispositivo no aceptó ningún archivo', took_some: 'El otro dispositivo solo aceptó algunos archivos', pin_required: 'El otro dispositivo pide un PIN; desactívalo en los ajustes de LocalSend de ese dispositivo e inténtalo de nuevo',
-    secure_failed: 'No se pudo establecer una conexión segura con el otro dispositivo; vuelve a abrir LocalSend en él e inténtalo de nuevo', unreachable: 'No se pudo conectar con el otro dispositivo; comprueba que está en la misma Wi‑Fi con Arcus abierto', file_unreadable: 'No se pudo leer el archivo: quizá se movió, no tienes permiso o lo usa otro programa', no_folders: 'No se pueden enviar carpetas; comprímelas antes en un ZIP', too_long: 'El mensaje es demasiado largo; envíalo en partes', save_failed: 'No se pudo guardar; revisa el espacio en disco y los permisos de la carpeta',
+    took_none: 'El otro dispositivo no aceptó ningún archivo', took_some: 'El otro dispositivo solo aceptó algunos archivos',
+    unreachable: 'No se pudo conectar con el otro dispositivo; comprueba que está en la misma Wi‑Fi con Arcus abierto', file_unreadable: 'No se pudo leer el archivo: quizá se movió, no tienes permiso o lo usa otro programa', no_folders: 'No se pueden enviar carpetas; comprímelas antes en un ZIP', too_long: 'El mensaje es demasiado largo; envíalo en partes', save_failed: 'No se pudo guardar; revisa el espacio en disco y los permisos de la carpeta',
     folder_missing: 'No se pudo abrir la carpeta de destino; elige otra en Ajustes', receive_partial: 'No llegaron todos los archivos de %s (%s de %s)', receive_disk: 'No se pudieron guardar los archivos de %s; revisa la carpeta de destino y el espacio en disco', web_err_expired: 'El archivo ha caducado: el servicio los guarda 7 días.',
     update_unpacking: 'Descarga completa. Descomprimiendo…', update_waiting: 'Descarga completa. Hay una transferencia en curso: cuando termine, Arcus se actualizará y se abrirá de nuevo.', update_space: 'No hay espacio en disco para descargar la actualización; libera espacio e inténtalo de nuevo',
     update_blocked: 'La actualización se descargó, pero no se pudo descomprimir o iniciar: quizá la bloqueó un programa de seguridad o falta espacio en disco. La versión actual no ha cambiado; inténtalo más tarde o descárgala desde «Ver novedades».',
@@ -79,8 +79,8 @@ const TEXT = {
     port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
   },
   en: {
-    took_none: 'The other device took no files', took_some: 'The other device took only some of the files', pin_required: 'The other device asks for a PIN; turn it off in LocalSend’s settings on that device and try again',
-    secure_failed: 'Couldn’t make a secure connection to the other device; reopen LocalSend on it and try again', unreachable: 'Couldn’t reach the other device; check that it is on the same Wi‑Fi with Arcus open', file_unreadable: 'Couldn’t read the file: it may have been moved, need permission or be in use by another program', no_folders: 'Folders can’t be sent; compress them into a ZIP first', too_long: 'The message is too long; send it in parts', save_failed: 'Couldn’t save; check the disk space and the folder’s permissions',
+    took_none: 'The other device took no files', took_some: 'The other device took only some of the files',
+    unreachable: 'Couldn’t reach the other device; check that it is on the same Wi‑Fi with Arcus open', file_unreadable: 'Couldn’t read the file: it may have been moved, need permission or be in use by another program', no_folders: 'Folders can’t be sent; compress them into a ZIP first', too_long: 'The message is too long; send it in parts', save_failed: 'Couldn’t save; check the disk space and the folder’s permissions',
     folder_missing: 'Couldn’t open the save folder; choose another one in Settings', receive_partial: 'Not all files from %s arrived (%s of %s)', receive_disk: 'Couldn’t save the files from %s; check the save folder and the disk space', web_err_expired: 'The attachment has expired: the service keeps files for 7 days.',
     update_unpacking: 'Download complete. Unpacking…', update_waiting: 'Download complete. A transfer is in progress: when it ends, Arcus will update and reopen.', update_space: 'Not enough disk space to download the update; free some space and try again',
     update_blocked: 'The update was downloaded but couldn’t be unpacked or started: security software may have blocked it, or the disk is full. Your current version is unchanged; try again later or download it from “What’s new”.',
@@ -153,9 +153,8 @@ const toast = text => {
 };
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 const explain = e => /^web_/.test(e || '') ? t(e) : e;
-const failure = e => /^web_/.test(e || '') ? t(e) : e === 'busy' || e === '409' ? t('busy') : e === '403' ? t('declined') : e === '401' ? t('pin_required') : e === 'offline' ? t('offline_toast')
+const failure = e => /^web_/.test(e || '') ? t(e) : e === 'busy' || e === '409' ? t('busy') : e === '403' ? t('declined') : e === 'offline' ? t('offline_toast')
   : e === 'length' ? t('too_long') : e === 'folder' ? t('no_folders')
-  : /^(secure_failed|ERR_SSL|EPROTO)/.test(e || '') ? t('secure_failed')
   : /^(unreachable|ECONN|EHOST|ENET|ETIMEDOUT|EPIPE|timeout|socket hang up|aborted|chat$)/.test(e || '') ? t('unreachable')
   : /^(ENOENT|EACCES|EPERM|EBUSY|EIO|UNKNOWN|file$)/.test(e || '') ? t('file_unreadable') : t('failed', e);
 const wide = () => matchMedia('(min-width: 820px)').matches;

@@ -20,7 +20,6 @@ import { privacyManager } from '@kit.AppGalleryKit';
 import { DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, ROOT, Transfer, text, utf8,
   ipv4, readDevice, safeName, validName } from '../model/Protocol';
 import { ClipboardChannel, ClipboardResult } from '../network/ClipboardChannel';
-import { ClientCertificate } from '../network/Certificate';
 import { Discovery } from '../network/Discovery';
 import { LocalizedStrings } from './LocalizedStrings';
 import { FileTransfer, mimeType } from '../network/FileTransfer';
@@ -178,7 +177,6 @@ export class Runtime {
     this.context = context;
     this.preferences = preferences.getPreferencesSync(context, { name: 'arcus' });
     this.web = new WebConnection(this.preferences);
-    ClientCertificate.setFolder(context.filesDir);
     this.conversations = new ConversationStore(context.filesDir + '/Conversations');
     try { this.chatContacts = JSON.parse(this.preferences.getSync('chatContacts', '[]') as string) as ChatContact[]; }
     catch (_) {}
@@ -1138,7 +1136,7 @@ export class Runtime {
     if (!peer || !validChat(message)) { return false; }
     try {
       const answer = await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 4000);
-      const remote = readDevice(JSON.parse(text(answer)) as DeviceInfo, peer);
+      const remote = readDevice(JSON.parse(text(answer)) as DeviceInfo);
       if (remote.fingerprint !== peerID || remote.arcusChat !== true) { return false; }
       await HttpClient.post(peer, CHAT_ROUTE, JSON.stringify(message), 8000);
       await this.storeChat(message, peerID, true);
@@ -1387,9 +1385,7 @@ export class Runtime {
       case Phase.Busy: return { error: 'transfer_busy', unsent: unsent };
       case Phase.Nothing: return { error: 'transfer_nothing', unsent: unsent };
       case Phase.Partial: return { error: 'transfer_partial', unsent: unsent };
-      case Phase.Pin: return { error: 'transfer_pin', unsent: unsent };
       case Phase.TooMany: return { error: 'transfer_too_many', unsent: unsent };
-      case Phase.Insecure: return { error: 'transfer_insecure', unsent: unsent };
       default: return { error: 'transfer_failed', unsent: unsent };
     }
   }

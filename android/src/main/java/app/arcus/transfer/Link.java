@@ -30,7 +30,7 @@ final class Link {
     final Map<String,Peer> peers = new ConcurrentHashMap<>();
     final ExecutorService jobs = Executors.newFixedThreadPool(4);
     final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
-    /** Enough for the 30 files of one transfer all at once (LocalSend sends several in parallel), and for the rest. */
+    /** Enough for the 30 files of one transfer all at once (they may come in parallel), and for the rest. */
     final ThreadPoolExecutor workers = new ThreadPoolExecutor(0,40,30,TimeUnit.SECONDS,new SynchronousQueue<>());
     volatile Home ui;
     volatile boolean background, sending;
@@ -49,7 +49,6 @@ final class Link {
     private final LinkedHashMap<String, Offer> receipts = new LinkedHashMap<>();
     final String fingerprint;
     final Clipboard clipboard;
-    private final LanTls tls;
     final Chats chats;
     final WebDevices web;
     /** Conversations with messages the user has not opened yet. */
@@ -64,14 +63,12 @@ final class Link {
     static String id(){ return UUID.randomUUID().toString(); }
     static class Peer {
         final String host,name,id; final int port,icon; final boolean chat; final long seen=SystemClock.elapsedRealtime();
-        /** Official LocalSend uses HTTPS by default; its fingerprint is then that of its certificate (see LanTls). */
-        final boolean tls;
-        Peer(String h,JSONObject j){host=h; name=text(j,"alias");port=j.optInt("port",PORT);tls=text(j,"protocol").equals("https");id=id(j);chat=j.optBoolean("arcusChat");
+        Peer(String h,JSONObject j){host=h; name=text(j,"alias");port=j.optInt("port",PORT);id=text(j,"fingerprint");chat=j.optBoolean("arcusChat");
             icon=iconFor(kind(j));}
         static String kind(JSONObject j){String k=text(j,"arcusFormFactor");return k.isEmpty()?text(j,"deviceType"):k;}
-        /** Certificate fingerprints are hexadecimal: LocalSend and the certificate itself may differ in upper and lower case. */
-        static String id(JSONObject j){String f=text(j,"fingerprint");return text(j,"protocol").equals("https")?f.toLowerCase(Locale.ROOT):f;}
-        /** An optional text: LocalSend sends some of them as null, which optString turns into the word "null". */
+        /** Only Arcus devices say this. LocalSend uses the same port and group and is left out. */
+        static boolean arcus(JSONObject j){return j.optBoolean("arcusChat");}
+        /** An optional text: null in the message would otherwise become the word "null". */
         static String text(JSONObject j,String key){return j.isNull(key)?"":j.optString(key);}
         /** Same device icons on every platform; also used for offline devices from their remembered kind. */
         static int iconFor(String kind){
@@ -122,7 +119,6 @@ final class Link {
         context=c;prefs=c.getSharedPreferences("arcus",0);
         fingerprint=prefs.getString("fingerprint",id());prefs.edit().putString("fingerprint",fingerprint).apply();
         clipboard = new Clipboard(this);
-        tls = new LanTls(c.getNoBackupFilesDir());
         chats = new Chats(c);
         unread.addAll(prefs.getStringSet("unread",Collections.emptySet()));
         web = new WebDevices(this);
@@ -140,15 +136,6 @@ final class Link {
         String l=prefs.getString("lang","");if(l.isEmpty())l=Locale.getDefault().getLanguage();
         return l.equals("zh")?zh:l.equals("es")?es:en;
     }
-    /**
-     * Who sends the files. Over HTTPS LocalSend refuses them unless this is the fingerprint of the certificate; everywhere
-     * else, also when registering over HTTPS, it is the usual one, or LocalSend would list this device twice.
-     */
-    private JSONObject sender(boolean secure)throws Exception{
-        JSONObject me=identity();if(secure)me.put("fingerprint",LanTls.fingerprint(tls.identity().certificate).toUpperCase(Locale.ROOT));return me;
-    }
-    /** Whether the fingerprint is one of the two this device goes by. */
-    private boolean self(String f){return f.equals(fingerprint)||tls.own(f);}
     JSONObject identity()throws Exception{return new JSONObject().put("alias",prefs.getString("alias",Build.MODEL)).put("version","2.0").put("deviceType","mobile").put("arcusFormFactor",context.getResources().getConfiguration().smallestScreenWidthDp>=600?"tablet":"phone").put("arcusChat",true).put("deviceModel",Build.MODEL).put("fingerprint",fingerprint).put("protocol","http").put("port",httpPort).put("download",false);}
     void changed(){Home h=ui;if(h!=null)h.refresh();}
     void report(String s){status=s;changed();}
@@ -244,17 +231,15 @@ final class Link {
     }
     /** The device as it is now listed, or null when it is not one Arcus can talk to. */
     Peer remember(InetAddress address,JSONObject j){
-        String f=Peer.id(j),protocol=Peer.text(j,"protocol");int port=j.optInt("port");boolean tls=protocol.equals("https");
-        if(!local(address)||f.isEmpty()||self(f)||!(tls||protocol.isEmpty()||protocol.equals("http"))||!Peer.text(j,"version").matches("2(\\.\\d+)*")||port<1||port>65535||tls&&!f.matches("[0-9a-f]{64}"))return null;
-        // While a device is known over HTTPS nobody can move it to plain HTTP by announcing its fingerprint.
-        if(!tls){Peer safe=peers.get(f.toLowerCase(Locale.ROOT));if(safe!=null&&safe.tls)return null;}
+        String f=Peer.text(j,"fingerprint");int port=j.optInt("port");
+        if(!Peer.arcus(j)||!local(address)||f.isEmpty()||f.equals(fingerprint)||!Peer.text(j,"protocol").equals("http")||!Peer.text(j,"version").equals("2.0")||port<1||port>65535)return null;
         String kind=Peer.kind(j);if(!kind.equals(prefs.getString("kind:"+f,"")))prefs.edit().putString("kind:"+f,kind).apply(); // icon while offline
-        String where=address.getHostAddress()+":"+port;if(!tls&&!where.equals(prefs.getString("addr:"+f,"")))prefs.edit().putString("addr:"+f,where).apply(); // reached directly when multicast is lost
+        String where=address.getHostAddress()+":"+port;if(!where.equals(prefs.getString("addr:"+f,"")))prefs.edit().putString("addr:"+f,where).apply(); // reached directly when multicast is lost
         Peer now=new Peer(address.getHostAddress(),j),old=peers.put(f,now);if(old==null||!old.name.equals(now.name))changed();
         return now;
     }
     /** Multicast often gets lost on Wi-Fi (power saving, routers that filter it), so the other device looks offline
-     *  although it is on. Like LocalSend, also ask known devices directly over HTTP at their last address and,
+     *  although it is on. Also ask known devices directly over HTTP at their last address and,
      *  when that fails, every address of the local /24 network on the standard port. */
     private final ExecutorService probes=Executors.newFixedThreadPool(24,r->{Thread t=new Thread(r,"Arcus probe");t.setDaemon(true);return t;});
     private long lastProbe,lastScan;
@@ -268,7 +253,7 @@ final class Link {
             if(colon<1){missing|=p==null;continue;}
             String host=where.substring(0,colon);int port;try{port=Integer.parseInt(where.substring(colon+1));}catch(NumberFormatException e){continue;}
             if(p==null)missing=true;
-            probes.execute(()->probe(host,port,null,1500));
+            probes.execute(()->probe(host,port,1500));
         }
         // An offline contact may have a new address: scan the network, at most once a minute, and only while Arcus is
         // on screen (in background reception others find this device; 254 connections a minute would only cost battery).
@@ -281,31 +266,24 @@ final class Link {
             for(int i=1;i<255;i++){
                 if(i==self)continue;
                 String host=(b[0]&255)+"."+(b[1]&255)+"."+(b[2]&255)+"."+i;
-                probes.execute(()->probe(host,PORT,null,400));
+                probes.execute(()->probe(host,PORT,400));
             }
         }
     }
-    /** An HTTP(S) connection to a device on the local network; pin is its certificate's fingerprint, or null for plain HTTP. */
-    private HttpURLConnection open(String host,int port,String pin,String route)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(pin==null?"http":"https",host,port,ROOT+route).openConnection(Proxy.NO_PROXY);
-        if(pin!=null)tls.pin(c,pin);
-        return c;
+    /** A connection to a device on the local network. */
+    private HttpURLConnection open(String host,int port,String route)throws Exception{
+        return (HttpURLConnection)new URL("http",host,port,ROOT+route).openConnection(Proxy.NO_PROXY);
     }
-    private void probe(String host,int port,String pin,int connectTimeout){
+    private void probe(String host,int port,int connectTimeout){
         try{
             byte[] me=identity().toString().getBytes(StandardCharsets.UTF_8);
-            HttpURLConnection c=open(host,port,pin,"register");
+            HttpURLConnection c=open(host,port,"register");
             try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(connectTimeout);c.setReadTimeout(3000);c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(me.length);
                 try(OutputStream out=c.getOutputStream()){out.write(me);}
                 if(c.getResponseCode()!=200)return;
                 try(InputStream in=c.getInputStream()){byte[] body=read(in,Math.min(Math.max(c.getContentLength(),0),65536));
                     if(body.length==0){ByteArrayOutputStream all=new ByteArrayOutputStream();byte[] buf=new byte[2048];int k;while((k=in.read(buf))>0&&all.size()<65536)all.write(buf,0,k);body=all.toByteArray();}
-                    // LocalSend answers without the port and protocol, which are the ones just used; over HTTPS the
-                    // certificate says who it is, not the text of the answer.
-                    JSONObject j=new JSONObject(new String(body,StandardCharsets.UTF_8));
-                    if(j.optInt("port")==0)j.put("port",port);
-                    if(pin!=null)j.put("protocol","https").put("fingerprint",pin);else if(Peer.text(j,"protocol").isEmpty())j.put("protocol","http");
-                    remember(InetAddress.getByName(host),j);}
+                    remember(InetAddress.getByName(host),new JSONObject(new String(body,StandardCharsets.UTF_8)));}
             }finally{c.disconnect();}
         }catch(Exception ignored){}
     }
@@ -324,12 +302,12 @@ final class Link {
             DatagramPacket pkt=new DatagramPacket(new byte[4096],4096);ms.receive(pkt);
             JSONObject j=new JSONObject(new String(pkt.getData(),0,pkt.getLength(),StandardCharsets.UTF_8));
             Peer p=remember(pkt.getAddress(),j);
-            if(!self(j.optString("fingerprint"))&&j.optBoolean("announce")&&local(pkt.getAddress())){
+            if(p!=null&&j.optBoolean("announce")){
                 announce(false);
-                // Also answer over HTTP like LocalSend: multicast replies get lost on some Wi-Fi and in virtual machines.
+                // Also answer over HTTP: multicast replies get lost on some Wi-Fi and in virtual machines.
                 // Not on the jobs threads: a few computers whose firewall drops the answer (6 s each, asked again every 5 s)
                 // kept all of them busy, and nothing the user pressed was done any more.
-                if(p!=null)probes.execute(()->probe(p.host,p.port,p.tls?p.id:null,1500));
+                probes.execute(()->probe(p.host,p.port,1500));
             }
         }catch(Exception ignored){}
     }
@@ -379,23 +357,26 @@ final class Link {
             try{
                 String[] lines=headers(in).split("\r\n");String[] first=lines[0].split(" ");
                 Uri url=Uri.parse(first[1]);String path=url.getPath();if(!first[0].equals("POST")||path==null||!path.startsWith(ROOT)){reply(out,404,"");return;}
-                long length=-1;boolean expect=false,chunked=false;
+                long length=-1;boolean expect=false;
                 for(int i=1;i<lines.length;i++){String line=lines[i];int k=line.indexOf(':');String key=k<0?line:line.substring(0,k),v=line.substring(k+1).trim();
                     // A header written so that another program could read a different length in it is refused.
                     if(key.isEmpty()||key.chars().anyMatch(c->c<=32))throw new IOException("Invalid header");
                     if(key.equalsIgnoreCase("Content-Length")){if(length>=0||!v.matches("[0-9]{1,18}"))throw new IOException("Invalid length");length=Long.parseLong(v);}
                     if(key.equalsIgnoreCase("Expect"))expect=v.equalsIgnoreCase("100-continue");
-                    if(key.equalsIgnoreCase("Transfer-Encoding")){if(chunked||!v.equalsIgnoreCase("chunked"))throw new IOException("Unknown encoding");chunked=true;}
+                    if(key.equalsIgnoreCase("Transfer-Encoding"))throw new IOException("Unknown encoding");
                 }
-                if(chunked&&length>=0)throw new IOException("Two lengths");
-                if(!chunked&&length<0)length=0;
+                if(length<0)length=0;
                 String route=path.substring(ROOT.length()),host=s.getInetAddress().getHostAddress();
-                if(route.equals("upload")){upload(host,url,length,expect,chunked?new Chunked(in):in,out);return;}
+                if(route.equals("upload")){upload(host,url,length,expect,in,out);return;}
                 if(length>65536)throw new IOException();
                 if(expect)out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes());
-                byte[] body=chunked?all(new Chunked(in)):read(in,(int)length);
-                if(route.equals("register")){remember(s.getInetAddress(),new JSONObject(new String(body,StandardCharsets.UTF_8)));reply(out,200,identity().toString());}
-                else if(route.equals("prepare-upload"))prepare(host,new JSONObject(new String(body,StandardCharsets.UTF_8)),s,in,out);
+                byte[] body=read(in,(int)length);
+                if(route.equals("register")){JSONObject who=new JSONObject(new String(body,StandardCharsets.UTF_8));
+                    if(!Peer.arcus(who)){reply(out,403,"");return;}
+                    remember(s.getInetAddress(),who);reply(out,200,identity().toString());}
+                else if(route.equals("prepare-upload")){JSONObject offered=new JSONObject(new String(body,StandardCharsets.UTF_8));
+                    if(!Peer.arcus(offered.getJSONObject("info"))){reply(out,403,"");return;}
+                    prepare(host,offered,s,in,out);}
                 else if(route.equals("upload-status"))reply(out,200,receipt(host,url).toString());
                 else if(route.equals("arcus-chat"))reply(out,receiveChat(host,new JSONObject(new String(body,StandardCharsets.UTF_8))),"");
                 else if(route.equals("cancel")){
@@ -460,21 +441,19 @@ final class Link {
         return file;
     }
 
-    /** length: -1 when the request does not say it (see Chunked); the body must then end where the file does. */
     void upload(String host, Uri uri, long length, boolean expect, InputStream in, OutputStream out) throws Exception {
         String key = uri.getQueryParameter("fileId");
         Offer current;
         JSONObject file;
         Part part;
         long offset, size;
-        boolean open;
         synchronized (this) {
             current = offer;
             if (current == null || !current.host.equals(host) ||
                 !current.session.equals(uri.getQueryParameter("sessionId")) || !current.tokens.has(key) ||
                 !current.tokens.getString(key).equals(uri.getQueryParameter("token")) ||
                 (!current.auto && !current.approved)) { reply(out,403,""); return; }
-            // Arcus sends one file after another, in pieces; LocalSend sends several at the same time, each one whole.
+            // One file after another when they come in pieces.
             part = current.parts.get(key);
             if (current.completed.containsKey(key) || (part != null ? part.busy : current.chunked && !current.parts.isEmpty())) {
                 reply(out,409,""); return; }
@@ -484,9 +463,7 @@ final class Link {
             String expectedOffset = current.chunked ? Long.toString(offset) : null;
             if (!Objects.equals(expectedOffset, uri.getQueryParameter("arcusOffset"))) throw new IOException("Invalid upload offset");
             long expected = current.chunked ? Math.min(CHUNK, size-offset) : size;
-            if (length >= 0 && length != expected) throw new IOException("Invalid upload size");
-            open = length < 0;
-            length = expected;
+            if (length != expected) throw new IOException("Invalid upload size");
             if (part == null) current.parts.put(key, part = new Part(File.createTempFile("arcus-part-", null, context.getCacheDir())));
             part.busy = true;
         }
@@ -505,7 +482,6 @@ final class Link {
                     staging.write(buffer, 0, n);
                     left -= n;
                 }
-                if (open && in.read() >= 0) throw new IOException("Longer than announced");
             }
             File saved = null;
             synchronized (this) {
@@ -595,13 +571,10 @@ final class Link {
         return type==null?"application/octet-stream":type;
     }
     JSONObject post(Peer peer,String route,long size,InputStream input)throws Exception{
-        HttpURLConnection c=open(peer.host,peer.port,peer.tls?peer.id:null,route);
+        HttpURLConnection c=open(peer.host,peer.port,route);
         try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(70000);c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(size);
             try(OutputStream out=c.getOutputStream()){copy(input,out,size);}
             int code=c.getResponseCode();
-            if(code==403&&peer.tls){String why="";try{why=body(c.getErrorStream());}catch(IOException ignored){}
-                // Not the user who declined: it did not take this device's certificate for its own.
-                if(why.contains("client certificate"))throw new javax.net.ssl.SSLException("certificate refused");}
             if(code!=200)throw new IOException("HTTP "+code);
             String answer=body(c.getInputStream());return answer.isEmpty()?new JSONObject():new JSONObject(answer);
         }finally{c.disconnect();}
@@ -666,13 +639,10 @@ final class Link {
         String m=e.getMessage();
         if(e instanceof Said)return m;
         if("HTTP 403".equals(m))return tr("the other device declined or is not receiving right now","el otro dispositivo lo rechazó o no está recibiendo ahora","对方拒绝了，或当前没有在接收");
-        if("HTTP 401".equals(m))return tr("the other device asks for a PIN; turn the PIN off in its LocalSend settings","el otro dispositivo pide un PIN; desactívalo en los ajustes de su LocalSend","对方需要输入 PIN 码，请在对方的 LocalSend 设置里关闭 PIN");
         if("HTTP 429".equals(m))return tr("the other device got too many requests; try again later","el otro dispositivo ha recibido demasiadas solicitudes; inténtalo más tarde","对方收到的请求过多，请稍后再试");
         if("HTTP 409".equals(m))return tr("the other device is busy with another transfer","el otro dispositivo está ocupado con otro envío","对方正在进行另一项传输");
         if(e instanceof ConnectException||e instanceof SocketTimeoutException||e instanceof NoRouteToHostException)
             return tr("the other device can't be reached","no se puede conectar con el otro dispositivo","无法连接到对方设备");
-        if(e instanceof javax.net.ssl.SSLException)
-            return tr("no secure connection could be made with the other device","no se pudo establecer una conexión segura con el otro dispositivo","无法与对方设备建立安全连接");
         // The file was deleted, changed or closed to Arcus since it was chosen.
         if(e instanceof FileNotFoundException||e instanceof SecurityException||e instanceof EOFException)
             return tr("the file can't be read","no se puede leer el archivo","无法读取文件");
@@ -689,7 +659,7 @@ final class Link {
         if(sending||offer!=null||uris.isEmpty()||uris.size()>30)return false;sending=true;sendingTo=conversation?peer.id:null;keepAccess(uris,true);
         jobs.execute(()->{String session=null;byte[] buffer=null;try{
             JSONObject files=new JSONObject();List<String> keys=new ArrayList<>();for(Uri u:uris){String k=id();keys.add(k);files.put(k,metadata(u,k));}
-            byte[] req=new JSONObject().put("info",sender(peer.tls)).put("files",files).put("arcusChunked",true).put("arcusChat",conversation&&peer.chat).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] req=new JSONObject().put("info",identity()).put("files",files).put("arcusChunked",true).put("arcusChat",conversation&&peer.chat).toString().getBytes(StandardCharsets.UTF_8);
             report(tr("Waiting for receiver…","Esperando al receptor…","等待对方接收…"));JSONObject resp;
             try{resp=post(peer,"prepare-upload",req.length,new ByteArrayInputStream(req));}catch(IOException e){throw "HTTP 204".equals(e.getMessage())?new Nothing():e;}
             session=resp.getString("sessionId");JSONObject tokens=resp.getJSONObject("files");int chunk=resp.optInt("arcusChunkSize",0);
@@ -697,7 +667,7 @@ final class Link {
             int sent=0;
             if(chunk<0||chunk>4194304)throw new IOException("Invalid chunk size");
             for(int i=0;i<uris.size();i++){String k=keys.get(i);
-                if(!tokens.has(k))continue; // LocalSend lets the receiver leave out some of the files
+                if(!tokens.has(k))continue; // the receiver left this one out
                 JSONObject f=files.getJSONObject(k);long size=f.getLong("size"),offset=0;
                 String query="?sessionId="+Uri.encode(session)+"&fileId="+k+"&token="+Uri.encode(tokens.getString(k));report(tr("Sending: ","Enviando: ","正在发送：")+f.getString("fileName"));
                 try(InputStream in=context.getContentResolver().openInputStream(uris.get(i))){if(in==null)throw new FileNotFoundException();
@@ -714,7 +684,6 @@ final class Link {
                 if(conversation&&peer.chat)archive(peer,uris.get(i),f.getString("fileName"),size);
             }
             if(sent<uris.size())tell(tr(peer.name+" took "+sent+" of "+uris.size()+" files",peer.name+" aceptó "+sent+" de "+uris.size()+" archivos",peer.name+" 只接收了 "+uris.size()+" 个文件中的 "+sent+" 个"));
-            // A conversation shows the files it sent, except with LocalSend, which has no conversations.
             else{String done=tr("Sent to ","Enviado a ","已发送给 ")+peer.name;if(conversation&&!peer.chat)tell(done);else report(done);}
         }catch(Exception e){if(session!=null)try{post(peer,"cancel?sessionId="+Uri.encode(session),0,new ByteArrayInputStream(new byte[0]));}catch(Exception ignored){}
             tell(e instanceof Nothing?tr(peer.name+" did not take any files",peer.name+" no aceptó ningún archivo",peer.name+" 没有接收任何文件"):tr("Send failed: ","Error al enviar: ","发送失败：")+failure(e));

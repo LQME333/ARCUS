@@ -52,7 +52,7 @@ public class LinkTest {
     static String offer(int n,long size)throws Exception {
         JSONObject f=new JSONObject();
         for(int i=0;i<n;i++)f.put("f"+i,new JSONObject().put("id","f"+i).put("fileName","a"+i+".txt").put("size",size));
-        return new JSONObject().put("info",new JSONObject().put("alias","PC").put("fingerprint","pc")).put("files",f).toString();
+        return new JSONObject().put("info",new JSONObject().put("alias","PC").put("fingerprint","pc").put("arcusChat",true)).put("files",f).toString();
     }
     static Object call(Object o,String m,Object... a)throws Exception {
         for(var x:o.getClass().getDeclaredMethods())if(x.getName().equals(m)&&x.getParameterCount()==a.length) {
@@ -213,7 +213,7 @@ public class LinkTest {
         ServerSocket mute=new ServerSocket(0,50,InetAddress.getByName("127.0.0.1"));
         DatagramSocket ds=new DatagramSocket();
         for(int i=0;i<12;i++) {
-            byte[] j=new JSONObject().put("alias","W"+i).put("version","2.0").put("fingerprint","w"+i).put("protocol","http").put("port",mute.getLocalPort()).put("announce",true).toString().getBytes();
+            byte[] j=new JSONObject().put("alias","W"+i).put("version","2.0").put("arcusChat",true).put("fingerprint","w"+i).put("protocol","http").put("port",mute.getLocalPort()).put("announce",true).toString().getBytes();
             ds.send(new DatagramPacket(j,j.length,InetAddress.getByName("127.0.0.1"),Link.PORT));
         }
         check(until(()->a.peers.size()+b.peers.size()>=10,3000),"announcements heard "+a.peers.size()+"/"+b.peers.size());

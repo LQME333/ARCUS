@@ -1,11 +1,10 @@
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import {
-  CHUNK, DeviceInfo, FileInfo, HttpError, INSECURE, MAX_FILES, Offer, Peer, Phase, Prepare, Prepared,
+  CHUNK, DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, Prepare, Prepared,
   ReceivedFile, ROOT, Transfer, UPLOAD_CHUNK, UploadReceipt, WRITE_BATCH, readDevice, safeName, text, utf8, validName
 } from '../model/Protocol';
 import { read, write } from '../workers/FileIO';
-import { ClientCertificate } from './Certificate';
 import { HttpClient, HttpStream, Request } from './Http';
 import { Tcp } from './Tcp';
 
@@ -142,11 +141,11 @@ export class FileTransfer {
     } else if (request.route === ROOT + 'upload') {
       await this.receive(request, stream);
     } else if (request.route === ROOT + 'upload-status') {
-      if (!await stream.isEmpty(request)) { throw new HttpError(400); }
+      if (request.length !== 0) { throw new HttpError(400); }
       const receipt = this.uploadStatus(request);
       await stream.respond(200, utf8(JSON.stringify(receipt)));
     } else if (request.route === ROOT + 'cancel') {
-      const empty = await stream.isEmpty(request);
+      const empty = request.length === 0;
       const session = this.incoming;
       if (!session || session.offer.id !== request.query.get('sessionId') ||
         session.host !== request.host || !empty) { throw new HttpError(400); }
@@ -357,8 +356,7 @@ export class FileTransfer {
     const givenOffset = request.query.get('arcusOffset');
     const expected = chunkSize === undefined ? file.size : Math.min(chunkSize, file.size - offset);
     const expectedOffset = chunkSize === undefined ? undefined : String(offset);
-    if (givenOffset !== expectedOffset ||
-      (!request.chunked && request.length !== expected)) { throw new HttpError(400); }
+    if (givenOffset !== expectedOffset || request.length !== expected) { throw new HttpError(400); }
 
     session.streams.set(fileID, stream);
     clearTimeout(session.deadline);
@@ -380,19 +378,15 @@ export class FileTransfer {
       session.partials.set(fileID, partial);
       if (request.expectsContinue) { await stream.continue(); }
       const end = offset + expected;
-      // A body in pieces is read to its end mark: it must be neither shorter nor longer than announced.
-      let more = request.chunked || partial.bytes < end;
-      while (more && !session.cancelled && !session.finishing) {
+      while (partial.bytes < end && !session.cancelled && !session.finishing) {
         // Everything that came during the last write goes into the next one: the further behind, the larger it is.
         const blocks: Uint8Array[] = [];
         let size = 0;
         do {
-          const block = request.chunked ? await stream.piece(CHUNK) : await stream.read(end - partial.bytes - size);
+          const block = await stream.read(end - partial.bytes - size);
           size += block.length;
-          if (partial.bytes + size > end) { throw new HttpError(400); }
-          if (block.length > 0) { blocks.push(block); }
-          more = request.chunked ? block.length > 0 : partial.bytes + size < end;
-        } while (more && size < WRITE_BATCH && stream.ready);
+          blocks.push(block);
+        } while (partial.bytes + size < end && size < WRITE_BATCH && stream.ready);
         await write(partial.file.fd, partial.bytes, blocks);
         partial.bytes += size;
         transfer.bytes += size;
@@ -495,8 +489,6 @@ export class FileTransfer {
       // while the other device is still deciding.
       running = true;
       await this.events.running(true);
-      try { payload.info = await ClientCertificate.introduce(payload.info, peer); }
-      catch (_) { throw new HttpError(INSECURE); }
       const metadata = utf8(JSON.stringify(payload));
       const prepare = await HttpClient.connect(peer, 'prepare-upload', metadata.length);
       outgoing.wire = prepare.wire;
@@ -513,7 +505,7 @@ export class FileTransfer {
       if (!remote || (chunkSize !== undefined &&
         (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > UPLOAD_CHUNK))) { throw new HttpError(400); }
       if (outgoing.cancelled) { throw new HttpError(403); }
-      // In LocalSend the other person can leave files out: only the ones with a token are wanted.
+      // The receiver may leave files out: only the ones with a token are wanted.
       if (!result.files) { throw new HttpError(500); }
       const wanted = selection.filter((item: SelectedFile): boolean => result.files[item.info.id] !== undefined);
       if (wanted.length === 0) { throw new HttpError(204); }
@@ -539,8 +531,6 @@ export class FileTransfer {
       if (outgoing.cancelled) { transfer.phase = Phase.Cancelled; }
       else if (error instanceof HttpError && error.status === 403) { transfer.phase = Phase.Rejected; }
       else if (error instanceof HttpError && error.status === 204) { transfer.phase = Phase.Nothing; }
-      else if (error instanceof HttpError && error.status === 401) { transfer.phase = Phase.Pin; }
-      else if (error instanceof HttpError && error.status === INSECURE) { transfer.phase = Phase.Insecure; }
       else if (error instanceof HttpError && error.status === 429) { transfer.phase = Phase.TooMany; }
       else if (error instanceof HttpError && error.status === 409) { transfer.phase = Phase.Busy; }
       else { transfer.phase = Phase.Failed; }

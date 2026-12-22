@@ -89,21 +89,6 @@ stubs['@kit.NetworkKit'] = { http: {}, connection: {}, socket: {
       return Object.assign(w, { bind: async () => { }, setExtraOptions: async () => { },
         connect: o => new Promise((r, j) => { s.once('error', j); s.connect(o.address.port, o.address.address, r); }) });
     },
-    Protocol: { TLSv12: 'TLSv1.2', TLSv13: 'TLSv1.3' },
-    constructTLSSocketInstance() {
-      const h = {};
-      let s, bound = false;
-      // As on a real device: listeners set before bind() are ignored without an error.
-      return { on: (e, f) => { if (bound) { h[e] = f; } }, off: e => delete h[e], bind: async () => { bound = true; },
-        connect: o => new Promise((r, j) => {
-          s = require('tls').connect({ cert: o.secureOptions.cert, key: o.secureOptions.key, host: o.address.address, port: o.address.port, rejectUnauthorized: !o.skipRemoteValidation }, r);
-          s.on('data', d => h.message && h.message({ message: new Uint8Array(d).buffer }));
-          s.on('close', () => h.close && h.close());
-          s.on('error', e => { h.error && h.error(e); j(e); });
-        }),
-        getRemoteCertificate: async () => ({ data: new Uint8Array(s.getPeerCertificate(true).raw), encodingFormat: 0 }),
-        send: d => new Promise((r, j) => s.write(Buffer.from(d), e => e ? j(e) : r())), close: async () => { s && s.destroy(); } };
-    },
     constructTCPSocketServerInstance() {
       const h = {}, v = net.createServer(s => h.connect && h.connect(wrap(s)));
       return { on: (e, f) => h[e] = f, off: e => delete h[e],

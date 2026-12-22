@@ -47,8 +47,7 @@ final class Clipboard {
             if (peer == null || !peer.host.equals(socket.getInetAddress().getHostAddress())) close(socket);
         });
         link.peers.forEach((id, peer) -> {
-            // Official LocalSend (the only one that uses HTTPS) has no clipboard sync.
-            if (peer.tls || link.fingerprint.compareTo(id) >= 0 || connected.containsKey(id)) return;
+            if (link.fingerprint.compareTo(id) >= 0 || connected.containsKey(id)) return;
             Socket socket = new Socket();
             if (pending.putIfAbsent(id, socket) != null) { close(socket); return; }
             try {

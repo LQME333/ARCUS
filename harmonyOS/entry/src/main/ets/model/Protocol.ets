@@ -72,11 +72,7 @@ export enum Phase {
   /** The other device wanted none of the files, or only some of them. */
   Nothing,
   Partial,
-  /** The other device asks for a PIN, which Arcus cannot give. */
-  Pin,
-  TooMany,
-  /** The certificate of one of the two devices is not the expected one. */
-  Insecure
+  TooMany
 }
 
 export interface Transfer {
@@ -105,9 +101,6 @@ export interface Offer {
   total: number;
 }
 
-/** Not an HTTP status that is ever received: the certificate of one side is not accepted. */
-export const INSECURE: number = 495;
-
 export class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -124,32 +117,17 @@ export function text(bytes: Uint8Array): string {
   return util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
 }
 
-/**
- * Checks a device description and fills in what LocalSend may leave out. With contacted (the answer to a register
- * request) the missing address data is what was contacted, and over TLS its certificate says which device it is.
- */
-export function readDevice(info: DeviceInfo, contacted?: Peer): DeviceInfo {
-  if (info === null || typeof info !== 'object') { throw new HttpError(400); }
-  // "web" is only for the devices of the Arcus service.
-  if (info.deviceType === null || info.deviceType === undefined || info.deviceType === 'web') { info.deviceType = ''; }
-  if (info.deviceModel === null) { info.deviceModel = undefined; }
-  if (info.protocol === null || info.protocol === undefined) { info.protocol = contacted?.info.protocol ?? 'http'; }
-  if (contacted) {
-    if (info.port === null || info.port === undefined) { info.port = contacted.info.port; }
-    if (contacted.info.protocol === 'https') {
-      info.protocol = 'https';
-      info.fingerprint = contacted.info.fingerprint;
-    }
-  }
-  if (!validDevice(info)) { throw new HttpError(400); }
+/** Checks a device description. "web" is only for the devices of the Arcus service. */
+export function readDevice(info: DeviceInfo): DeviceInfo {
+  if (info === null || typeof info !== 'object' || info.deviceType === 'web' || !validDevice(info)) { throw new HttpError(400); }
   return info;
 }
 
-/** Arcus itself says "2.0" and http; LocalSend 2.x says up to "2.2", and https unless the user turned that off. */
+/** Only Arcus devices: they all say arcusChat. LocalSend uses the same port and group and is left out. */
 function validDevice(info: DeviceInfo): boolean {
-  return typeof info.alias === 'string' && typeof info.version === 'string' &&
+  return info.arcusChat === true && typeof info.alias === 'string' &&
     typeof info.fingerprint === 'string' && typeof info.deviceType === 'string' &&
-    /^2(\.\d+)*$/.test(info.version) && (info.protocol === 'http' || info.protocol === 'https') && Number.isInteger(info.port) &&
+    info.version === '2.0' && info.protocol === 'http' && Number.isInteger(info.port) &&
     info.port >= 1 && info.port <= 65535 && info.alias.length > 0 &&
     utf8(info.alias).length <= 256 && info.fingerprint.length > 0 && utf8(info.fingerprint).length <= 128;
 }

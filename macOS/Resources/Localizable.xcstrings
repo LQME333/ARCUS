@@ -2619,28 +2619,6 @@
         }
       }
     },
-    "transfer_pin": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The other device asks for a PIN. Turn off the PIN in LocalSend on that device, then send again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El otro dispositivo pide un PIN. Desactívalo en LocalSend en ese dispositivo y vuelve a enviar."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对方设备要求输入 PIN 码。请在那台设备的 LocalSend 中关闭 PIN 码，然后重新发送。"
-          }
-        }
-      }
-    },
     "web_file_expired": {
       "localizations": {
         "en": {
@@ -2659,28 +2637,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”已在 Arcus 服务上过期，无法再下载。"
-          }
-        }
-      }
-    },
-    "transfer_insecure": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not connect securely to that device. Reopen LocalSend on it and try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se ha podido establecer una conexión segura con ese dispositivo. Vuelve a abrir LocalSend en él e inténtalo de nuevo."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法与该设备建立安全连接。请在那台设备上重新打开 LocalSend 后再试。"
           }
         }
       }

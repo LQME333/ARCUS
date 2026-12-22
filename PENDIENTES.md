@@ -13,8 +13,6 @@
 - [x] **Actualización en Android con firma distinta.** Se explica antes de instalar; paquete de transición con `scripts/build-android.sh --transition`.
 - [x] **Actualización en el Mac.** Tarjeta en Ajustes y cierre automático al abrir el DMG.
 - [x] **Actualización en Windows con rutas chinas.** Electron 43 y sustitución nueva; probado en el PC x64.
-- [x] **LocalSend oficial (https, 2.x).** Envío y recepción en todas las plataformas.
 - [ ] **Paquete de transición para la OPPO.** Falta escribir la contraseña de la clave de publicación.
-- [ ] **Carpetas de LocalSend** (nombres con `/`): se rechazan con 400.
 - [ ] **Portapapeles entre dos Android:** el texto más antiguo puede sustituir al más nuevo (hace falta cambiar el protocolo).
 - [ ] **Publicar 1.0.6:** primero el servicio web y el sitio, después las aplicaciones.

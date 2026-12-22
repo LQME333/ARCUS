@@ -6,16 +6,10 @@ struct HTTPFailure: Error {
     init(_ status: Int) { self.status = status }
 }
 
-private extension Character {
-    var isASCIIHexDigit: Bool { isASCII && isHexDigit }
-}
-
 struct HTTPRequest: Sendable {
     let path: String
     let query: [URLQueryItem]
     let length: Int64
-    /// The body comes in chunks and its size is not known beforehand (`length` is 0): how LocalSend uploads.
-    let chunked: Bool
     let expectsContinue: Bool
     let host: String
 
@@ -42,10 +36,6 @@ actor HTTPStream {
     private let headerLimit = 16 * 1024
     private var watch: Task<Void, Never>?
     private var timedOut = false
-    /// Position in a chunked body: bytes left of the chunk, whether the line end after its data is due, and the end.
-    private var chunkLeft: Int64 = 0
-    private var chunkEndDue = false
-    private var chunksEnded = false
 
     init(_ connection: NWConnection) { self.connection = connection }
 
@@ -103,7 +93,6 @@ actor HTTPStream {
         else { throw HTTPFailure(400) }
 
         var length: Int64?
-        var chunked = false
         var expectsContinue = false
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":"), colon != line.startIndex,
@@ -120,8 +109,7 @@ actor HTTPStream {
                 else { throw HTTPFailure(400) }
                 length = bytes
             case "transfer-encoding":
-                guard !chunked, value.lowercased() == "chunked", requestLine[2] == "HTTP/1.1" else { throw HTTPFailure(400) }
-                chunked = true
+                throw HTTPFailure(400)
             case "expect":
                 guard value.lowercased() == "100-continue" else { throw HTTPFailure(417) }
                 expectsContinue = true
@@ -130,10 +118,8 @@ actor HTTPStream {
             }
         }
 
-        // Both at once could be read in two ways.
-        guard !chunked || length == nil else { throw HTTPFailure(400) }
         return HTTPRequest(path: target.percentEncodedPath, query: target.queryItems ?? [],
-                           length: length ?? 0, chunked: chunked, expectsContinue: expectsContinue,
+                           length: length ?? 0, expectsContinue: expectsContinue,
                            host: address.debugDescription)
     }
 
@@ -145,57 +131,10 @@ actor HTTPStream {
         return chunk
     }
 
-    /// The next piece of a chunked body, nil at its end. A chunk larger than `limit` is refused before it is read.
-    func chunkedPiece(limit: Int64) async throws -> Data? {
-        guard !chunksEnded else { return nil }
-        if chunkLeft == 0 {
-            if chunkEndDue {
-                guard try await line(limit: 0).isEmpty else { throw HTTPFailure(400) }
-                chunkEndDue = false
-            }
-            let digits = try await line(limit: 256).prefix { $0 != UInt8(ascii: ";") }
-            guard (1...15).contains(digits.count), digits.allSatisfy({ Character(UnicodeScalar($0)).isASCIIHexDigit }),
-                  let size = Int64(String(decoding: digits, as: UTF8.self), radix: 16) else { throw HTTPFailure(400) }
-            if size == 0 {
-                var trailers = 0
-                while true {
-                    let trailer = try await line(limit: 1024)
-                    if trailer.isEmpty { break }
-                    trailers += 1
-                    guard trailers <= 16 else { throw HTTPFailure(400) }
-                }
-                chunksEnded = true
-                return nil
-            }
-            guard size <= limit else { throw HTTPFailure(413) }
-            chunkLeft = size
-            chunkEndDue = true
-        }
-        let piece = try await bodyChunk(upTo: chunkLeft)
-        chunkLeft -= Int64(piece.count)
-        return piece
-    }
-
-    /// A line of at most `limit` bytes, without its CRLF.
-    private func line(limit: Int) async throws -> Data {
-        let end = Data([13, 10])
-        while true {
-            let start = buffered.prefix(limit + 2)
-            if let boundary = start.range(of: end) {
-                let line = Data(start[..<boundary.lowerBound])
-                buffered = buffered[boundary.upperBound...]
-                return line
-            }
-            guard start.count < limit + 2 else { throw HTTPFailure(400) }
-            buffered.append(try await receive())
-        }
-    }
-
     func metadata(for request: HTTPRequest) async throws -> Data {
         guard request.length <= 64 * 1024 else { throw HTTPFailure(413) }
         if request.expectsContinue { try await sendContinue() }
         var data = Data()
-        while request.chunked, let piece = try await chunkedPiece(limit: Int64(64 * 1024 - data.count)) { data.append(piece) }
         while data.count < request.length {
             data.append(try await bodyChunk(upTo: request.length - Int64(data.count)))
         }

@@ -37,9 +37,9 @@ enum LocalSend {
             case protocolName = "protocol"
         }
 
+        /// Only Arcus devices: they all say `arcusChat`. LocalSend uses the same port and group and is left out.
         var isSupported: Bool {
-            version.range(of: "^2(\\.[0-9]+)*$", options: .regularExpression) != nil
-                && ["http", "https"].contains(protocolName) && (1...65535).contains(port)
+            arcusChat == true && version == "2.0" && protocolName == "http" && (1...65535).contains(port)
                 && !alias.isEmpty && alias.utf8.count <= 256
                 && !fingerprint.isEmpty && fingerprint.utf8.count <= 128
         }
@@ -84,31 +84,13 @@ enum LocalSend {
 
         func endpoint(_ route: String, _ query: [URLQueryItem] = []) -> URL? {
             var components = URLComponents()
-            components.scheme = info.protocolName
+            components.scheme = "http"
             components.host = host.contains(":") ? "[\(host)]" : host
             components.port = info.port
             components.path = LocalSend.root + route
             components.queryItems = query.isEmpty ? nil : query
             return components.url
         }
-    }
-}
-
-extension LocalSend.Device {
-    /// Official LocalSend leaves some fields out or sends null: register replies have no port or protocol.
-    init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(alias: try fields.decode(String.self, forKey: .alias),
-                  version: try fields.decode(String.self, forKey: .version),
-                  arcusFormFactor: try fields.decodeIfPresent(String.self, forKey: .arcusFormFactor),
-                  deviceModel: try fields.decodeIfPresent(String.self, forKey: .deviceModel),
-                  deviceType: try fields.decodeIfPresent(String.self, forKey: .deviceType) ?? "",
-                  fingerprint: try fields.decodeIfPresent(String.self, forKey: .fingerprint) ?? "",
-                  port: try fields.decodeIfPresent(Int.self, forKey: .port) ?? Int(LocalSend.port),
-                  protocolName: try fields.decodeIfPresent(String.self, forKey: .protocolName) ?? "http",
-                  download: try fields.decodeIfPresent(Bool.self, forKey: .download) ?? false,
-                  announce: try fields.decodeIfPresent(Bool.self, forKey: .announce),
-                  arcusChat: try fields.decodeIfPresent(Bool.self, forKey: .arcusChat))
     }
 }
 
@@ -122,7 +104,7 @@ enum PeerListing {
         let soon = now.addingTimeInterval(2)
         for (index, (old, new)) in zip(shown, current).enumerated() {
             guard old.id == new.id, old.host == new.host, old.info.alias == new.info.alias,
-                  old.info.port == new.info.port, old.info.protocolName == new.info.protocolName, old.info.deviceModel == new.info.deviceModel,
+                  old.info.port == new.info.port, old.info.deviceModel == new.info.deviceModel,
                   old.info.deviceType == new.info.deviceType, old.info.arcusFormFactor == new.info.arcusFormFactor,
                   old.info.arcusChat == new.info.arcusChat,
                   new.online(at: now) == shownOnline[index],

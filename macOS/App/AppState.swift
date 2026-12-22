@@ -329,8 +329,6 @@ final class AppState {
 
     private func discovered(_ device: LocalSend.Device, host: String) async {
         guard device.fingerprint != fingerprint else { return }
-        // While a device is known to use https, an http announcement with its name is not believed.
-        if peersByID[device.fingerprint]?.info.protocolName == "https", device.protocolName != "https" { return }
         peersByID[device.fingerprint] = LocalSend.Peer(info: device, host: host)
         await refreshPeers()
     }
@@ -623,7 +621,7 @@ final class AppState {
             if let text = item.text {
                 let envelope = ChatEnvelope(id: item.id, sender: fingerprint, text: text)
                 let request = try LocalSendClient.json("arcus-chat", to: peer, envelope, timeout: 8)
-                let client = LocalSendClient.session(for: peer)
+                let client = LocalSendClient.session()
                 defer { client.finishTasksAndInvalidate() }
                 let (_, response) = try await client.data(for: request)
                 try LocalSendClient.validate(response)

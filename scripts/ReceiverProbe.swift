@@ -34,7 +34,7 @@ enum Probe {
         guard arguments.count >= 4, let port = UInt16(arguments[2]) else { exit(2) }
         let mode = arguments[1]
         let file = URL(filePath: arguments[3])
-        let identity = LocalSend.Device(alias: "Arcus probe", deviceType: "desktop", fingerprint: "arcus-probe")
+        let identity = LocalSend.Device(alias: "Arcus probe", deviceType: "desktop", fingerprint: "arcus-probe", arcusChat: true)
 
         switch mode {
         case "receive":
@@ -54,7 +54,7 @@ enum Probe {
             server.stop()
         case "send":
             let peer = LocalSend.Peer(
-                info: LocalSend.Device(alias: "Receiver", deviceType: "mobile", fingerprint: "remote", port: Int(port)),
+                info: LocalSend.Device(alias: "Receiver", deviceType: "mobile", fingerprint: "remote", port: Int(port), arcusChat: true),
                 host: "127.0.0.1"
             )
             let result = Result()
@@ -68,8 +68,8 @@ enum Probe {
     }
 
     private static func clipboard(port: UInt16) async throws {
-        let remote = LocalSend.Device(alias: "Peer", deviceType: "mobile", fingerprint: "a-probe")
-        let identity = LocalSend.Device(alias: "Arcus probe", deviceType: "desktop", fingerprint: "z-probe")
+        let remote = LocalSend.Device(alias: "Peer", deviceType: "mobile", fingerprint: "a-probe", arcusChat: true)
+        let identity = LocalSend.Device(alias: "Arcus probe", deviceType: "desktop", fingerprint: "z-probe", arcusChat: true)
         let result = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let channel = ClipboardChannel(port: port, identity: { identity }) { value, _ in
             _ = result.continuation.yield(value)

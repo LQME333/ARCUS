@@ -1,6 +1,5 @@
 import { socket } from '@kit.NetworkKit';
 import { DeviceInfo, HttpError, ipv4, MULTICAST, Peer, PORT, text, utf8, readDevice } from '../model/Protocol';
-import { ClientCertificate } from './Certificate';
 import { HttpClient } from './Http';
 
 /** Devices remembered for direct probing; the oldest is forgotten first (stray or spoofed announcements). */
@@ -75,7 +74,7 @@ export class Discovery {
   }
 
   private isSelf(fingerprint: string): boolean {
-    return fingerprint === this.identity().fingerprint || ClientCertificate.isOwn(fingerprint);
+    return fingerprint === this.identity().fingerprint;
   }
 
   tick(): void {
@@ -95,9 +94,6 @@ export class Discovery {
 
   remember(info: DeviceInfo, host: string): void {
     if (!ipv4(host) || this.isSelf(info.fingerprint)) { return; }
-    // Someone else could announce an encrypted device as unencrypted to get its files. If its user really turned
-    // encryption off, it is taken once the encrypted one has been quiet for a minute.
-    if (info.protocol !== 'https' && this.peers.get(info.fingerprint)?.info.protocol === 'https') { return; }
     this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
     this.known.delete(info.fingerprint);
     this.known.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
@@ -126,7 +122,7 @@ export class Discovery {
     this.investigating.add(peer.host);
     try {
       const answer = text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 2500));
-      const reply = readDevice(JSON.parse(answer) as DeviceInfo, peer);
+      const reply = readDevice(JSON.parse(answer) as DeviceInfo);
       if (reply.fingerprint === peer.info.fingerprint) { this.remember(reply, peer.host); }
     } catch (_) {
     } finally {
@@ -153,19 +149,14 @@ export class Discovery {
   async connectHost(host: string): Promise<void> {
     if (!ipv4(host)) { throw new HttpError(400); }
     // 53317 first; Arcus moves to 53319… when another app (often LocalSend) holds it.
-    // LocalSend itself is on 53317 with TLS, unless its user turned encryption off.
-    const ports: number[] = [PORT, PORT, 53319, 53320, 53321];
+    const ports: number[] = [PORT, 53319, 53320, 53321];
     for (let i = 0; i < ports.length; i++) {
       const endpointInfo = this.identity();
       endpointInfo.port = ports[i];
-      if (i === 1) {
-        endpointInfo.protocol = 'https';
-        endpointInfo.fingerprint = '';
-      }
       const endpoint: Peer = { info: endpointInfo, host: host, lastSeen: Date.now(), online: true };
       try {
         const answer = text(await HttpClient.post(endpoint, 'register', JSON.stringify(this.identity()), 3000));
-        const remote = readDevice(JSON.parse(answer) as DeviceInfo, endpoint);
+        const remote = readDevice(JSON.parse(answer) as DeviceInfo);
         if (this.isSelf(remote.fingerprint)) { throw new HttpError(400); }
         this.remember(remote, host);
         return;
@@ -180,7 +171,7 @@ export class Discovery {
     this.investigating.add(peer.host);
     try {
       const answer = text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 3000));
-      const reply = readDevice(JSON.parse(answer) as DeviceInfo, peer);
+      const reply = readDevice(JSON.parse(answer) as DeviceInfo);
       if (this.isSelf(reply.fingerprint) ||
         (peer.info.fingerprint !== reply.fingerprint)) {
         throw new HttpError(400);

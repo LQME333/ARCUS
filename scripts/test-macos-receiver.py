@@ -103,7 +103,7 @@ def verify(binary, directory, check_timeout, large):
 
         until(listening)
 
-        identity = dict(alias="curl", version="2.0", deviceModel="test", deviceType="desktop",
+        identity = dict(alias="curl", version="2.0", arcusChat=True, deviceModel="test", deviceType="desktop",
                         fingerprint="curl-test", port=port, protocol="http", download=False)
 
         def post(route, data=b"", expected=200):

@@ -79,7 +79,7 @@ actor LocalSendDiscovery {
     private func receive(_ data: Data, from host: String, generation: UUID) async {
         let identity = await device()
         guard self.generation == generation, let info = try? JSONDecoder().decode(LocalSend.Device.self, from: data), info.isSupported,
-              info.fingerprint != identity.fingerprint, !LanIdentity.isOwn(info.fingerprint) else { return }
+              info.fingerprint != identity.fingerprint else { return }
         await onPeer(info, host)
         guard info.announce == true, registering.insert(info.fingerprint).inserted else { return }
         defer { registering.remove(info.fingerprint) }

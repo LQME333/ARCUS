@@ -39,7 +39,7 @@ struct ConversationPanel<WindowPin: View>: View {
     /// What went wrong with something sent from here. The main page shows every notice; a conversation covers it.
     private var notice: String? {
         let own = ["chat_storage_error", "outbox_storage_error", "transfer_failed", "transfer_unsupported", "transfer_busy",
-                   "transfer_file_limit", "transfer_disk_full", "transfer_pin", "transfer_insecure", "transfer_partial", "settings_directory_error", "device_offline"]
+                   "transfer_file_limit", "transfer_disk_full", "transfer_partial", "settings_directory_error", "device_offline"]
         return state.notice.flatMap { own.contains($0) || $0.hasPrefix("web_err_") ? $0 : nil }
     }
     private var canQueue: Bool { (active ?? peer).info.arcusChat == true }

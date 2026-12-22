@@ -126,8 +126,8 @@ actor LocalSendReceiver {
         case LocalSend.root + "register":
             let other = try await decode(LocalSend.Device.self, from: request, stream: stream)
             let selfInfo = await device()
-            guard other.isSupported else { throw HTTPFailure(400) }
-            if other.fingerprint != selfInfo.fingerprint, !LanIdentity.isOwn(other.fingerprint) { await discovered(other, request.host) }
+            guard other.isSupported else { throw HTTPFailure(403) }
+            if other.fingerprint != selfInfo.fingerprint { await discovered(other, request.host) }
             return try .json(selfInfo)
         case LocalSend.root + "prepare-upload":
             return try await prepare(request, stream: stream)
@@ -266,7 +266,7 @@ actor LocalSendReceiver {
         return try .json(LocalSend.UploadReceipt(offset: offset, complete: true))
     }
 
-    /// Several files of one session may arrive at the same time, each on its own connection: LocalSend sends them so.
+    /// Several files of one session may arrive at the same time, each on its own connection.
     private func upload(_ request: HTTPRequest, stream: HTTPStream) async throws -> HTTPResponse {
         guard let current = session, let id = request.parameter("sessionId"),
               id == current.offer.id.uuidString, let fileID = request.parameter("fileId"),
@@ -274,7 +274,7 @@ actor LocalSendReceiver {
               let file = current.offer.files.first(where: { $0.id == fileID }), request.host == current.host,
               current.decision == nil else { throw HTTPFailure(403) }
         guard current.uploads[fileID] == nil, current.saved[fileID] == nil else { throw HTTPFailure(409) }
-        guard request.chunked || request.length == file.size else { throw HTTPFailure(400) }
+        guard request.length == file.size else { throw HTTPFailure(400) }
 
         let transferID = current.offer.id
         session?.uploads[fileID] = Upload(stream: stream, file: file)
@@ -292,16 +292,8 @@ actor LocalSendReceiver {
             if let session { await updates(session.update(.running)) }
             if request.expectsContinue { try await stream.sendContinue() }
             var remaining = file.size
-            while true {
-                let batch: Data
-                if request.chunked {
-                    // Read to the end mark even when every byte is here: only then the file is whole.
-                    guard let piece = try await stream.chunkedPiece(limit: remaining) else { break }
-                    batch = piece
-                } else {
-                    guard remaining > 0 else { break }
-                    batch = try await stream.bodyChunk(upTo: remaining)
-                }
+            while remaining > 0 {
+                let batch = try await stream.bodyChunk(upTo: remaining)
                 guard session?.offer.id == transferID else { throw HTTPFailure(403) }
                 try partial.write(batch)
                 remaining -= Int64(batch.count)
@@ -312,7 +304,6 @@ actor LocalSendReceiver {
                 }
             }
             guard session?.offer.id == transferID else { throw HTTPFailure(403) }
-            guard remaining == 0 else { throw HTTPFailure(400) }
             let saved: URL?
             if current.conversation, let attachment {
                 session?.committing += 1

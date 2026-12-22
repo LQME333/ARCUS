@@ -10,7 +10,7 @@ const within = (p, ms) => Promise.race([p.then(v => ({ v }), e => ({ e })), slee
 const peer = (lan, id, port) => lan.peers.set(id, { info: { alias: id, version: '2.0', fingerprint: id, port, protocol: 'http', deviceType: 'desktop' }, host: '127.0.0.1', lastSeen: Date.now() + 1e7 });
 const listen = h => new Promise(r => { const s = http.createServer(h); s.listen(0, '127.0.0.1', () => r(s)); });
 const post = (port, route, data) => fetch(`http://127.0.0.1:${port}/api/localsend/v2/${route}`, { method: 'POST', body: JSON.stringify(data) });
-const info = { alias: 'S', version: '2.0', fingerprint: 'sender', port: 1, protocol: 'http', deviceType: 'mobile' };
+const info = { alias: 'S', arcusChat: true, version: '2.0', fingerprint: 'sender', port: 1, protocol: 'http', deviceType: 'mobile' };
 (async () => {
   const file = path.join(dir, 'a.bin'); fs.writeFileSync(file, crypto.randomBytes(300000));
   const lan = new Lan({ alias: 'T', fingerprint: 'T-' + crypto.randomUUID(), port: 53431, saveDir: path.join(dir, 'in'), approve: async () => true });
@@ -21,7 +21,7 @@ const info = { alias: 'S', version: '2.0', fingerprint: 'sender', port: 1, proto
   let r = await within(lan.send('dying', [file]), 4000);
   ok('1 peer dies mid-reply: send ends', !!r.e && !lan.sending, JSON.stringify({ hang: r.hang, e: r.e?.message, sending: lan.sending }));
   lan.sending = false;
-  // 2. a file that cannot be read, to a plain LocalSend peer (whole-file upload)
+  // 2. a file that cannot be read, to a peer that takes whole files
   const plain = await listen((q, res) => { let b = ''; q.on('data', c => { b += c; }); q.on('end', () => { if (q.url.includes('prepare')) res.end(JSON.stringify({ sessionId: 's', files: Object.fromEntries(Object.keys(JSON.parse(b).files).map(k => [k, 't'])) })); else res.end(); }); });
   peer(lan, 'plain', plain.address().port);
   const locked = path.join(dir, 'locked.bin'); fs.writeFileSync(locked, 'x'.repeat(1000)); fs.chmodSync(locked, 0);

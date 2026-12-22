@@ -1,13 +1,11 @@
 import { socket } from '@kit.NetworkKit';
-import { CHUNK, HEADER_LIMIT, HttpError, INSECURE, META_LIMIT, Peer, ROOT, text, utf8 } from '../model/Protocol';
+import { CHUNK, HEADER_LIMIT, HttpError, META_LIMIT, Peer, ROOT, text, utf8 } from '../model/Protocol';
 import { Tcp } from './Tcp';
 
 export interface Request {
   route: string;
   query: Map<string, string>;
-  /** 0 when chunked: then the body says itself where it ends. */
   length: number;
-  chunked: boolean;
   expectsContinue: boolean;
   host: string;
 }
@@ -22,8 +20,6 @@ function combine(first: Uint8Array, second: Uint8Array): Uint8Array {
 export class HttpStream {
   readonly wire: Tcp;
   private buffer: Uint8Array = new Uint8Array(0);
-  /** Bytes left in the current piece of a chunked body. */
-  private left: number = 0;
 
   constructor(wire: Tcp) {
     this.wire = wire;
@@ -68,59 +64,10 @@ export class HttpStream {
     return result;
   }
 
-  private async line(): Promise<string> {
-    while (true) {
-      const end = this.buffer.indexOf(10);
-      if (end > 1024 || (end < 0 && this.buffer.length > 1024)) { throw new HttpError(400); }
-      if (end >= 0) {
-        if (end === 0 || this.buffer[end - 1] !== 13) { throw new HttpError(400); }
-        const line = this.buffer.subarray(0, end - 1);
-        this.buffer = this.buffer.subarray(end + 1);
-        try { return text(line); } catch (_) { throw new HttpError(400); }
-      }
-      this.buffer = combine(this.buffer, await this.wire.chunk(HEADER_LIMIT));
-    }
-  }
-
-  /** Next bytes of a body sent in pieces (Transfer-Encoding: chunked), as LocalSend uploads files; empty at its end. */
-  async piece(maximum: number): Promise<Uint8Array> {
-    if (this.left === 0) {
-      const size = (await this.line()).match(/^([0-9a-f]{1,8})[ \t]*(;[^\x00-\x08\x0a-\x1f\x7f]*)?$/i);
-      if (!size) { throw new HttpError(400); }
-      this.left = parseInt(size[1], 16);
-      if (this.left === 0) {
-        // Trailers have nothing Arcus needs.
-        for (let count = 0; await this.line() !== ''; count++) {
-          if (count >= 32) { throw new HttpError(400); }
-        }
-        return new Uint8Array(0);
-      }
-    }
-    const batch = await this.read(Math.min(maximum, this.left));
-    this.left -= batch.length;
-    if (this.left === 0 && await this.line() !== '') { throw new HttpError(400); }
-    return batch;
-  }
-
-  /** A whole body sent in pieces, for the short ones. */
-  async chunked(): Promise<Uint8Array> {
-    let result = new Uint8Array(0);
-    while (true) {
-      const batch = await this.piece(META_LIMIT + 1);
-      if (batch.length === 0) { return result; }
-      if (result.length + batch.length > META_LIMIT) { throw new HttpError(413); }
-      result = combine(result, batch);
-    }
-  }
-
-  async isEmpty(request: Request): Promise<boolean> {
-    return request.chunked ? (await this.piece(1)).length === 0 : request.length === 0;
-  }
-
   async metadata(request: Request): Promise<string> {
     if (request.length > META_LIMIT) { throw new HttpError(413); }
     if (request.expectsContinue) { await this.continue(); }
-    return text(request.chunked ? await this.chunked() : await this.small(request.length));
+    return text(await this.small(request.length));
   }
 
   async continue(): Promise<void> {
@@ -149,7 +96,7 @@ function headers(lines: string[]): Map<string, string> {
       throw new HttpError(400);
     }
     const key = line.slice(0, colon).toLowerCase();
-    if ((key === 'transfer-encoding' || key === 'content-length') && fields.has(key)) {
+    if (key === 'transfer-encoding' || (key === 'content-length' && fields.has(key))) {
       throw new HttpError(400);
     }
     fields.set(key, line.slice(colon + 1).trim());
@@ -173,10 +120,6 @@ async function parse(stream: HttpStream, host: string): Promise<Request> {
   }
   const target = first[1].split('?');
   const fields = headers(lines);
-  const encoding = fields.get('transfer-encoding');
-  // Two answers to where the body ends are how requests get smuggled: only one is accepted.
-  if (encoding !== undefined && (encoding.toLowerCase() !== 'chunked' || fields.has('content-length') ||
-    first[2] !== 'HTTP/1.1')) { throw new HttpError(400); }
   const expect = fields.get('expect');
   if (expect && expect.toLowerCase() !== '100-continue') { throw new HttpError(417); }
   const query = new Map<string, string>();
@@ -192,7 +135,7 @@ async function parse(stream: HttpStream, host: string): Promise<Request> {
       } catch (_) { throw new HttpError(400); }
     }
   }
-  return { route: target[0], query, length: length(fields), chunked: encoding !== undefined, expectsContinue: expect !== undefined, host };
+  return { route: target[0], query, length: length(fields), expectsContinue: expect !== undefined, host };
 }
 
 export type Handler = (request: Request, stream: HttpStream) => Promise<void>;
@@ -272,11 +215,7 @@ export class HttpClient {
 
   static async connect(peer: Peer, route: string, size: number,
     type: string = 'application/json'): Promise<HttpClient> {
-    // Only what the device announced decides: a TLS connection that fails is never tried again without TLS.
-    const wire = peer.info.protocol === 'https' ?
-      await Tcp.secure(peer.host, peer.info.port, 6000, peer.info.fingerprint) :
-      await Tcp.connect(peer.host, peer.info.port, 4000);
-    if (peer.info.fingerprint === '') { peer.info.fingerprint = wire.certificate; }
+    const wire = await Tcp.connect(peer.host, peer.info.port, 4000);
     try {
       await wire.send(utf8(`POST ${ROOT}${route} HTTP/1.1\r\nHost: ${peer.host}:${peer.info.port}\r\n` +
         `Content-Length: ${size}\r\nContent-Type: ${type}\r\nConnection: close\r\n\r\n`));
@@ -292,22 +231,8 @@ export class HttpClient {
     const first = lines[0].split(' ');
     if (first.length < 2 || !/^HTTP\/1\.[01]$/.test(first[0])) { throw new HttpError(500); }
     const status = Number(first[1]);
-    if (status !== 200) {
-      // LocalSend also says 403 about the certificate; that is not the other person declining.
-      if (status === 403 && (await this.body(lines).then(text).catch((): string => '')).includes('client certificate')) {
-        throw new HttpError(INSECURE);
-      }
-      throw new HttpError(status);
-    }
-    return this.body(lines);
-  }
-
-  private async body(lines: string[]): Promise<Uint8Array> {
-    const fields = headers(lines);
-    const encoding = fields.get('transfer-encoding');
-    if (encoding === undefined) { return this.http.small(length(fields)); }
-    if (encoding.toLowerCase() !== 'chunked') { throw new HttpError(500); }
-    return this.http.chunked();
+    if (status !== 200) { throw new HttpError(status); }
+    return this.http.small(length(headers(lines)));
   }
 
   static async post(peer: Peer, route: string, payload?: string, timeout: number = 90000): Promise<Uint8Array> {

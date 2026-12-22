@@ -1,6 +1,6 @@
 # Arcus 1.0.5
 
-Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Es compatible con LocalSend v2. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
+Arcus conecta Mac, Windows, Linux, Android y HarmonyOS en la misma red Wi-Fi mediante descubrimiento automático. Envía hasta 30 archivos por lote, sincroniza texto del portapapeles y ofrece un chat por dispositivo con historial local. Solo se conecta con otros dispositivos con Arcus; LocalSend queda fuera aunque esté en la misma red. Por defecto, el receptor confirma el lote una vez y los archivos se envían secuencialmente. Puedes activar el guardado automático en Ajustes. Si el lote se cancela, se elimina el archivo incompleto y se conservan los archivos ya recibidos. El portapapeles se activa por separado en cada dispositivo.
 
 ## Descargas
 

@@ -55,7 +55,7 @@ compile "$TMP/app-tests" "$TMP/app-fakes:$TMP/stub.jar:$JSON:$TMP/app" "$TEST"/a
 # 2. The network classes, with small stand-ins for the rest. These copies use other ports, another multicast group and
 #    the loopback card, so the tests neither reach nor disturb an Arcus or LocalSend on this computer or nearby.
 NET=$TMP/network-src
-for name in Link Clipboard Chunked LanTls Storage Unsent; do
+for name in Link Clipboard Storage Unsent; do
   sed -e 's/5331\([789]\)/4531\1/g' -e 's/53339/45339/g' -e 's/224\.0\.0\.167/239.77.77.77/g' -e 's/||n\.isLoopback()/||!n.isLoopback()/' \
     "$SRC/java/app/arcus/transfer/$name.java" > "$NET/$name.java"
 done
@@ -80,5 +80,5 @@ run() { # <suite> <class path> [java options…]
 }
 APP=$TMP/app-tests:$TMP/app-fakes:$JSON:$TMP/app:$TMP/stub.jar
 for suite in LogicTest ShownTest RealTest; do run $suite "$APP" -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote; done
-for suite in ChunkedTest LinkTest LocalSendTest ReceiveTest; do run $suite "$TMP/network:$JSON"; done
+for suite in LinkTest ArcusOnlyTest; do run $suite "$TMP/network:$JSON"; done
 exit $STATUS

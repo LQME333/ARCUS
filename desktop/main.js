@@ -252,7 +252,6 @@ async function startLan() {
   chats = new Chats(app.getPath('userData'));
   lan = new Lan({
     alias: settings.alias, fingerprint: settings.fingerprint, saveDir: settings.saveDir,
-    identityFile: path.join(app.getPath('userData'), 'localsend-identity.pem'),
     port: Number(process.env.ARCUS_PORT) || undefined,
     attachment: (peer, id, name) => chats.attachment(peer, id, name),
     approve: offer => {
@@ -329,12 +328,12 @@ async function sendFiles(peerId, paths, conversation) {
   try {
     if (peerId.startsWith('web-')) { await web.sendFiles(peerId, paths); return { ok: true, count: paths.length, notice }; }
     peer = lan.list().find(p => p.id === peerId);
-    // Progress comes for every piece read (64 KiB to LocalSend apps): the window needs it a few times a second at most.
+    // Progress comes for every piece read (64 KiB to Arcus for Mac): the window needs it a few times a second at most.
     let shown = 0;
     const progress = p => { const now = Date.now(); if (p.done || now - shown >= 100) { shown = now; send('progress', { direction: 'out', peer: peerId, ...p }); } };
     const sent = await lan.send(peerId, paths, progress, conversation);
     await keep(peer, sent);
-    // LocalSend lets its user take none or only some of the files: never say all of them were sent.
+    // The receiver may have taken none or only some of the files: never say all of them were sent.
     return { ok: true, count: sent.length, notice: sent.length === 0 ? 'took_none' : sent.length < paths.length ? 'took_some' : notice };
   } catch (e) {
     await keep(peer, e.sent).catch(() => {});

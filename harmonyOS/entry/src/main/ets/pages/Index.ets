@@ -765,9 +765,7 @@ struct Index {
       case Phase.Failed: return service.string('transfer_failed');
       case Phase.Nothing: return service.string('transfer_nothing');
       case Phase.Partial: return service.string('transfer_partial');
-      case Phase.Pin: return service.string('transfer_pin');
       case Phase.TooMany: return service.string('transfer_too_many');
-      case Phase.Insecure: return service.string('transfer_insecure');
       default: return '';
     }
   }

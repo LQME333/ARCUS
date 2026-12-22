@@ -1,6 +1,5 @@
 import { socket } from '@kit.NetworkKit';
-import { HttpError, INSECURE } from '../model/Protocol';
-import { ClientCertificate, Identity, sha256 } from './Certificate';
+import { HttpError } from '../model/Protocol';
 
 interface Waiter {
   resolve: () => void;
@@ -9,8 +8,6 @@ interface Waiter {
 }
 
 export class Tcp {
-  /** TLS only: SHA-256 of the other device's certificate. */
-  certificate: string = '';
   private sender: (data: ArrayBuffer) => Promise<void>;
   private closer: () => Promise<void>;
   private buffers: Uint8Array[] = [];
@@ -45,51 +42,6 @@ export class Tcp {
     } catch (error) {
       wire.close();
       throw new HttpError(500);
-    }
-  }
-
-  /**
-   * TLS to a LocalSend device. Its certificate is self-signed, so instead of asking an authority the certificate must
-   * be the one the device announced (its fingerprint is the SHA-256 of it). That is checked before this returns, so
-   * nothing is ever sent to another device. With an empty fingerprint (an address typed by hand) any is taken.
-   * LocalSend also wants to see a certificate of this device.
-   */
-  static async secure(host: string, port: number, timeout: number, fingerprint: string): Promise<Tcp> {
-    let own: Identity;
-    try { own = await ClientCertificate.get(); } catch (_) { throw new HttpError(INSECURE); }
-    const client = socket.constructTLSSocketInstance();
-    const wire = new Tcp((data: ArrayBuffer): Promise<void> => client.send(data),
-      (): Promise<void> => client.close());
-    let timer = -1;
-    let late = false;
-    try {
-      const open = async (): Promise<void> => {
-        await client.bind({ address: '0.0.0.0', port: 0, family: 1 });
-        // Only now: the system silently ignores listeners set on a TLS socket that is not bound yet, and every answer is lost.
-        client.on('message', (message: socket.SocketMessageInfo): void => wire.append(message.message));
-        client.on('close', (): void => wire.end());
-        client.on('error', (): void => wire.close());
-        await client.connect({
-          address: { address: host, port, family: 1 },
-          secureOptions: {
-            cert: own.certificate, key: own.key, protocols: [socket.Protocol.TLSv12, socket.Protocol.TLSv13]
-          },
-          skipRemoteValidation: true
-        });
-        if (late) { await client.close(); }
-      };
-      // Before API 22 the connection itself has no time limit.
-      await Promise.race([open(), new Promise<void>((_: () => void, reject: (error: HttpError) => void): void => {
-        timer = setTimeout((): void => { late = true; reject(new HttpError(500)); }, timeout);
-      })]);
-      wire.certificate = sha256(new Uint8Array((await client.getRemoteCertificate()).data));
-      if (fingerprint !== '' && wire.certificate !== fingerprint.toUpperCase()) { throw new HttpError(INSECURE); }
-      return wire;
-    } catch (error) {
-      wire.close();
-      throw error instanceof HttpError ? error : new HttpError(500);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
