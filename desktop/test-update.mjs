@@ -110,7 +110,9 @@ async function install(name, { mode = 0o755, exe = 'Arcus.exe', readonly = false
   const zip = path.join(dir, 'Arcus-Windows-x64.zip'); if (broken) fs.writeFileSync(zip, 'no zip'); else execFileSync('zip', ['-qr', zip, '.'], { cwd: path.join(mk, name) });
   if (readonly) fs.chmodSync(program, 0o555);
   process.execPath = path.join(program, exe);
-  const r = await u.install(zip, '9.9.9', options).then(r => ({ ...r }), e => ({ error: e.code })); await sleep(400);
+  const r = await u.install(zip, '9.9.9', options).then(r => ({ ...r }), e => ({ error: e.code })); // The helper is another program: on a busy computer it takes longer to start.
+  for (let i = 0; i < 100 && r.restart && !fs.existsSync(marker); i++) await sleep(100);
+  await sleep(400);
   return { ...r, started: fs.existsSync(marker) && read(marker).trim() };
 }
 const node = process.execPath;
