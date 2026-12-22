@@ -78,6 +78,8 @@ public class LinkTest {
         check(o!=null,"receiver asks");
         check(!a.send(peer(b),uris,false),"second send refused while busy");
         b.answer(o,true);
+        b.answer(o,false); // the screen locks: the closed question is cancelled, which must change nothing
+        check(o.approved,"locking the screen after accepting does not refuse the transfer");
         check(until(()->!a.sending,20000)&&a.status.startsWith("Sent to"),"sent: "+a.status);
         check(Arrays.equals(Files.readAllBytes(new File(b.inbox,"照片 1.jpg").toPath()),big),"big file intact");
         check(new File(b.inbox,"empty.txt").length()==0&&new File(b.inbox,"empty.txt").exists(),"0-byte file");

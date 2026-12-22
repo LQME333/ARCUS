@@ -140,7 +140,7 @@ public final class Home extends Activity {
     @Override protected void onResume(){super.onResume();updater.resume();}
     /** Offers newer releases from GitHub (see Updater). */
     Updater updater;
-    @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();Transfer.keep(this,link);link.jobs.execute(link::idle);}
+    @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null&&offerDialog.isShowing())offerDialog.cancel();Transfer.keep(this,link);link.jobs.execute(link::idle);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);smooth.reset();draw();}
     @Override protected void onDestroy(){
         if(web.home==this)web.home=null;

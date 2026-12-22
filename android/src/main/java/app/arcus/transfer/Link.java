@@ -350,7 +350,8 @@ final class Link {
     static void reply(OutputStream out,int code,String body)throws IOException{
         byte[] data=body.getBytes(StandardCharsets.UTF_8);out.write(("HTTP/1.1 "+code+" "+(code==200?"OK":"Error")+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+data.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
-    synchronized void answer(Offer o,boolean yes){if(offer==o){o.approved=yes;o.decision.countDown();}}
+    /** Only the first answer counts: a late "no" (the closed dialog, cancelled when the screen locks) must not stop an accepted transfer. */
+    synchronized void answer(Offer o,boolean yes){if(offer==o&&o.decision.getCount()>0){o.approved=yes;o.decision.countDown();}}
     void handle(Socket socket){
         try(Socket s=socket){
             s.setSoTimeout(30000);InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=s.getOutputStream();
