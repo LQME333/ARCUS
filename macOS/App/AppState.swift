@@ -39,6 +39,11 @@ final class AppState {
     private var expire: Task<Void, Never>?
     private var outgoing: (id: UUID, task: Task<Void, Never>)?
     private var filePicker: NSOpenPanel?
+    private var pickTarget = (peer: "", conversation: false)
+    /// Files waiting in the queue for a device that is busy with another transfer: when to try each again.
+    private var fileRetryAfter: [UUID: Date] = [:]
+    /// Held while something is being sent or received, so an idle Mac does not fall asleep halfway.
+    @ObservationIgnored private var awake: (any NSObjectProtocol)?
     private var peersByID: [String: LocalSend.Peer] = [:]
     private var terminalClear: Task<Void, Never>?
     private var flashClear: Task<Void, Never>?
@@ -50,6 +55,16 @@ final class AppState {
     private var webSentFiles: [UUID: (url: URL, bytes: Int64)] = [:]
     /// Offers newer releases from GitHub (see Updater).
     let updater = Updater()
+    /// Files on their way to web devices, by device: the panel shows that Arcus is sending.
+    private(set) var webUploads: [String: Int] = [:] { didSet { keepAwake() } }
+    /// The last text each web device may not have got: sending it again keeps its id, so it cannot arrive twice.
+    private var unconfirmedTexts: [String: (text: String, id: String, date: Date)] = [:]
+    /// The latest messages of this Mac that a sync returned: they arrived, whatever became of their answer.
+    private var deliveredIDs: [String] = []
+    /// Text being written, by device. Kept here so that a sync can clear one that turns out to have been delivered.
+    var drafts: [String: String] = [:]
+    /// Messages and files being copied to the queue or handed to the web service: quitting now would lose them.
+    private var handingOver = 0
     private let launched = Date.now
     private var webSyncing = false
     /// When the web service was last asked; the next time depends on `web.syncDelay`, which drops to 3 s on activity.
@@ -70,7 +85,7 @@ final class AppState {
         do {
             let data = try await web.request("state", ["after":web.cursor, "type":Self.webDeviceType])
             let snapshot = try JSONDecoder().decode(WebSnapshot.self, from:data)
-            web.failures = 0
+            if web.failures > 0 { web.failures = 0; web.notice = "" }
             let shape = { (peers: [WebPeer]) in peers.map { [$0.id, $0.name, $0.online == true ? "1" : "0"] } }
             if shape(web.peers) != shape(snapshot.peers) { web.peers = snapshot.peers }
             if snapshot.messages.contains(where: { $0.sender != fingerprint }) { webActive() }
@@ -84,7 +99,15 @@ final class AppState {
                     if sent, let kept = webSentFiles.removeValue(forKey: m.id) {
                         (temp, size) = kept
                     } else {
-                        let data = try await web.request("file",["seq":m.seq])
+                        let data: Data
+                        do { data = try await web.request("file",["seq":m.seq]) }
+                        catch let error as WebFailure where error.gone {
+                            // Expired on the service: say so in the conversation and go on with the next message.
+                            try await storeChat(ChatEnvelope(id: m.id, sender: m.sender, text: localization.string("web_file_expired", filename)),
+                                                peer: peer, outgoing: sent, date: Date(timeIntervalSince1970: m.date/1000))
+                            web.cursor = m.seq
+                            continue
+                        }
                         temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                         try await Task.detached { try data.write(to: temp, options: .atomic) }.value
                         size = Int64(data.count)
@@ -95,6 +118,15 @@ final class AppState {
                     try await appendChat(record,peer:peer,attachment:temp)
                 } else {
                     try await storeChat(ChatEnvelope(id:m.id,sender:m.sender,text:m.body),peer:peer,outgoing:sent,date:Date(timeIntervalSince1970:m.date/1000))
+                }
+                // It did arrive and is in the conversation: the same text again is a new message, and the draft
+                // kept for sending it again is no longer needed.
+                if sent {
+                    deliveredIDs = deliveredIDs.suffix(63) + [m.id.uuidString]
+                    if let text = unconfirmedTexts[peer], text.id == m.id.uuidString {
+                        unconfirmedTexts[peer] = nil
+                        if drafts[peer]?.trimmingCharacters(in: .whitespacesAndNewlines) == text.text { drafts[peer] = nil }
+                    }
                 }
                 web.cursor = m.seq
             }
@@ -125,7 +157,7 @@ final class AppState {
     private(set) var pendingSends: [PendingSend] = []
     private(set) var sendingPending: UUID?
     private var visibleChat: String?
-    private(set) var transfer: TransferUpdate?
+    private(set) var transfer: TransferUpdate? { didSet { keepAwake() } }
     var directTransfer: TransferUpdate? { transfer?.incomingChat == true ? nil : transfer }
     private(set) var offer: IncomingOffer?
     private(set) var lastReceipt: TransferUpdate?
@@ -251,6 +283,11 @@ final class AppState {
         Task { await outbox.recover(); await reloadOutbox() }
         notifications.decision = { [weak self] id, accept in self?.decide(id, accept: accept) }
         notifications.configure(using: localization)
+        updater.mayQuit = { [weak self] in
+            guard let self else { return true }
+            return self.outgoing == nil && self.sendingPending == nil && self.offer == nil && self.transfer == nil
+                && self.webUploads.isEmpty && self.handingOver == 0
+        }
         updater.found = { [weak self] release in
             guard let self else { return }
             Task { await self.notifications.update(release.version, using: self.localization) }
@@ -292,6 +329,8 @@ final class AppState {
 
     private func discovered(_ device: LocalSend.Device, host: String) async {
         guard device.fingerprint != fingerprint else { return }
+        // While a device is known to use https, an http announcement with its name is not believed.
+        if peersByID[device.fingerprint]?.info.protocolName == "https", device.protocolName != "https" { return }
         peersByID[device.fingerprint] = LocalSend.Peer(info: device, host: host)
         await refreshPeers()
     }
@@ -327,6 +366,8 @@ final class AppState {
 
     func pickFile(for peerID: String, conversation: Bool = false) {
         NSApp.activate()
+        // One panel at a time: when it is already open, it now chooses files for the device just clicked.
+        pickTarget = (peerID, conversation)
         if let filePicker {
             filePicker.makeKeyAndOrderFront(nil)
             return
@@ -340,14 +381,19 @@ final class AppState {
         panel.begin { [weak self] response in
             guard let self else { return }
             self.filePicker = nil
-            if response == .OK { self.send(panel.urls, to: peerID, conversation: conversation) }
+            if response == .OK { self.send(panel.urls, to: self.pickTarget.peer, conversation: self.pickTarget.conversation) }
         }
     }
 
     func send(_ files: [URL], to peerID: String, conversation: Bool = false) {
         guard !files.isEmpty else { return }
         if peerID.hasPrefix("web-") {
+            webUploads[peerID, default: 0] += 1
             Task {
+                defer {
+                    let left = webUploads[peerID, default: 1] - 1
+                    webUploads[peerID] = left > 0 ? left : nil
+                }
                 do {
                     for url in files {
                         webActive()
@@ -362,18 +408,23 @@ final class AppState {
                         }
                     }
                     await syncWeb()
-                } catch { notice = "transfer_failed" }
+                } catch let error as WebFailure { notice = error.key }
+                catch let error as HTTPFailure { notice = error.status == 413 ? "web_err_file_limit" : "transfer_unsupported" }
+                catch { notice = FileStore.problem(error) == "transfer_disk_full" ? "transfer_disk_full" : "transfer_failed" }
             }
             return
         }
         guard files.count <= LocalSend.maxFiles else { notice = "transfer_file_limit"; return }
         if let peer = panelDevices.first(where: { $0.id == peerID && $0.info.arcusChat == true }) {
+            handingOver += 1
             Task {
+                defer { handingOver -= 1 }
                 do {
                     try await outbox.enqueue(peer: peer, files: files, conversation: conversation)
                     await reloadOutbox()
                     checkOutbox(immediate: true)
-                } catch { notice = "outbox_storage_error" }
+                } catch is HTTPFailure { notice = "transfer_unsupported" }
+                catch { notice = FileStore.problem(error) == "transfer_disk_full" ? "transfer_disk_full" : "outbox_storage_error" }
             }
             return
         }
@@ -411,13 +462,14 @@ final class AppState {
         -> (payload: Data, copy: (url: URL, bytes: Int64)) {
         let scope = source.startAccessingSecurityScopedResource()
         defer { if scope { source.stopAccessingSecurityScopedResource() } }
+        guard FileStore.canSend(source) else { throw HTTPFailure(400) }
         guard try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max <= 33554432 else { throw HTTPFailure(413) }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.copyItem(at: source, to: copy)
         do {
             let data = try Data(contentsOf: copy)
             guard data.count <= 33554432 else { throw HTTPFailure(413) }
-            let body: [String: Any] = ["id": id.uuidString, "to": peer, "body": "", "file": source.lastPathComponent,
+            let body: [String: Any] = ["id": id.uuidString, "to": peer, "body": "", "file": FileStore.webName(source.lastPathComponent),
                                        "data": data.base64EncodedString()]
             return (try JSONSerialization.data(withJSONObject: body), (copy, Int64(data.count)))
         } catch {
@@ -462,11 +514,13 @@ final class AppState {
                 _ = try await web.request("remove", ["peer": peer])
                 web.peers.removeAll { $0.id == peer }
             }
-            for item in pendingSends where item.peer == peer && item.id != sendingPending {
+            for item in pendingSends where item.peer == peer && !isSending(item.id) {
                 try await outbox.discard(item.id)
             }
             await reloadOutbox()
         } catch { return false }
+        drafts[peer] = nil
+        unconfirmedTexts[peer] = nil
         return await clearChat(peer)
     }
 
@@ -486,10 +540,18 @@ final class AppState {
               let peer = panelDevices.first(where: { $0.id == peerID && $0.info.arcusChat == true }) else {
             return false
         }
+        handingOver += 1
+        defer { handingOver -= 1 }
         do {
             if peerID.hasPrefix("web-") {
                 webActive()
-                _ = try await web.request("send",["id":UUID().uuidString,"to":peerID,"body":text])
+                let retry = unconfirmedTexts[peerID].flatMap { $0.text == text && $0.date.timeIntervalSinceNow > -300 ? $0.id : nil }
+                let id = retry ?? UUID().uuidString
+                unconfirmedTexts[peerID] = (text, id, .now)
+                do { _ = try await web.request("send",["id":id,"to":peerID,"body":text]) }
+                // A sync that ran meanwhile already found it delivered.
+                catch { return deliveredIDs.contains(id) }
+                if unconfirmedTexts[peerID]?.id == id { unconfirmedTexts[peerID] = nil }
                 await syncWeb()
                 return true
             }
@@ -501,7 +563,7 @@ final class AppState {
     }
 
     func revisePending(_ item: PendingSend, discard: Bool) async {
-        guard sendingPending != item.id, editingPending.insert(item.id).inserted else { return }
+        guard !isSending(item.id), editingPending.insert(item.id).inserted else { return }
         defer { editingPending.remove(item.id) }
         do {
             if discard { try await outbox.discard(item.id) }
@@ -511,8 +573,13 @@ final class AppState {
         } catch { notice = "outbox_storage_error" }
     }
 
+    /// Whether a queued message or file is being sent right now.
+    func isSending(_ id: UUID) -> Bool { sendingPending == id || outgoing?.id == id }
+
     private func reloadOutbox() async {
         pendingSends = await outbox.all()
+        let pendingIDs = Set(pendingSends.map(\.id))
+        fileRetryAfter = fileRetryAfter.filter { pendingIDs.contains($0.key) }
         let pendingPeers = Set(pendingSends.map(\.peer))
         outboxRetryAfter = outboxRetryAfter.filter { pendingPeers.contains($0.key) }
         reminderRetryAfter = reminderRetryAfter.filter { pendingPeers.contains($0.key) }
@@ -535,10 +602,12 @@ final class AppState {
     }
 
     private func drainOutbox() async {
-        let waiting = pendingSends.filter { !$0.paused && !editingPending.contains($0.id) }
+        let waiting = pendingSends.filter { !$0.paused && !editingPending.contains($0.id) && !isSending($0.id) }
+        // Files wait while another transfer runs, here or on the other device; messages do not wait for them.
+        let free = outgoing == nil && offer == nil && !transferring
         guard let item = waiting.first(where: {
             peersByID[$0.peer]?.online == true && (outboxRetryAfter[$0.peer] ?? .distantPast) <= .now
-                && ($0.text != nil || outgoing == nil)
+                && ($0.text != nil || free && (fileRetryAfter[$0.id] ?? .distantPast) <= .now)
         }), let peer = peersByID[item.peer] else { return }
         sendingPending = item.id
         defer { sendingPending = nil }
@@ -554,12 +623,13 @@ final class AppState {
             if let text = item.text {
                 let envelope = ChatEnvelope(id: item.id, sender: fingerprint, text: text)
                 let request = try LocalSendClient.json("arcus-chat", to: peer, envelope, timeout: 8)
-                let client = LocalSendClient.session()
+                let client = LocalSendClient.session(for: peer)
                 defer { client.finishTasksAndInvalidate() }
                 let (_, response) = try await client.data(for: request)
                 try LocalSendClient.validate(response)
                 try await storeChat(envelope, peer: item.peer, outgoing: true, date: item.date)
                 try await outbox.discard(item.id)
+                nextOutboxCheck = .distantPast // the next one goes at once, not 5 s later
             } else {
                 guard outgoing == nil else { return }
                 let files = await outbox.sources(item)
@@ -568,7 +638,7 @@ final class AppState {
                 catch { await slot.release(item.id); throw error }
                 let task = Task { [self] in
                     let result = await LocalSendClient.send(id: item.id, files: files, to: peer, as: info,
-                                                             conversation: item.conversation, sent: { [self] url, file in
+                                                             conversation: item.conversation, partial: false, sent: { [self] url, file in
                         if item.conversation {
                             do { try await archiveChatFile(url, file: file, peer: item.peer, outgoing: true) }
                             catch { await MainActor.run { self.notice = "chat_storage_error" } }
@@ -577,12 +647,19 @@ final class AppState {
                     }) { [weak self] update in
                         await self?.updateOutgoing(update)
                     }
-                    if case .busy = result { try? await outbox.pause(item.id, false) }
+                    if case .busy = result {
+                        try? await outbox.pause(item.id, false)
+                        fileRetryAfter[item.id] = Date.now.addingTimeInterval(15)
+                    }
                     await slot.release(item.id)
+                    // Read the queue before letting go of the item, so it cannot be picked again as still waiting.
+                    await reloadOutbox()
+                    if outgoing?.id == item.id { outgoing = nil }
+                    nextOutboxCheck = .distantPast
                 }
+                // Not awaited: messages keep going out during a long file.
                 outgoing = (item.id, task)
-                await task.value
-                if outgoing?.id == item.id { outgoing = nil }
+                return
             }
         } catch let error as HTTPFailure where error.status == 503 {
             outboxRetryAfter[item.peer] = Date.now.addingTimeInterval(15)
@@ -651,6 +728,24 @@ final class AppState {
         defaults.set(chatContacts, forKey: "arcus.chatContacts")
     }
 
+    private var transferring: Bool {
+        switch transfer?.phase {
+        case .awaitingApproval, .running: true
+        default: false
+        }
+    }
+
+    /// An idle Mac goes to sleep even with a transfer running, which would cut it off.
+    private func keepAwake() {
+        let busy = transferring || !webUploads.isEmpty
+        if busy, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transferring files")
+        } else if !busy, let activity = awake {
+            ProcessInfo.processInfo.endActivity(activity)
+            awake = nil
+        }
+    }
+
     func cancel(_ id: UUID) {
         if outgoing?.id == id { outgoing?.task.cancel() }
         else { Task { await receiver?.cancel(id) } }
@@ -666,7 +761,7 @@ final class AppState {
         case .awaitingApproval, .running:
             if transfer?.id == update.id {
                 switch transfer?.phase {
-                case .complete, .rejected, .busy, .cancelled, .failed: return
+                case .complete, .rejected, .busy, .cancelled, .failed, .nothing: return
                 default: break
                 }
                 if let transfer, transfer.received > update.received { return }
@@ -683,6 +778,8 @@ final class AppState {
             offer = nil
             notifications.remove(update.id)
         }
+        // The card disappears after 3 s; a full disk or a missing folder is explained until it is dismissed.
+        if let problem = update.problem { notice = problem }
 
         terminalClear?.cancel()
         transfer = update

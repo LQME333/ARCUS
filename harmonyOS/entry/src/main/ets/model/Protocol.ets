@@ -7,6 +7,8 @@ export const ROOT: string = '/api/localsend/v2/';
 export const MAX_FILES: number = 30;
 export const UPLOAD_CHUNK: number = 4 * 1024 * 1024;
 export const CHUNK: number = 256 * 1024;
+/** Received data written at once, when that much is waiting. */
+export const WRITE_BATCH: number = 4 * 1024 * 1024;
 export const META_LIMIT: number = 64 * 1024;
 export const HEADER_LIMIT: number = 16 * 1024;
 
@@ -66,7 +68,15 @@ export enum Phase {
   Rejected,
   Busy,
   Cancelled,
-  Failed
+  Failed,
+  /** The other device wanted none of the files, or only some of them. */
+  Nothing,
+  Partial,
+  /** The other device asks for a PIN, which Arcus cannot give. */
+  Pin,
+  TooMany,
+  /** The certificate of one of the two devices is not the expected one. */
+  Insecure
 }
 
 export interface Transfer {
@@ -95,6 +105,9 @@ export interface Offer {
   total: number;
 }
 
+/** Not an HTTP status that is ever received: the certificate of one side is not accepted. */
+export const INSECURE: number = 495;
+
 export class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -111,15 +124,60 @@ export function text(bytes: Uint8Array): string {
   return util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
 }
 
-export function validDevice(info: DeviceInfo): boolean {
-  return info !== null && typeof info === 'object' && typeof info.alias === 'string' &&
+/**
+ * Checks a device description and fills in what LocalSend may leave out. With contacted (the answer to a register
+ * request) the missing address data is what was contacted, and over TLS its certificate says which device it is.
+ */
+export function readDevice(info: DeviceInfo, contacted?: Peer): DeviceInfo {
+  if (info === null || typeof info !== 'object') { throw new HttpError(400); }
+  // "web" is only for the devices of the Arcus service.
+  if (info.deviceType === null || info.deviceType === undefined || info.deviceType === 'web') { info.deviceType = ''; }
+  if (info.deviceModel === null) { info.deviceModel = undefined; }
+  if (info.protocol === null || info.protocol === undefined) { info.protocol = contacted?.info.protocol ?? 'http'; }
+  if (contacted) {
+    if (info.port === null || info.port === undefined) { info.port = contacted.info.port; }
+    if (contacted.info.protocol === 'https') {
+      info.protocol = 'https';
+      info.fingerprint = contacted.info.fingerprint;
+    }
+  }
+  if (!validDevice(info)) { throw new HttpError(400); }
+  return info;
+}
+
+/** Arcus itself says "2.0" and http; LocalSend 2.x says up to "2.2", and https unless the user turned that off. */
+function validDevice(info: DeviceInfo): boolean {
+  return typeof info.alias === 'string' && typeof info.version === 'string' &&
     typeof info.fingerprint === 'string' && typeof info.deviceType === 'string' &&
-    info.version === '2.0' && info.protocol === 'http' && Number.isInteger(info.port) &&
+    /^2(\.\d+)*$/.test(info.version) && (info.protocol === 'http' || info.protocol === 'https') && Number.isInteger(info.port) &&
     info.port >= 1 && info.port <= 65535 && info.alias.length > 0 &&
     utf8(info.alias).length <= 256 && info.fingerprint.length > 0 && utf8(info.fingerprint).length <= 128;
 }
 
+/** Controls that change the direction of text can disguise a file type ("exe.jpg" for "gpj.exe"). */
 export function validName(name: string): boolean {
+  return storedName(name) && !/[\u202a-\u202e\u2066-\u2069]/.test(name);
+}
+
+/** A name other devices accept: refused characters replaced, at most 220 bytes with its extension kept. */
+export function safeName(name: string): string {
+  const clean = name.replace(/[\/\\\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '_');
+  if (utf8(clean).length <= 220) { return clean; }
+  const dot = clean.lastIndexOf('.');
+  const extension = dot > 0 && utf8(clean.slice(dot)).length <= 40 ? clean.slice(dot) : '';
+  const letters = Array.from(clean.slice(0, clean.length - extension.length));
+  let left = 220 - utf8(extension).length;
+  let base = '';
+  for (const letter of letters) {
+    left -= utf8(letter).length;
+    if (left < 0) { break; }
+    base += letter;
+  }
+  return base + extension;
+}
+
+/** The rule for names already in a conversation: files received before validName became stricter must still open. */
+export function storedName(name: string): boolean {
   return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' &&
     utf8(name).length <= 220 && !/[\/\\\x00-\x1f\x7f-\x9f]/.test(name);
 }

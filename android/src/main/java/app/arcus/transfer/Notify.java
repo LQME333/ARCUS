@@ -9,7 +9,7 @@ import android.os.Build;
 final class Notify {
     private static int files;
 
-    static void fileReceived(Context c, Link l, String name) {
+    static synchronized void fileReceived(Context c, Link l, String name) {
         if (l.ui != null) { files = 0; return; }
         if (Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return;
@@ -40,10 +40,14 @@ final class Notify {
             new Intent(c, Home.class).putExtra("openChat", peer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String preview = text.length() > 120 ? text.substring(0, 119) + "…" : text;
-        n.notify(100 + Math.floorMod(from.hashCode(), 900), new Notification.Builder(c, "messages")
+        n.notify(id(peer), new Notification.Builder(c, "messages")
             .setContentTitle(from).setContentText(preview).setStyle(new Notification.BigTextStyle().bigText(preview))
             .setSmallIcon(R.drawable.arcus_notification).setContentIntent(open).setAutoCancel(true).build());
     }
+
+    private static int id(String peer) { return 100 + Math.floorMod(peer.hashCode(), 900); }
+    /** The conversation was opened: its notification has nothing new to say. */
+    static void opened(Context c, String peer) { c.getSystemService(NotificationManager.class).cancel(id(peer)); }
 
     static void reset(Context c) {
         files = 0;

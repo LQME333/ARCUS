@@ -11,7 +11,7 @@ function browserName(){
   const ua=navigator.userAgent;
   const browser=/HuaweiBrowser/.test(ua)?'华为浏览器':/MicroMessenger/.test(ua)?'微信':/QQBrowser/.test(ua)?'QQ 浏览器':/UCBrowser/.test(ua)?'UC 浏览器':
     /Edg\//.test(ua)?'Edge':/OPR\//.test(ua)?'Opera':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'浏览器';
-  const system=/HarmonyOS|OpenHarmony/.test(ua)?'HarmonyOS':/Android/.test(ua)?'Android':/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':
+  const system=/HarmonyOS|OpenHarmony/.test(ua)?'HarmonyOS':/Android/.test(ua)?'Android':/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)?'iPad':
     /Windows/.test(ua)?'Windows':/Mac OS X|Macintosh/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'';
   return system?browser+' · '+system:browser;
 }
@@ -34,14 +34,25 @@ function display(){const connected=!!session;$('#pair').hidden=connected;$('#set
 function error(e){$('#notice').textContent=e.message}
 // form.requestSubmit() needs Safari 16 / iOS 16; older phones get the same submit event dispatched by hand.
 const submit=form=>form.requestSubmit?form.requestSubmit():form.dispatchEvent(new Event('submit',{cancelable:true}));
-// Every request gives up after 20 s without an answer. Attachments then have as long as they need to arrive.
-async function api(path,body={}){
-  const control=new AbortController(), timer=setTimeout(()=>control.abort(),20000);
+// crypto.randomUUID() needs Chrome 92 / Safari 15.4 (some phone and in-app browsers are older).
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+// Every request gives up after 20 s without an answer. Attachments then have as long as they need to arrive, unless
+// nothing at all arrives for a minute.
+async function api(path,body={},progress){
+  const control=new AbortController();let timer=setTimeout(()=>control.abort(),20000);
   try{
     const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body),signal:control.signal});
     if(response.status===401){await reset();throw Error(REMOVED)}
     if(!response.ok){let message;try{message=(await response.json()).error}catch{}throw Object.assign(Error(message||unavailable(response.status)),{network:!message||response.status>=500,status:response.status})}
-    if(path==='file'){clearTimeout(timer);return await response.blob()}
+    if(path==='file'){
+      const reader=response.body.getReader(),parts=[];let received=0;
+      for(;;){
+        clearTimeout(timer);timer=setTimeout(()=>control.abort(),60000);
+        const {done,value}=await reader.read();if(done)break;
+        parts.push(value);received+=value.length;progress?.(received);
+      }
+      return new Blob(parts,{type:'application/octet-stream'});
+    }
     return await response.json();
   }catch(e){
     if(control.signal.aborted)throw Object.assign(Error(SLOW),{network:true});
@@ -53,7 +64,10 @@ async function api(path,body={}){
 // Forget this browser's identity and its cached conversations, e.g. after removal from another device.
 async function reset(){
   const owner=session?.id;
-  session=null;localStorage.removeItem('arcus.session');localStorage.removeItem('arcus.peers');localStorage.removeItem('arcus.read');read={};peer='';peers=[];cursor=0;cache=[];
+  // Another tab may have paired this browser again meanwhile: that identity stays, and this tab goes on with it.
+  const stored=JSON.parse(localStorage.getItem('arcus.session')||'null'), replaced=!!owner&&!!stored&&stored.id!==owner;
+  if(!replaced)for(const key of ['arcus.session','arcus.peers','arcus.read'])localStorage.removeItem(key);
+  session=null;read={};peer='';peers=[];cursor=0;cache=[];
   for(const {url} of thumbs.values())URL.revokeObjectURL(url);thumbs.clear();thumbBytes=0;
   $('#prefs').hidden=true;$('#messages').replaceChildren();$('nav').replaceChildren();$('#me').textContent='';
   $('#workspace').classList.remove('opened');display();
@@ -66,7 +80,10 @@ async function reset(){
       tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error);
     });
   }catch{}
+  if(replaced)location.reload();
 }
+// Paired in another tab: use that identity here too instead of asking for a second code.
+addEventListener('storage',e=>{if(e.key==='arcus.session'&&e.newValue&&!session)location.reload()});
 
 // ---- Presentation helpers --------------------------------------------------------------------------------
 const ICONS={
@@ -114,6 +131,8 @@ function markRead(id,items){
   read[id]=last;localStorage.setItem('arcus.read',JSON.stringify(read));return true;
 }
 
+// On phones the conversation is only on screen after a device is opened; the settings hide it everywhere.
+const chatShown=()=>$('#chat').offsetParent!==null;
 function devices(){
   const nav=$('nav');nav.replaceChildren();
   $('#noDevices').hidden=peers.length>0;
@@ -122,7 +141,7 @@ function devices(){
     const badge=element('span','device-icon'+(p.online?' on':''));badge.append(icon(p.type));
     const text=element('span','device-text');text.append(element('span','device-name',p.name),element('span','device-status',status(p)));
     b.append(badge,text);
-    if(p.id!==peer&&unread(p.id)){const dot=element('span','unread');dot.title='有新消息';b.append(dot)}
+    if((p.id!==peer||!chatShown())&&unread(p.id)){const dot=element('span','unread');dot.title='有新消息';b.append(dot)}
     b.setAttribute('aria-current',String(p.id===peer));
     b.onclick=()=>{if(peer!==p.id)$('#messages').replaceChildren();peer=p.id;$('#workspace').classList.add('opened');devices();draw(true).catch(error)};
     nav.append(b);
@@ -151,13 +170,22 @@ function trimThumbs(){
     URL.revokeObjectURL(url);thumbs.delete(seq);thumbBytes-=size;
   }
 }
+// WeChat, QQ and similar in-app browsers ignore downloads without saying anything.
+const IN_APP=/MicroMessenger|\bQQ\/|Weibo|DingTalk|Lark|AlipayClient/i.test(navigator.userAgent);
+const saving=new Set();
 async function download(m){
+  if(saving.has(m.seq))return;
+  saving.add(m.seq);let note='';
+  const progress=n=>{if($('#notice').textContent===note||!note)$('#notice').textContent=note=`正在下载 ${m.file}…${n&&m.size?` ${Math.min(100,Math.round(n/m.size*100))}%`:''}`};
   try{
-    const url=thumbs.get(m.seq)?.url||URL.createObjectURL(await api('file',{seq:m.seq}));
+    let url=thumbs.get(m.seq)?.url;
+    if(!url){progress(0);url=URL.createObjectURL(await api('file',{seq:m.seq},progress))}
     const a=document.createElement('a');a.href=url;a.download=m.file;a.click();
     // Some mobile browsers read the file a while after the click.
     if(!thumbs.has(m.seq))setTimeout(()=>URL.revokeObjectURL(url),60000);
-  }catch(e){error(e)}
+    if(IN_APP)$('#notice').textContent='如果没有开始下载：当前应用的内置浏览器不支持保存附件，请在系统浏览器中打开 Arcus 网页版并重新配对。';
+    else if($('#notice').textContent===note)$('#notice').textContent='';
+  }catch(e){error(e)}finally{saving.delete(m.seq)}
 }
 function fileCard(m,note){
   const b=element('button','file');b.type='button';
@@ -232,7 +260,7 @@ async function draw(jump){
   const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;
   list.replaceChildren(...nodes);
   if(jump||atBottom)list.scrollTop=list.scrollHeight;
-  if(peers.some(x=>x.id===peer)&&markRead(peer,conversation))devices();
+  if(chatShown()&&peers.some(x=>x.id===peer)&&markRead(peer,conversation))devices();
   trimThumbs();
 }
 // What the device list shows. The last-seen time of an online device changes on every poll but is not shown.
@@ -246,7 +274,10 @@ async function updateState(){
   if(changed)localStorage.setItem('arcus.peers',JSON.stringify({owner,peers}));
   if(!peers.some(x=>x.id===peer))peer=sorted()[0]?.id||'';
   $('#me').textContent=state.name;$('#me').title=state.name;
-  if(document.activeElement!==$('#alias'))$('#alias').value=state.name;
+  // Not while the settings are open: it would undo a name that is being changed.
+  if($('#prefs').hidden||(!$('#alias').value&&document.activeElement!==$('#alias')))$('#alias').value=state.name;
+  // The answer to this draft was lost, but it had arrived: do not leave it there to be sent again.
+  if(draftId&&state.messages.some(m=>m.id===draftId)){draftId=null;$('#draft').value='';resize();$('#notice').textContent=''}
   if(state.messages.length){
     await records(state.messages);if(session?.id!==owner)return;
     const known=new Set(cache.map(m=>m.seq));cache=cache.concat(state.messages.filter(m=>!known.has(m.seq)));
@@ -296,19 +327,31 @@ function upload(body,name){
     wait();x.send(JSON.stringify(body));
   });
 }
-const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(r.error);r.readAsDataURL(file)});
+const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(Error('无法读取文件（文件夹不能发送）'));r.readAsDataURL(file)});
+// Every file keeps the device it was chosen for, whatever conversation is open when its turn comes. Files chosen while
+// others are being sent wait in line.
+const outbox=[];
 let sending=false;
 async function sendFiles(files){
-  const list=[...files];if(!list.length||!peer||sending)return;
+  const list=[...files];$('#file').value='';if(!list.length||!peer)return;
   const big=list.find(f=>f.size>LIMIT);if(big){error(Error(`「${big.name}」超过 32 MB，网页版无法发送`));return}
-  sending=true;active();
+  for(const file of list)outbox.push({file,to:peer});
+  if(sending)return;
+  sending=true;let sent=0,name='',failed=false;
   try{
-    for(const f of list){
-      await upload({to:peer,id:crypto.randomUUID(),body:'',file:f.name,data:await base64(f)},f.name);
+    while(outbox.length){
+      const {file,to}=outbox.shift();name=file.name;active();
+      const data=await base64(file);if(!session)throw Error(REMOVED);
+      await upload({to,id:uuid(),body:'',file:name,data},name);sent++;
     }
-    $('#notice').textContent=list.length>1?`已发送 ${list.length} 个文件`:'';
-    await sync();
-  }catch(e){error(e)}finally{sending=false;$('#file').value=''}
+    $('#notice').textContent=sent>1?`已发送 ${sent} 个文件`:'';
+  }catch(e){
+    failed=true;
+    const left=outbox.length;outbox.length=0;
+    error(Error(session?`「${name}」没有发送：${e.message}${left?`（后面的 ${left} 个文件也没有发送）`:''}`:REMOVED));
+  }finally{sending=false}
+  // Only now: files chosen during this request start their own upload instead of waiting in a line nobody serves.
+  if(!failed)try{await sync()}catch(e){error(e)}
 }
 function resize(){const d=$('#draft');d.style.height='auto';d.style.height=Math.min(d.scrollHeight,152)+'px'}
 
@@ -318,11 +361,14 @@ let draftId=null, draftTo='';
 $('#compose').onsubmit=async e=>{
   e.preventDefault();const send=$('#compose button');if(send.disabled)return;
   const text=$('#draft').value;if(!text.trim())return;
-  send.disabled=true;active();if(draftTo!==peer)draftId=null;draftId??=crypto.randomUUID();draftTo=peer;
-  try{await api('send',{to:peer,id:draftId,body:text});draftId=null;$('#draft').value='';resize();$('#notice').textContent='';await sync()}
+  send.disabled=true;active();if(draftTo!==peer)draftId=null;draftId??=uuid();draftTo=peer;
+  try{await api('send',{to:peer,id:draftId,body:text});draftId=null;
+    // What was typed while the message was on its way stays.
+    const now=$('#draft').value;$('#draft').value=now.startsWith(text)?now.slice(text.length):now;resize();$('#notice').textContent='';await sync()}
   catch(e){error(e)}finally{send.disabled=false;$('#draft').focus()}
 };
-$('#draft').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit($('#compose'))}});
+// keyCode 229: in Safari the Enter that accepts a word of an input method (pinyin) no longer counts as composing.
+$('#draft').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();submit($('#compose'))}});
 $('#draft').addEventListener('input',()=>{draftId=null;resize()});
 $('#draft').addEventListener('paste',e=>{const files=e.clipboardData?.files;if(files?.length){e.preventDefault();sendFiles(files)}});
 $('#file').onchange=()=>sendFiles($('#file').files);
@@ -358,8 +404,9 @@ function pairFromLink(){
   else{$('#code').value=linked;submit($('#pairForm'))}
 }
 pairFromLink();addEventListener('hashchange',pairFromLink);
-$('#settings').onclick=()=>{$('#prefs').hidden=!$('#prefs').hidden;display()};
-$('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();$('#prefs').hidden=true;display();$('#notice').textContent='设备名称已保存'}catch(e){error(e)}};
+function closeSettings(){$('#prefs').hidden=true;display();draw(true).catch(error)}
+$('#settings').onclick=()=>{if($('#prefs').hidden){$('#prefs').hidden=false;display()}else closeSettings()};
+$('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();closeSettings();$('#notice').textContent='设备名称已保存'}catch(e){error(e)}};
 $('#leave').onclick=async()=>{
   if(!confirm('删除此浏览器？\n\n它会从你所有设备的列表中消失，服务器上它的消息和附件也会一并删除。'))return;
   if(!confirm('再次确认：删除后无法恢复。之后这个浏览器需要新的配对码才能再次使用。'))return;

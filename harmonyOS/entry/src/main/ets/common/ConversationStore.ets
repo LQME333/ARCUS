@@ -1,6 +1,6 @@
 import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { utf8, validName } from '../model/Protocol';
+import { storedName, utf8 } from '../model/Protocol';
 
 export const CHAT_ROUTE: string = 'arcus-chat';
 export const CHAT_TEXT_LIMIT: number = 4096;
@@ -97,7 +97,7 @@ export class ConversationStore {
 
   attachment(peer: string, record: ChatRecord): string {
     if (typeof peer !== 'string' || peer === '' || record.kind === 'text' ||
-      !UUID_PATTERN.test(record.id) || !validName(record.body)) { return ''; }
+      !UUID_PATTERN.test(record.id) || !storedName(record.body)) { return ''; }
     return this.directory(peer) + '/' + record.id + '/' + record.body;
   }
 

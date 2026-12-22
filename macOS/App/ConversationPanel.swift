@@ -16,7 +16,6 @@ struct ConversationPanel<WindowPin: View>: View {
     let back: () -> Void
     @Environment(\.appearsActive) private var appearsActive
 
-    @ChatState private var draft = ""
     @ChatState private var options = false
     @ChatState private var confirmingClear = false
     @ChatState private var deleting = false
@@ -34,8 +33,15 @@ struct ConversationPanel<WindowPin: View>: View {
     @ChatState private var expanded: Set<UUID> = []
     @ChatState private var details: ChatRecord?
 
+    private var draft: String { state.drafts[peer.id] ?? "" }
     private var messages: [ChatRecord] { state.chatHistory[peer.id] ?? [] }
     private var active: LocalSend.Peer? { state.panelDevices.first { $0.id == peer.id && $0.online } }
+    /// What went wrong with something sent from here. The main page shows every notice; a conversation covers it.
+    private var notice: String? {
+        let own = ["chat_storage_error", "outbox_storage_error", "transfer_failed", "transfer_unsupported", "transfer_busy",
+                   "transfer_file_limit", "transfer_disk_full", "transfer_pin", "transfer_insecure", "transfer_partial", "settings_directory_error", "device_offline"]
+        return state.notice.flatMap { own.contains($0) || $0.hasPrefix("web_err_") ? $0 : nil }
+    }
     private var canQueue: Bool { (active ?? peer).info.arcusChat == true }
     private var transcript: (records: [ChatRecord], status: [UUID: LocalizedStringKey]) {
         let archived = messages
@@ -49,7 +55,7 @@ struct ConversationPanel<WindowPin: View>: View {
             if item.paused {
                 status[item.id] = "chat_paused"
             } else {
-                status[item.id] = state.sendingPending == item.id ? "outbox_sending" : "chat_pending"
+                status[item.id] = state.isSending(item.id) ? "outbox_sending" : "chat_pending"
             }
         }
         return (records.sorted { $0.date < $1.date }, status)
@@ -118,12 +124,21 @@ struct ConversationPanel<WindowPin: View>: View {
                     ProgressView(value: Double(transfer.received), total: Double(max(1, transfer.total)))
                 case .failed, .rejected, .busy, .cancelled:
                     Text("transfer_failed").font(.caption).foregroundStyle(.secondary)
+                case .nothing: Text("transfer_nothing").font(.caption).foregroundStyle(.secondary)
                 case .complete: EmptyView()
                 }
             }
+            if state.webUploads[peer.id] != nil {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("outbox_sending").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
-            if state.notice == "chat_storage_error" { Text("chat_storage_error").font(.caption).foregroundStyle(.red) }
-            if state.notice == "outbox_storage_error" { Text("outbox_storage_error").font(.caption).foregroundStyle(.red) }
+            if let notice {
+                Text(state.localization.string(notice)).font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !staged.isEmpty { tray }
             HStack(spacing: 8) {
                 Button { pickFiles() } label: {
@@ -132,7 +147,7 @@ struct ConversationPanel<WindowPin: View>: View {
                 .disabled(active == nil && !canQueue)
                 .accessibilityLabel(Text("chat_attach"))
                 TextField(LocalizedStringKey(canQueue ? "chat_placeholder" : "chat_text_unavailable"),
-                          text: $draft)
+                          text: Binding { draft } set: { state.drafts[peer.id] = $0 })
                     .textFieldStyle(.roundedBorder)
                     .disabled(!canQueue || sending)
                     .onSubmit(send)
@@ -158,6 +173,7 @@ struct ConversationPanel<WindowPin: View>: View {
             return true
         }
         .onChange(of: peer.id) { _, _ in staged = [] }
+        .onChange(of: draft) { _, text in if text.isEmpty, problem == "chat_send_error" { problem = nil } }
         .task(id: peer.id) { await state.loadChat(peer.id) }
         .onChange(of: appearsActive, initial: true) { _, active in state.chatVisibility(peer.id, visible: active) }
         .onDisappear { state.chatVisibility(peer.id, visible: false) }
@@ -238,7 +254,9 @@ struct ConversationPanel<WindowPin: View>: View {
 
     private func stage(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        for url in urls where !staged.contains(url) { staged.append(url) }
+        let usable = urls.filter(FileStore.canSend)
+        problem = usable.count < urls.count ? "transfer_unsupported" : nil
+        for url in usable where !staged.contains(url) { staged.append(url) }
         if staged.count > LocalSend.maxFiles {
             staged = Array(staged.prefix(LocalSend.maxFiles))
             problem = "transfer_file_limit"
@@ -277,6 +295,7 @@ struct ConversationPanel<WindowPin: View>: View {
 
     private func send() {
         guard canSend else { return }
+        if notice != nil { state.notice = nil }
         if !staged.isEmpty {
             let files = staged
             staged = []
@@ -289,7 +308,8 @@ struct ConversationPanel<WindowPin: View>: View {
         problem = nil
         let value = draft
         Task {
-            if await state.sendChat(value, to: peer.id) { draft = "" }
+            // What was typed meanwhile stays.
+            if await state.sendChat(value, to: peer.id) { if draft == value { state.drafts[peer.id] = nil } }
             else { problem = value.utf8.count > 4096 ? "chat_too_long" : "chat_send_error" }
             sending = false
         }

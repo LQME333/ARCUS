@@ -1,9 +1,10 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { media } from '@kit.MediaKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { ChatItem, chatItems, ChatRecord, CHAT_TEXT_LIMIT, chatKind, shownKind } from '../common/ConversationStore';
-import { PastedContent, runtime } from '../common/Runtime';
+import { PastedContent, runtime, SendResult } from '../common/Runtime';
 import { confirmDeviceDeletion } from '../common/DeviceActions';
 import { MAX_FILES, Peer, Phase, SMOOTH_RATE, Transfer, utf8 } from '../model/Protocol';
 import { mimeType } from '../network/FileTransfer';
@@ -56,9 +57,21 @@ export struct ConversationPanel {
   private settleTimer: number = -1;
   /** Peer, record count and newest record last seen: the app republishes the same records many times a minute. */
   private shownKey: string = '';
+  private gone: boolean = false;
+  /**
+   * The last message that failed. Sent again untouched it keeps its id, so it cannot appear twice; once the field was
+   * edited it is a new message. It may still have arrived, and then a sync brings it into the conversation.
+   */
+  private failedId: string = '';
+  private failedText: string = '';
+  private failedEdited: boolean = false;
 
   aboutToAppear(): void { this.recordsChanged(); }
-  aboutToDisappear(): void { clearTimeout(this.scrollTimer); clearTimeout(this.settleTimer); }
+  aboutToDisappear(): void {
+    this.gone = true;
+    clearTimeout(this.scrollTimer);
+    clearTimeout(this.settleTimer);
+  }
 
   /**
    * Follows the newest message only when the conversation really changed, and only when the reader is already at the
@@ -66,10 +79,12 @@ export struct ConversationPanel {
    * reader was scrolling up through older messages.
    */
   private recordsChanged(): void {
+    this.failedArrived();
     const newest = this.records.length > 0 ? this.records[this.records.length - 1] : undefined;
     const key = this.peerID + '|' + this.records.length + '|' + (newest?.id ?? '');
     if (key === this.shownKey) { return; }
-    const opened = this.shownKey === '' || !this.shownKey.startsWith(this.peerID + '|');
+    // A conversation opens empty and its records arrive a moment later: that still counts as opening it.
+    const opened = !this.shownKey.startsWith(this.peerID + '|') || this.shownKey === this.peerID + '|0|';
     this.shownKey = key;
     if (this.filters) { return; }
     if (!opened && !newest?.outgoing && !this.list.isAtEnd()) { return; }
@@ -80,8 +95,18 @@ export struct ConversationPanel {
     if (opened) { this.settleTimer = setTimeout((): void => { this.list.scrollEdge(Edge.Bottom); }, 600); }
   }
 
+  /** The failed message is in the conversation after all: nothing is left to send again. */
+  private failedArrived(): void {
+    if (this.failedId === '' || !this.records.some((record: ChatRecord): boolean =>
+      record.outgoing && record.id === this.failedId)) { return; }
+    this.failedId = '';
+    if (this.draft.trim() === this.failedText) { this.draft = ''; }
+    if (this.error === 'chat_send_error') { this.error = ''; }
+  }
+
   private peerChanged(): void {
     this.draft = '';
+    this.failedId = '';
     this.staged = [];
     this.search = '';
     this.kind = '';
@@ -136,6 +161,7 @@ export struct ConversationPanel {
     if (this.peerID !== peer) { return; }
     this.stage(pasted.uris);
     if (pasted.text !== '' && this.peer.info.arcusChat === true) {
+      this.failedEdited = true;
       this.draft = (this.draft + pasted.text).slice(0, CHAT_TEXT_LIMIT);
     }
     if (pasted.failed || (pasted.uris.length === 0 && pasted.text === '')) { this.toast('paste_failed'); }
@@ -151,7 +177,8 @@ export struct ConversationPanel {
     if (this.staged.length > 0 && this.online) {
       const files = this.staged;
       this.staged = [];
-      runtime()?.sendStaged(this.peer, files);
+      this.error = '';
+      void this.sendFiles(files);
       if (this.draft.trim() === '' || this.peer.info.arcusChat !== true) { return; }
     }
     const message = this.draft.trim();
@@ -160,11 +187,33 @@ export struct ConversationPanel {
     this.sending = true;
     this.error = '';
     const peer = this.peerID;
-    const sent = await runtime()?.sendChat(peer, message);
+    const id = this.failedId !== '' && !this.failedEdited ? this.failedId : util.generateRandomUUID();
+    this.failedId = '';
+    const sent = await runtime()?.sendChat(peer, message, id);
     if (this.peerID === peer) {
-      if (sent) { this.draft = ''; } else { this.error = 'chat_send_error'; }
+      if (sent) {
+        this.draft = '';
+      } else {
+        this.error = 'chat_send_error';
+        this.failedId = id;
+        this.failedText = message;
+        this.failedEdited = this.draft.trim() !== message;
+        // A sync may have brought it while this answer was awaited.
+        this.failedArrived();
+      }
     }
     this.sending = false;
+  }
+
+  /** Files that could not be sent go back to the tray, with the reason, so nothing is lost without a word. */
+  private async sendFiles(files: string[]): Promise<void> {
+    const peer = this.peerID;
+    const result: SendResult = await runtime()?.sendStaged(this.peer, files) ?? { error: 'transfer_failed', unsent: files };
+    if (result.error === '') { return; }
+    if (this.gone || this.peerID !== peer) { runtime()?.notice(result.error); return; }
+    this.staged = [...result.unsent, ...this.staged.filter((uri: string): boolean => !result.unsent.includes(uri))]
+      .slice(0, MAX_FILES);
+    this.error = result.error;
   }
 
   private confirmDelete(): void {
@@ -249,6 +298,9 @@ export struct ConversationPanel {
       if (this.transfer && this.transfer.peer === this.peerID) {
         if (this.transfer.phase === Phase.Waiting) {
           Text($r('app.string.transfer_waiting')).fontSize(13).fontColor($r('app.color.muted'))
+        } else if (this.transfer.phase === Phase.Running && this.transfer.id === '') {
+          // An upload to a web device reports no progress.
+          LoadingProgress().width(27).height(27).color($r('app.color.accent'))
         } else if (this.transfer.phase === Phase.Running) {
           Progress({ value: this.transfer.bytes, total: Math.max(1, this.transfer.total) })
             .color($r('app.color.accent')).width('100%')
@@ -388,7 +440,10 @@ export struct ConversationPanel {
         .enabled(this.online && this.peer.info.arcusChat === true && !this.sending)
         .maxLength(CHAT_TEXT_LIMIT).height(40).layoutWeight(1)
         .enterKeyType(EnterKeyType.Send)
-        .onChange((value: string): void => { this.draft = value; })
+        .onChange((value: string): void => {
+          if (value !== this.draft) { this.failedEdited = true; }
+          this.draft = value;
+        })
         .onSubmit((): void => { void this.send(); })
       // Shared design: the send button uses the orange-to-violet brand gradient on every platform.
       Button($r('app.string.chat_send_short'), { type: ButtonType.Capsule })
@@ -463,15 +518,15 @@ export struct ConversationPanel {
         })
       MenuItem({ content: this.title('file_save') })
         .onClick((): void => {
-          runtime()?.saveChatAttachment(this.peerID, record).then((done: boolean): void => {
-            if (done) { this.toast('file_saved'); }
+          runtime()?.saveChatAttachment(this.peerID, record).then((message: string): void => {
+            if (message !== '') { this.toast(message); }
           });
         })
       if (shownKind(record) === 'image' || shownKind(record) === 'video') {
         MenuItem({ content: this.title('file_save_gallery') })
           .onClick((): void => {
-            runtime()?.saveChatToGallery(this.peerID, record).then((done: boolean): void => {
-              if (done) { this.toast('file_saved'); }
+            runtime()?.saveChatToGallery(this.peerID, record).then((message: string): void => {
+              if (message !== '') { this.toast(message); }
             });
           })
       }
@@ -482,7 +537,7 @@ export struct ConversationPanel {
 
   private fill(key: string, values: string[]): string {
     let text = this.title(key);
-    values.forEach((value: string): void => { text = text.replace('%s', value); });
+    values.forEach((value: string): void => { text = text.replace('%s', (): string => value); });
     return text;
   }
 

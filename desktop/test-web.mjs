@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -69,6 +69,8 @@ try {
   // Polling delays: fast right after activity, slow when idle, very slow without web devices.
   assert.equal(pc.delay, 3000);
   pc.activeUntil = 0;
+  assert.equal(pc.delay, 15000); // a code just asked for can still be used: its browser appears soon
+  pc.codeUntil = 0;
   assert.equal(pc.delay, 30000);
   assert.equal(stranger.delay, 3000);
   stranger.activeUntil = 0;
@@ -81,6 +83,47 @@ try {
   stranger.failures = 8; assert.equal(stranger.delay, 600000);
   stranger.polled = false; assert.equal(stranger.delay, 60000);
   stranger.failures = 0;
+
+  // The answer to a send is lost: sent again, a text (same id) and a file are stored once.
+  const messages = async () => (await browserApi('state', {}, browser.secret)).messages;
+  const real = pc.fetcher; let lose = true;
+  pc.fetcher = async (url, init) => { const r = await real(url, init); if (lose && url.endsWith('/send')) { lose = false; throw new Error('ECONNRESET'); } return r; };
+  const id = randomUUID(), file = join(dir, 'nota.txt'); await writeFile(file, 'hola');
+  await assert.rejects(pc.sendText(browser.id, 'una vez', id)); await pc.sendText(browser.id, 'una vez', id);
+  lose = true;
+  const lost = await pc.sendFiles(browser.id, [file]).catch(e => e); assert.deepEqual(lost.sent, []); await pc.sendFiles(browser.id, [file]);
+  assert.equal((await messages()).filter(m => m.body === 'una vez').length, 1);
+  assert.equal((await messages()).filter(m => m.file === 'nota.txt').length, 1);
+  await pc.sendFiles(browser.id, [file]); // confirmed before, so this is a new one
+  assert.equal((await messages()).filter(m => m.file === 'nota.txt').length, 2);
+  // The answer is lost, but the next check returns the message: the same text or file again is a new one, not swallowed.
+  const count = async f => (await messages()).filter(f).length, repeated = join(dir, 'otra.txt'); await writeFile(repeated, 'x');
+  const lateNews = []; pc.on('delivered', d => lateNews.push(d));
+  lose = true; const first = randomUUID(); await assert.rejects(pc.sendText(browser.id, 'ok', first)); assert.ok(!pc.stored.has(first)); await pc.poll(); assert.ok(pc.stored.has(first));
+  lose = true; await assert.rejects(pc.sendFiles(browser.id, [repeated])); await until(() => !pc.polling); await pc.poll(); await pc.sendFiles(browser.id, [repeated]);
+  assert.equal(await count(m => m.file === 'otra.txt'), 2);
+  assert.ok(lateNews.some(d => d.id === first && d.peer === browser.id)); assert.deepEqual(lateNews.filter(d => d.path).map(d => d.path), [repeated]); // the composer takes back only what had been given up
+  // Returned by a check before the failure is known: it did arrive.
+  const plainFetch = pc.fetcher; pc.fetcher = async (url, init) => { const r = await real(url, init); if (url.endsWith('/send')) { pc.fetcher = plainFetch; await pc.poll(); throw new Error('ECONNRESET'); } return r; };
+  await pc.sendText(browser.id, 'llegó'); assert.equal(await count(m => m.body === 'llegó'), 1);
+  // The service refuses invisible format characters (except emoji joiners) in names: they are left out.
+  for (const [name, stored] of [['a\u200b\u00ad\ufeff\u200eb 👩‍💻.txt', 'ab 👩💻.txt'], ['\u200b', 'file']]) {
+    await writeFile(join(dir, name), 'x'); await pc.sendFiles(browser.id, [join(dir, name)]);
+    assert.ok((await messages()).some(m => m.file === stored), stored);
+  }
+  pc.fetcher = real;
+
+  // Registering again: the answer to `enroll` is lost and the same secret is used next time.
+  const again = computer('Again'); computers.push(again); lose = true;
+  again.fetcher = async (url, init) => { const r = await fetch(url, init); if (lose) { lose = false; throw new Error('ECONNRESET'); } return r; };
+  await assert.rejects(again.enroll()); const kept = again.settings.webRegistrationSecret; assert.ok(kept);
+  await again.enroll(); assert.equal(again.settings.webSecret, kept);
+  // A 401 from something on the way changes nothing; one from the service frees this computer to register again.
+  again.stop(); again.fetcher = async () => new Response('<html>', { status: 401 });
+  await assert.rejects(again.request('state', {})); assert.ok(again.enrolled);
+  let told = false; again.on('unpaired', () => { told = true; });
+  again.fetcher = async () => Response.json({ error: 'x' }, { status: 401 });
+  await assert.rejects(again.request('state', {}), e => e.code === 'web_err_unpaired'); assert.ok(!again.enrolled && told);
 
   // The polling loop picks up a new message within a few seconds after activity.
   pc.start(); pc.active();

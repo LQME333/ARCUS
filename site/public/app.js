@@ -136,8 +136,9 @@ select.addEventListener('change', () => { store.set('arcus.site.lang', select.va
 
 // Highlight the download that matches this device.
 const ua = navigator.userAgent;
+// An iPad presents itself as a Mac, but no Mac has a touch screen.
 const os = /HarmonyOS|OpenHarmony/i.test(ua) ? 'harmony' : /Android/i.test(ua) ? 'android' :
-  /Windows/i.test(ua) ? 'windows' : /Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua) ? 'linux' : /Mac OS X|Macintosh/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : '';
+  /Windows/i.test(ua) ? 'windows' : /Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua) ? 'linux' : /Mac OS X|Macintosh/i.test(ua) && !/iPhone|iPad/i.test(ua) && !(navigator.maxTouchPoints > 1) ? 'mac' : '';
 const card = os && document.querySelector(`.card[data-os="${os}"]`);
 if (card) {
   card.classList.add('suggested');
@@ -165,5 +166,5 @@ tabs.forEach((tab, i) => {
   });
 });
 // Open the tab for the visitor's own kind of device.
-const kind = /iPad|Tablet|MatePad/i.test(ua) ? 'tablet' : /Mobile|Android|HarmonyOS/i.test(ua) ? 'phone' : 'pc';
+const kind = /iPad|Tablet|MatePad/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'tablet' : /Mobile|Android|HarmonyOS/i.test(ua) ? 'phone' : 'pc';
 show(document.getElementById('tab-' + kind));

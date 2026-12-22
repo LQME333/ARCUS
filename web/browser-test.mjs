@@ -3,7 +3,7 @@ import {join} from 'node:path';
 const {chromium}=await import(process.env.ARCUS_PLAYWRIGHT || 'playwright-core');
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {randomUUID,randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
 const dir=await mkdtemp(join(tmpdir(),'arcus-browser-suite-'));
@@ -73,5 +73,71 @@ try{
  await page.locator('.bubble',{hasText:'only once'}).waitFor();
  assert.equal((await api('state',{},device.secret)).messages.filter(m=>m.body==='only once').length,1);
  assert.equal(await page.locator('.bubble',{hasText:'only once'}).count(),1);
- console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete, QR link pairing, offline start and recovery, resend after a lost answer');
+ // The same, but the message shows up by itself before sending again: it does not stay in the field.
+ await page.route('**/api/send',async r=>{await r.fetch();await r.abort('connectionreset')});
+ await page.locator('#draft').fill('arrived anyway');await page.locator('#compose button').click();
+ await page.getByText('无法连接 Arcus 服务，请检查网络后重试。',{exact:true}).waitFor();await page.unroute('**/api/send');
+ await page.locator('#refresh').click();await page.locator('.bubble',{hasText:'arrived anyway'}).waitFor();
+ assert.equal(await page.locator('#draft').inputValue(),'');
+ // Holds the next request to a route until let go, to act while it is on its way.
+ const hold=async route=>{let go,seen;const gate=new Promise(r=>{go=r}),started=new Promise(r=>{seen=r});
+  await page.route('**/api/'+route,async r=>{seen();await gate;await r.continue()});
+  return {started,release:async()=>{go();await page.waitForTimeout(50)},end:()=>page.unroute('**/api/'+route)}};
+ // Files go to the device they were chosen for, also when another conversation is opened while they are being sent,
+ // and files chosen meanwhile are sent afterwards.
+ const phone={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Phone fixture'};
+ await api('enroll',phone,(await api('code',{},device.secret)).code);
+ await page.locator('nav button',{hasText:phone.name}).waitFor();
+ await page.locator('nav button',{hasText:device.name}).click();
+ const content=randomBytes(300000),files=[];for(const name of ['一 1.bin','二 2.bin','三 3.bin']){const f=join(dir,name);await writeFile(f,content);files.push(f)}
+ let held=await hold('send');
+ await page.locator('#file').setInputFiles(files.slice(0,2));await held.started;
+ await page.locator('nav button',{hasText:phone.name}).click();await page.locator('#file').setInputFiles(files[2]);
+ await held.release();await page.getByText('已发送 3 个文件',{exact:true}).waitFor();await held.end();
+ const got=async d=>(await api('state',{},d.secret)).messages.filter(m=>m.file&&m.sender===me).map(m=>m.file);
+ assert.deepEqual(await got(device),['一 1.bin','二 2.bin']);assert.deepEqual(await got(phone),['三 3.bin']);
+ // Files chosen after the last upload, while the list is still being refreshed, are sent as well.
+ held=await hold('state');await page.locator('#file').setInputFiles(files[0]);await held.started;
+ while((await got(phone)).length<2)await page.waitForTimeout(50);
+ await page.waitForTimeout(100);await page.locator('#file').setInputFiles(files[1]);
+ for(let i=0;i<40&&(await got(phone)).length<3;i++)await page.waitForTimeout(50);
+ assert.deepEqual(await got(phone),['三 3.bin','一 1.bin','二 2.bin']);await held.release();await held.end();
+ // Text typed while a message is on its way is kept; the Enter that ends a pinyin word in Safari (key code 229) does not send.
+ held=await hold('send');await page.locator('#draft').fill('first');await page.locator('#draft').press('Enter');await held.started;
+ await page.locator('#draft').fill('first and more');await held.release();await page.locator('.bubble',{hasText:/^first$/}).waitFor();await held.end();
+ await page.waitForFunction(()=>document.querySelector('#draft').value===' and more');
+ await page.evaluate(()=>document.querySelector('#draft').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true,cancelable:true})));
+ await page.waitForTimeout(300);assert.equal(await page.locator('#draft').inputValue(),' and more');
+ // A download says so, arrives complete under its own name, and a double click does not start it twice.
+ await api('send',{id:randomUUID(),to:me,body:'',file:'报告 (1).bin',data:content.toString('base64')},phone.secret);
+ const card=page.locator('.file',{hasText:'报告 (1).bin'});await card.waitFor();
+ let downloads=0;page.on('download',()=>downloads++);held=await hold('file');
+ const waiting=page.waitForEvent('download');await card.click();await card.click();await held.started;
+ assert.match(await page.locator('#notice').innerText(),/正在下载 报告/);await held.release();
+ const saved=await waiting;assert.equal(saved.suggestedFilename(),'报告 (1).bin');assert.ok((await readFile(await saved.path())).equals(content));
+ await page.waitForTimeout(300);await held.end();assert.equal(downloads,1);assert.equal(await page.locator('#notice').innerText(),'');
+ // A name being changed is not undone by a poll; an old browser without crypto.randomUUID still sends.
+ await page.locator('#settings').click();await page.locator('#alias').fill('New name');await page.locator('#alias').blur();
+ await page.locator('#refresh').click();await page.getByText('已刷新',{exact:true}).waitFor();
+ assert.equal(await page.locator('#alias').inputValue(),'New name');await page.locator('#settings').click();
+ await page.evaluate(()=>{crypto.randomUUID=undefined});await page.locator('#draft').fill('old browser');await page.locator('#compose button').click();
+ await page.locator('.bubble',{hasText:'old browser'}).waitFor();
+ // On a phone, the device list marks a new message of every device, also of the one whose conversation comes first.
+ await page.setViewportSize({width:390,height:844});await page.reload();await page.locator('nav button').first().waitFor();
+ const first=await page.locator('nav button .device-name').first().innerText();
+ await api('send',{id:randomUUID(),to:me,body:'seen?'},(first===device.name?device:phone).secret);
+ await page.locator('nav button').first().locator('.unread').waitFor({timeout:8000});
+ await page.locator('nav button').first().click();await page.getByText('seen?',{exact:true}).waitFor();await page.locator('#back').click();
+ assert.equal(await page.locator('.unread').count(),0);
+ // Two tabs: the browser is removed and paired again in one of them. The other one does not delete the new identity.
+ await page.setViewportSize({width:1180,height:800});const other=await ctx.newPage();await other.goto(base);await other.locator('#workspace:visible').waitFor();
+ await other.route('**/api/**',r=>r.abort('connectionrefused'));await page.bringToFront();
+ await api('remove',{peer:me},device.secret);await page.locator('#pair:visible').waitFor();
+ // The apps show the code as "1234 5678": pasted like that it must work too.
+ await page.locator('#code').focus();await page.keyboard.insertText((await api('code',{},device.secret)).code.replace(/^(.{4})/,'$1 '));await page.locator('#pairForm button').click();await page.locator('#workspace:visible').waitFor({timeout:8000});
+ const again=await page.evaluate(()=>localStorage.getItem('arcus.session'));
+ await other.unroute('**/api/**');await other.bringToFront();await other.locator('#refresh').click();await other.waitForTimeout(1000);
+ assert.equal(await other.evaluate(()=>localStorage.getItem('arcus.session')),again);await other.locator('#workspace:visible').waitFor();
+ await other.reload();await other.locator('#workspace:visible').waitFor();
+ console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete, QR link pairing, offline start and recovery, resend after a lost answer, sending to the chosen device, queue, drafts, downloads, unread marks, two tabs');
 }finally{await ctx?.close();child.kill();await once(child,'exit');await rm(dir,{recursive:true})}

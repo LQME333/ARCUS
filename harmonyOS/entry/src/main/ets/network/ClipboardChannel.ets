@@ -154,7 +154,8 @@ export class ClipboardChannel {
     const oldPeers = this.peers;
     this.peers = new Map<string, Peer>();
     for (const peer of peers) {
-      if (peer.online) { this.peers.set(peer.info.fingerprint, peer); }
+      // Devices with TLS are LocalSend, which has no clipboard channel.
+      if (peer.online && peer.info.protocol !== 'https') { this.peers.set(peer.info.fingerprint, peer); }
     }
     oldPeers.forEach((old: Peer, id: string): void => {
       if (this.peers.get(id)?.host === old.host) { return; }

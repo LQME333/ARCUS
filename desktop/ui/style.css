@@ -223,11 +223,12 @@ dialog label.switch { display: inline-flex; margin: 0; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .dialog-head h2 { margin: 0; }
 .row { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
-.row.end { justify-content: flex-end; }
+.row.end { justify-content: flex-end; flex-wrap: wrap; } /* three buttons do not fit on one line in every language */
 .row.between { justify-content: space-between; align-items: center; }
 button.link { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; cursor: pointer; font: inherit; }
 #update progress { width: 100%; margin: 10px 0 4px; accent-color: #8b5cf6; }
-#update p { white-space: pre-line; overflow-wrap: anywhere; }
+#update p { white-space: pre-line; }
+dialog h2, dialog p, dialog li { overflow-wrap: anywhere; min-width: 0; } /* long file names and paths */
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--edge); }
 .setting:last-of-type { border-bottom: 0; }
 #settings .row { margin-bottom: 8px; }

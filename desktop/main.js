@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { Lan } = require('./lan');
 const { Chats, kind, mime } = require('./chats');
@@ -25,15 +26,39 @@ function loginEnabled() {
     return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
   } catch { return false; }
 }
+// The installed launcher adds the X11 switch the window needs on Wayland desktops (see linux/arcus.sh).
+function linuxExec() {
+  const launcher = path.join(path.dirname(process.execPath), 'arcus.sh');
+  return (process.env.APPIMAGE || (fs.existsSync(launcher) ? launcher : process.execPath)).replace(/(["`$\\])/g, '\\$1');
+}
+/**
+ * With two copies of Arcus on disk (a new download in another folder, an older one kept), "open at login" still
+ * started the old one, and opening the new one then only showed the old window. The copy in use takes the entry over;
+ * an entry the user removed or disabled stays that way.
+ */
+function followLogin() {
+  try {
+    const inTemp = path.relative(updater.realPath(app.getPath('temp')), updater.realPath(process.execPath));
+    if (process.env.ARCUS_DATA || !(inTemp.startsWith('..') || path.isAbsolute(inTemp))) return; // tests, or a copy run from the temp folder
+    if (process.platform === 'linux') {
+      const file = autostartFile(), entry = fs.readFileSync(file, 'utf8'), old = /^Exec="((?:[^"\\]|\\.)*)" --hidden$/m.exec(entry);
+      if (!old || old[1] === linuxExec() || (fs.existsSync(old[1].replace(/\\(.)/g, '$1')) && !process.execPath.startsWith('/opt/Arcus/'))) return;
+      return fs.writeFileSync(file, entry.replace(old[0], () => `Exec="${linuxExec()}" --hidden`));
+    }
+    if (process.platform !== 'win32' || loginEnabled()) return;
+    const query = (key, done) => execFile('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\' + key, '/v', 'app.arcus.desktop'], { windowsHide: true, timeout: 10000 }, (_e, out) => done(String(out || '')));
+    query('Run', run => {
+      if (!/REG_SZ/.test(run)) return;
+      query('Explorer\\StartupApproved\\Run', approved => { if (!/REG_BINARY\s+0[13]/.test(approved)) try { setLogin(true); } catch {} });
+    });
+  } catch {}
+}
 function setLogin(on) {
   if (process.platform !== 'linux') return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
   const file = autostartFile();
   if (!on) return fs.rmSync(file, { force: true });
-  // The installed launcher adds the X11 switch the window needs on Wayland desktops (see linux/arcus.sh).
-  const launcher = path.join(path.dirname(process.execPath), 'arcus.sh');
-  const exec = (process.env.APPIMAGE || (fs.existsSync(launcher) ? launcher : process.execPath)).replace(/(["`$\\])/g, '\\$1');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Arcus\nExec="${exec}" --hidden\nIcon=arcus\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Arcus\nExec="${linuxExec()}" --hidden\nIcon=arcus\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
 }
 
 const TEXT = {
@@ -62,11 +87,19 @@ function loadSettings() {
   if (!Array.isArray(settings.received)) settings.received = [];
   saveSettings();
 }
+let settingsRetry;
 function saveSettings() {
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  const tmp = settingsFile() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
-  fs.renameSync(tmp, settingsFile());
+  clearTimeout(settingsRetry);
+  try {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    const tmp = settingsFile() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
+    fs.renameSync(tmp, settingsFile());
+  } catch {
+    // The disk is full, or an antivirus holds the file for a moment (Windows): what was being done (receiving a
+    // file, changing a switch) must not fail because of it. Saved a little later.
+    settingsRetry = setTimeout(saveSettings, 5000);
+  }
 }
 
 const send = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
@@ -96,7 +129,7 @@ const received = () => settings.received.filter(f => fs.existsSync(f.path));
 const state = () => ({
   alias: settings.alias, autoSave: settings.autoSave, saveDir: settings.saveDir, language: settings.language, theme: settings.theme,
   background: settings.background, clipboard: settings.clipboard, pinned: settings.pinned, login: loginEnabled(), version: app.getVersion(), platform: process.platform,
-  updates: settings.updates, update: pendingUpdate,
+  updates: settings.updates, update: pendingUpdate, updateIncomplete,
   web: { enrolled: web.enrolled, site: web.site }, devices: devices(), received: received(), issue
 });
 
@@ -152,7 +185,7 @@ function notify(title, body, peer) {
 const shownNotifications = [];
 
 function show() {
-  if (!win || win.isDestroyed()) createWindow(); else { win.show(); win.focus(); }
+  if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   // Opening Arcus after a message notification goes to that conversation. Clicks on notifications in the
   // GNOME notification list do not always reach the app, so the tray, dock and launcher do the same.
   const peer = lastNotified; lastNotified = null;
@@ -219,6 +252,7 @@ async function startLan() {
   chats = new Chats(app.getPath('userData'));
   lan = new Lan({
     alias: settings.alias, fingerprint: settings.fingerprint, saveDir: settings.saveDir,
+    identityFile: path.join(app.getPath('userData'), 'localsend-identity.pem'),
     port: Number(process.env.ARCUS_PORT) || undefined,
     attachment: (peer, id, name) => chats.attachment(peer, id, name),
     approve: offer => {
@@ -233,6 +267,8 @@ async function startLan() {
       });
     }
   });
+  // The sender cancelled or left before the answer: the question on screen goes away with it.
+  lan.on('withdrawn', () => { for (const [id, resolve] of [...pending]) { pending.delete(id); send('offer-closed', id); resolve(false); } });
   lan.on('peers', pushDevices);
   lan.on('progress', p => send('progress', p));
   lan.on('received', file => {
@@ -250,6 +286,7 @@ async function startLan() {
   web = new Web({ settings, save: saveSettings, chats, fingerprint: settings.fingerprint, alias: settings.alias, fetch: (url, options) => net.fetch(url, options) });
   web.on('peers', pushDevices);
   web.on('changed', peers => peers.forEach(chatChanged));
+  web.on('delivered', delivered);
   web.on('message', m => incoming(m.peer, m.alias, m.text));
   web.on('unpaired', () => send('web-state', { enrolled: false, site: web.site }));
   web.start();
@@ -259,32 +296,50 @@ async function startLan() {
   updateClipboard();
 }
 
+/** The error code the window explains. A connection refused by a firewall is not a file without permission. */
+const reason = e => e.syscall === 'connect' ? 'unreachable' : String(e.code || e.status || e.message);
+
+let sendingFiles = 0;
 async function sendFiles(peerId, paths, conversation) {
-  paths = paths.filter(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }).slice(0, 30);
-  if (!paths.length) return { ok: false, canceled: true };
+  const chosen = paths.length;
+  let folders = 0;
+  paths = paths.filter(p => { try { const s = fs.statSync(p); if (s.isDirectory()) folders++; return s.isFile(); } catch { return false; } });
+  if (!paths.length) return chosen ? { ok: false, error: folders ? 'folder' : 'ENOENT' } : { ok: false, canceled: true };
+  // What the window must tell although the rest was sent.
+  const notice = paths.length > 30 ? 'file_limit' : folders ? 'no_folders' : null;
+  paths = paths.slice(0, 30);
+  /** Files delivered in a conversation are kept in it, also when a later one of the same batch failed. */
+  const keep = async (peer, sent) => {
+    if (!conversation || !peer?.chat || !sent?.length) return;
+    const pasted = path.join(app.getPath('temp'), 'Arcus-pasted') + path.sep;
+    for (const f of sent) {
+      const id = crypto.randomUUID();
+      let kept = f.path;
+      // A pasted picture lives in the temp folder, which the system empties: the conversation keeps its own copy.
+      if (f.path.startsWith(pasted)) {
+        try { kept = chats.attachment(peerId, id, f.name); await fs.promises.copyFile(f.path, kept); }
+        catch { if (kept !== f.path) await fs.promises.unlink(kept).catch(() => {}); kept = f.path; }
+      }
+      chats.add(peerId, peer.alias, { id, out: true, kind: kind(f.name), body: f.name, size: f.size, path: kept });
+    }
+    chatChanged(peerId);
+  };
+  let peer = null;
+  sendingFiles++;
   try {
-    if (peerId.startsWith('web-')) { await web.sendFiles(peerId, paths); return { ok: true, count: paths.length }; }
-    const peer = lan.list().find(p => p.id === peerId);
+    if (peerId.startsWith('web-')) { await web.sendFiles(peerId, paths); return { ok: true, count: paths.length, notice }; }
+    peer = lan.list().find(p => p.id === peerId);
     // Progress comes for every piece read (64 KiB to LocalSend apps): the window needs it a few times a second at most.
     let shown = 0;
     const progress = p => { const now = Date.now(); if (p.done || now - shown >= 100) { shown = now; send('progress', { direction: 'out', peer: peerId, ...p }); } };
     const sent = await lan.send(peerId, paths, progress, conversation);
-    if (conversation && peer?.chat) {
-      const pasted = path.join(app.getPath('temp'), 'Arcus-pasted') + path.sep;
-      for (const f of sent) {
-        const id = crypto.randomUUID();
-        let kept = f.path;
-        // A pasted picture lives in the temp folder, which the system empties: the conversation keeps its own copy.
-        if (f.path.startsWith(pasted)) {
-          try { kept = chats.attachment(peerId, id, f.name); await fs.promises.copyFile(f.path, kept); }
-          catch { if (kept !== f.path) await fs.promises.unlink(kept).catch(() => {}); kept = f.path; }
-        }
-        chats.add(peerId, peer.alias, { id, out: true, kind: kind(f.name), body: f.name, size: f.size, path: kept });
-      }
-      chatChanged(peerId);
-    }
-    return { ok: true, count: paths.length };
-  } catch (e) { return { ok: false, error: String(e.code || e.status || e.message) }; }
+    await keep(peer, sent);
+    // LocalSend lets its user take none or only some of the files: never say all of them were sent.
+    return { ok: true, count: sent.length, notice: sent.length === 0 ? 'took_none' : sent.length < paths.length ? 'took_some' : notice };
+  } catch (e) {
+    await keep(peer, e.sent).catch(() => {});
+    return { ok: false, error: reason(e), sent: (e.sent || []).map(f => f.path) };
+  } finally { sendingFiles--; }
 }
 
 ipcMain.handle('state', () => state());
@@ -317,20 +372,31 @@ ipcMain.handle('paste-file', (_e, name, data) => {
     return describe(file);
   } catch { return null; }
 });
+// A message whose confirmation was lost may have arrived: sent again as it is within 5 minutes, it keeps its id and is not shown twice.
+const unconfirmed = new Map(); // conversation -> { text, id, at }
+/** A web check returned a message that had been taken for lost: what went back to the composer is taken out again. */
+function delivered({ peer, id, path: file }) {
+  const lost = unconfirmed.get(peer), text = lost?.id === id ? lost.text : null;
+  if (text !== null) unconfirmed.delete(peer);
+  if (text !== null || file) send('delivered', { peer, text, path: file });
+}
 ipcMain.handle('send-text', async (_e, peerId, text) => {
   peerId = String(peerId);
   text = String(text || '').trim();
   if (!text || Buffer.byteLength(text) > 4096) return { ok: false, error: 'length' };
+  const lost = unconfirmed.get(peerId);
+  const id = lost?.text === text && Date.now() - lost.at < 300000 ? lost.id : crypto.randomUUID();
   try {
-    if (peerId.startsWith('web-')) await web.sendText(peerId, text);
+    if (peerId.startsWith('web-')) await web.sendText(peerId, text, id);
     else {
       const peer = lan.list().find(p => p.id === peerId);
-      const id = await lan.sendChat(peerId, text);
+      await lan.sendChat(peerId, text, id);
       chats.add(peerId, peer?.alias, { id, out: true, kind: 'text', body: text, size: text.length });
       chatChanged(peerId);
     }
+    unconfirmed.delete(peerId);
     return { ok: true };
-  } catch (e) { return { ok: false, error: String(e.code || e.status || e.message) }; }
+  } catch (e) { unconfirmed.set(peerId, { text, id, at: Date.now() }); return { ok: false, error: reason(e) }; }
 });
 ipcMain.handle('messages', (_e, peerId) => chats.list(String(peerId)).map(m => view(String(peerId), m)));
 ipcMain.handle('chat-open', (_e, peerId) => {
@@ -391,7 +457,18 @@ ipcMain.handle('set', (_e, key, value) => {
   return state();
 });
 // ---- Updates: a newer release on GitHub is offered once; "skip" hides that version, "later" asks again tomorrow ----
-let pendingUpdate = null, updating = false;
+let pendingUpdate = null, updating = null; // updating: the AbortController of the update under way
+// Told by the Windows swap: the old version is still here because a file was in use ('busy') or the disk full ('space'), or it could not finish ('half').
+const updateFailure = argv => { const a = argv.find(a => /^--update-failed(=|$)/.test(a)); return a ? a.split('=')[1] || 'busy' : false; };
+let updateIncomplete = updateFailure(process.argv);
+const updateDir = () => path.join(app.getPath('temp'), 'Arcus-update'), updateLogFile = () => path.join(app.getPath('userData'), 'update.log');
+let tidied = false;
+/** Deletes what an earlier update left, once, and never while a new one is being downloaded or installed. */
+function tidyUpdates() {
+  if (tidied || updating || quitting || updateIncomplete || process.platform !== 'win32' || process.env.ARCUS_DATA) return;
+  tidied = true;
+  updater.cleanup(updateDir(), app.getVersion());
+}
 /**
  * Network for the update check and download: Chromium's stack first, then Node's. On some Windows PCs Chromium's TLS
  * handshake with GitHub fails (net_error -184/-202) while Node's and PowerShell's succeed. Each attempt may wait
@@ -400,28 +477,37 @@ let pendingUpdate = null, updating = false;
  */
 async function updateFetch(url, { timeout = 20000, ...options } = {}) {
   const attempt = async fetcher => {
+    if (options.signal?.aborted) throw Object.assign(new Error('canceled'), { code: 'canceled' });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(Object.assign(new Error('timeout ' + timeout + ' ms'), { code: 'ETIMEDOUT' })), timeout);
-    try { return await fetcher(url, { ...options, signal: controller.signal }); } finally { clearTimeout(timer); }
+    try { return await fetcher(url, { ...options, signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal }); } finally { clearTimeout(timer); }
   };
   try { return await attempt((u, o) => net.fetch(u, o)); }
   catch (first) {
     try { return await attempt(fetch); }
-    catch (second) { updateLog(url, first, second); throw second; }
+    catch (second) { if (!options.signal?.aborted) updateLog(url, first, second); throw second; }
   }
 }
 /** Keeps the last update errors in the data folder (update.log), to tell network trouble from other faults. */
 function updateLog(...parts) {
   const text = parts.map(p => p instanceof Error ? `${p.message} ${p.cause?.code || p.cause?.message || ''}`.trim() : String(p)).join(' | ');
-  try { fs.appendFileSync(path.join(app.getPath('userData'), 'update.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
+  try { fs.appendFileSync(updateLogFile(), `${new Date().toISOString()} ${text}\n`); } catch {}
 }
 
 async function checkUpdates(manual = false) {
+  if (updating) {
+    if (!manual) return;
+    if (!updating.signal.aborted) return send('toast', updating.stage); // already on its way
+    await updating.ended; // cancelled a moment ago: check as soon as it has stopped
+    if (updating) return send('toast', updating.stage);
+  }
   if (!updater.assetName()) return manual && send('toast', 'up_to_date');
   if (!manual && (!settings.updates || Date.now() - (settings.updateChecked || 0) < updater.DAY)) return;
-  settings.updateChecked = Date.now(); saveSettings();
   try {
     const info = await updater.latest(updateFetch);
+    // Only a check that got an answer counts: one made before the Wi-Fi is up (open at login) is tried again in 3 hours.
+    settings.updateChecked = Date.now(); saveSettings();
+    if (updating) return manual && send('toast', updating.stage);
     if (info.url && updater.newer(info.version, app.getVersion()) && (manual || info.version !== settings.skipVersion)) {
       pendingUpdate = info;
       send('update', info);
@@ -435,31 +521,46 @@ ipcMain.handle('update-action', async (_e, action) => {
   const info = pendingUpdate;
   if (!info) return { ok: false };
   if (action === 'skip') { settings.skipVersion = info.version; saveSettings(); pendingUpdate = null; return { ok: true }; }
-  if (action === 'later') { pendingUpdate = null; return { ok: true }; }
+  if (action === 'later') { updating?.abort(); pendingUpdate = null; return { ok: true }; } // also cancels the download
   if (action !== 'install' || updating) return { ok: false };
-  updating = true;
+  const { signal } = updating = new AbortController();
+  let end; updating.ended = new Promise(resolve => { end = resolve; });
+  const progress = p => { updating.stage = 'update_' + (typeof p === 'number' ? 'downloading' : p); if (!signal.aborted) send('update-progress', p); };
+  updating.stage = 'update_downloading';
+  // Quitting would cut a transfer: the swap waits until nothing is being sent or received.
+  const ready = async () => {
+    while ((lan?.sending || lan?.offer || sendingFiles) && !signal.aborted) { progress('waiting'); await new Promise(r => setTimeout(r, 500)); }
+  };
   try {
     // Windows unpacks in temp and swaps; Linux leaves the package in Downloads for `sudo ./install.sh` (tests: in their data folder).
-    const dir = process.platform === 'win32' ? path.join(app.getPath('temp'), 'Arcus-update')
+    const dir = process.platform === 'win32' ? updateDir()
       : process.env.ARCUS_DATA ? path.join(app.getPath('userData'), 'updates') : app.getPath('downloads');
-    const file = await updater.download(updateFetch, info, dir, p => send('update-progress', p));
-    const result = await updater.install(file, info.version);
+    const file = await updater.download(updateFetch, info, dir, progress, signal);
+    progress('unpacking');
+    const result = await updater.install(file, info.version, { ready, signal, log: updateLogFile(), from: app.getVersion() });
     if (result.restart) { quitting = true; setTimeout(() => app.quit(), 300); return { ok: true, restart: true }; }
     shell.openPath(result.folder);
     return { ok: true, folder: result.folder, manual: result.manual };
   } catch (e) {
-    // The window explains only these two; the real cause (network, disk full, unpacking) goes to update.log.
+    if (signal.aborted) return { ok: false, canceled: true };
+    // The window explains these; the exact cause goes to update.log.
     updateLog('install', e);
-    return { ok: false, error: e.code === 'update_corrupt' ? 'update_corrupt' : 'update_failed' };
-  } finally { updating = false; }
+    return { ok: false, error: e.code === 'ENOSPC' ? 'update_space' : ['update_corrupt', 'update_blocked'].includes(e.code) ? e.code : 'update_failed' };
+  } finally { updating = null; end(); }
 });
 ipcMain.handle('folder', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.saveDir });
   if (!result.canceled && result.filePaths[0]) { settings.saveDir = result.filePaths[0]; lan.saveDir = settings.saveDir; saveSettings(); }
   return state();
 });
-ipcMain.handle('open-folder', () => { fs.mkdirSync(settings.saveDir, { recursive: true }); shell.openPath(settings.saveDir); });
-ipcMain.handle('reveal', (_e, file) => { if (typeof file === 'string' && settings.received.some(f => f.path === file)) shell.showItemInFolder(file); });
+ipcMain.handle('open-folder', async () => {
+  try { fs.mkdirSync(settings.saveDir, { recursive: true }); return { ok: !(await shell.openPath(settings.saveDir)) }; } catch { return { ok: false }; }
+});
+ipcMain.handle('reveal', (_e, file) => {
+  if (typeof file !== 'string' || !settings.received.some(f => f.path === file) || !fs.existsSync(file)) return { ok: false };
+  shell.showItemInFolder(file);
+  return { ok: true };
+});
 ipcMain.handle('web-enroll', async (_e, ticket) => {
   try { await web.enroll(ticket); return { ok: true }; } catch (e) { return { ok: false, error: e.code || e.message }; }
 });
@@ -472,17 +573,27 @@ ipcMain.handle('copy', (_e, text) => clipboard.writeText(String(text)));
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', show);
+  app.on('second-instance', (_e, argv) => { if (!settings) return; show(); if (updateFailure(argv)) send('toast', 'update_incomplete'); });
   app.setAppUserModelId?.('app.arcus.desktop');
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    // An update the computer was switched off in the middle of is finished first, by the helper, which opens Arcus again.
+    if (process.platform === 'win32' && !updateIncomplete) {
+      try {
+        if (await updater.recover(updateDir(), { version: app.getVersion(), log: updateLogFile(), open: startHidden ? ['--hidden'] : [] })) return app.exit(0);
+      } catch (e) { updateLog('recover', e); updateIncomplete = 'half'; }
+    }
     loadSettings();
     nativeTheme.themeSource = settings.theme;
     startLan().then(pushDevices);
     createWindow();
     updateTray();
+    followLogin();
     // First check a little after start, then every few hours (each check itself waits a day since the last one).
-    setTimeout(() => checkUpdates(), 15000);
-    setInterval(() => checkUpdates(), 3 * 3600000);
+    setTimeout(() => {
+      tidyUpdates();
+      checkUpdates();
+    }, 15000);
+    setInterval(() => { tidyUpdates(); checkUpdates(); }, 3 * 3600000);
   });
   app.on('before-quit', () => { quitting = true; chats?.flush(); });
   app.on('window-all-closed', () => { if (!settings.background || quitting) { lan?.stop(); app.quit(); } });

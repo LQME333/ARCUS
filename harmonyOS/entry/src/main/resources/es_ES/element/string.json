@@ -498,6 +498,12 @@
     {"name": "port_moved", "value": "Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus ha cambiado a otro puerto."},
     {"name": "web_err_code", "value": "El código es incorrecto o ha caducado; pide otro en el otro dispositivo."},
     {"name": "web_err_full", "value": "El almacenamiento del servidor está lleno. Inténtalo más tarde."},
+    {"name": "web_file_lost", "value": "No se pudo recibir «%s»: ya no está en el servicio Arcus (guarda los archivos 7 días) o está dañado. Pide que te lo envíen otra vez."},
+    {"name": "transfer_too_many", "value": "El otro dispositivo ha recibido demasiadas solicitudes. Inténtalo más tarde."},
+    {"name": "transfer_insecure", "value": "No se pudo establecer una conexión segura con el otro dispositivo. Vuelve a abrir LocalSend en él e inténtalo de nuevo."},
+    {"name": "transfer_nothing", "value": "El otro dispositivo no aceptó ningún archivo."},
+    {"name": "transfer_partial", "value": "El otro dispositivo solo aceptó algunos archivos."},
+    {"name": "transfer_pin", "value": "El otro dispositivo pide un PIN y Arcus no puede introducirlo. Desactiva el PIN en LocalSend en ese dispositivo e inténtalo de nuevo."},
     {"name": "web_pair_join_hint", "value": "Vincula cualquier navegador con este teléfono para enviaros mensajes y archivos (32 MB por archivo; el servidor los guarda 7 días). Pulsa «Mostrar código». Si ya usas la web en otro dispositivo, introduce antes el código que muestra para compartir los mismos dispositivos web."},
     {"name": "file_open", "value": "Abrir"},
     {"name": "file_copy", "value": "Copiar"},
@@ -530,12 +536,13 @@
     {"name": "settings_updates", "value": "Buscar actualizaciones automáticamente"},
     {"name": "settings_check_update", "value": "Buscar ahora"},
     {"name": "update_title", "value": "Arcus %s disponible"},
-    {"name": "update_text", "value": "Tienes la versión %s. Al actualizar se conservan los chats, los ajustes y los archivos recibidos."},
-    {"name": "update_now", "value": "Actualizar"},
+    {"name": "update_text", "value": "Tienes la versión %s. HarmonyOS no permite que Arcus instale esta actualización por sí mismo: en un ordenador, descarga Arcus-HarmonyOS.hap desde la página e instálalo encima de esta versión con DevEco Studio o «hdc install -r». Solo se instala en dispositivos registrados. No desinstales Arcus antes: se borrarían los chats, los ajustes y los archivos recibidos."},
+    {"name": "update_now", "value": "Abrir página de descarga"},
     {"name": "update_later", "value": "Más tarde"},
     {"name": "update_skip", "value": "Omitir esta versión"},
     {"name": "update_none", "value": "Arcus está actualizado."},
     {"name": "update_failed", "value": "No se pudo buscar actualizaciones. Inténtalo más tarde."},
+    {"name": "update_open_failed", "value": "No se pudo abrir el navegador. Página de descarga: github.com/LQME333/ARCUS/releases"},
     {"name": "settings_checking", "value": "Buscando…"}
 ]
 }

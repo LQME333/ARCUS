@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const https = require('node:https');
 const dns = require('node:dns').promises;
 const { EventEmitter } = require('node:events');
-const { kind } = require('./chats');
+const { kind, wireName } = require('./chats');
 
 const SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
 const FILE_LIMIT = 32 * 1024 * 1024;
@@ -18,6 +18,8 @@ const FILE_LIMIT = 32 * 1024 * 1024;
 const EDGE_FALLBACK = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
 // Trying other addresses is bounded: each one may stay silent for EDGE_IDLE ms, and no new one is tried after EDGE_BUDGET ms.
 const EDGE_IDLE = 10000, EDGE_BUDGET = 30000;
+// The service refuses invisible format characters; the one that was live before 1.0.6 also the joiners inside emoji.
+const webName = name => { const s = wireName(name).replace(/\p{Cf}/gu, ''); return !s.trim() || s === '.' || s === '..' ? 'file' : s; };
 const neighbours = ip => { const p = ip.split('.').map(Number); return [1, -1, 2].map(d => [p[0], p[1], p[2], (p[3] - 1 + d + 254) % 254 + 1].join('.')); };
 
 /** Turns a connection failure into a code the interface explains (Node and Chromium word them differently). */
@@ -32,6 +34,7 @@ function networkError(e) {
 /** Turns a refusal by the service into a code the interface explains in its own language. */
 function statusKey(status, route) {
   if (route === 'enroll' && (status === 400 || status === 403)) return 'web_err_code';
+  if (route === 'file-json' && status === 404) return 'web_err_expired'; // the service keeps attachments for 7 days
   return { 401: 'web_err_unpaired', 403: 'web_err_rejected', 404: 'web_err_gone',
     409: 'web_err_conflict', 413: 'web_file_limit', 429: 'web_err_too_many', 507: 'web_err_full' }[status] || 'web_err_server';
 }
@@ -78,6 +81,8 @@ class Web extends EventEmitter {
     this.base = local && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(local) ? local : SERVICE;
     this.peers = [];
     this.pending = new Map(); // outgoing message id -> local file path
+    this.unconfirmed = new Map(); // file whose upload got no answer -> { id, at, failed }: it may have arrived
+    this.stored = new Set(); // ids of our latest messages the service returned: they did arrive, so they are not used again
   }
 
   get enrolled() { return !!this.settings.webSecret; }
@@ -127,7 +132,8 @@ class Web extends EventEmitter {
     let data = {};
     try { data = await response.json(); } catch {}
     if (!response.ok) {
-      if (response.status === 401 && token === this.settings.webSecret) this.unpaired();
+      // Only when the service itself says so (its replies carry `error`), not a proxy on the way.
+      if (response.status === 401 && data.error && token === this.settings.webSecret) this.unpaired();
       const code = statusKey(response.status, route);
       throw Object.assign(new Error(code), { code, status: response.status });
     }
@@ -161,17 +167,17 @@ class Web extends EventEmitter {
     this.emit('unpaired');
   }
 
-  code() { this.active(); return this.request('code', {}); }
+  async code() { this.active(); const r = await this.request('code', {}); this.codeUntil = Date.now() + 300000; return r; }
 
   /**
    * How long to wait before asking the service again. Every request counts against the free service limits, so
-   * it asks every 3 s only for 2 minutes after web activity (pairing, sending, receiving), every 30 s while web
-   * devices are paired, and every 10 minutes when there are none.
+   * it asks every 3 s only for 2 minutes after web activity (pairing, sending, receiving), every 15 s while a
+   * pairing code can still be used, every 30 s while web devices are paired, and every 10 minutes when there are none.
    */
   get delay() {
     if (Date.now() < (this.activeUntil || 0)) return 3000;
     // Until one poll has answered, the web devices are not known yet (they are not saved): never wait 10 minutes.
-    const normal = this.peers.length || !this.polled ? 30000 : 600000;
+    const normal = Date.now() < (this.codeUntil || 0) ? 15000 : this.peers.length || !this.polled ? 30000 : 600000;
     // A failed request (no network yet, a slow proxy) is retried after 5, 10, 20, 40 s… but never more often than
     // usual once it keeps failing (a network that blocks the service), and each failure may try several addresses.
     // Before the first answer the usual interval is not known yet: keep retrying, at most every 60 s.
@@ -233,6 +239,7 @@ class Web extends EventEmitter {
             kind: file ? kind(file) : 'text', body: file || m.body, size: Number(m.size) || 0,
             path: sentPath
           });
+          if (out && m.id) this.settle(peer, m.id);
           this.pending.delete(m.id);
           if (fresh) { changed.add(peer); if (!out) { this.active(); this.emit('message', { peer, alias: name || 'Web', text: file || m.body }); } }
           if (Number.isSafeInteger(m.seq)) this.settings.webCursor = Math.max(this.settings.webCursor || 0, m.seq);
@@ -244,9 +251,19 @@ class Web extends EventEmitter {
     } finally { this.polling = false; }
   }
 
-  async sendText(peer, text) {
+  /** The service returned one of our messages: it did arrive. If that was not known, 'delivered' says so. */
+  settle(peer, id) {
+    this.stored.add(id);
+    if (this.stored.size > 500) this.stored.delete(this.stored.values().next().value);
+    let lost = false;
+    for (const [key, u] of this.unconfirmed) if (u.id === id && u.failed) { this.unconfirmed.delete(key); lost = true; }
+    this.emit('delivered', { peer, id, path: lost ? this.pending.get(id) : null });
+  }
+
+  async sendText(peer, text, id = crypto.randomUUID()) {
     this.active();
-    await this.request('send', { to: peer, id: crypto.randomUUID(), body: text });
+    try { await this.request('send', { to: peer, id, body: text }); }
+    catch (e) { if (!this.stored.has(id)) throw e; } // the answer was lost, but a check has already returned it
     await this.poll().catch(() => {});
   }
 
@@ -257,11 +274,20 @@ class Web extends EventEmitter {
       if (!stat.isFile()) throw new Error('file');
       if (stat.size > FILE_LIMIT) throw Object.assign(new Error('web_file_limit'), { code: 'web_file_limit' });
     }
-    for (const file of paths) {
-      const id = crypto.randomUUID();
-      this.pending.set(id, file);
-      await this.request('send', { to: peer, id, body: '', file: path.basename(file), data: fs.readFileSync(file).toString('base64') });
-    }
+    const arrived = [];
+    try {
+      for (const file of paths) {
+        // Sent again after a lost answer, it keeps its id: the service stores it once.
+        const { size, mtimeMs } = fs.statSync(file), key = [peer, file, size, mtimeMs].join('\n'), before = this.unconfirmed.get(key);
+        const id = before && Date.now() - before.at < 300000 && !this.stored.has(before.id) ? before.id : crypto.randomUUID();
+        this.pending.set(id, file);
+        this.unconfirmed.set(key, { id, at: Date.now() });
+        try { await this.request('send', { to: peer, id, body: '', file: webName(path.basename(file)), data: fs.readFileSync(file).toString('base64') }); }
+        catch (e) { if (!this.stored.has(id)) { this.unconfirmed.get(key).failed = true; throw e; } }
+        this.unconfirmed.delete(key);
+        arrived.push({ path: file });
+      }
+    } catch (e) { e.sent = arrived; this.poll().catch(() => {}); throw e; }
     await this.poll().catch(() => {});
   }
 

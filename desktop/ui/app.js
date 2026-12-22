@@ -5,6 +5,15 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // ---- Text in three languages, same wording as the Mac and Android apps ----
 const TEXT = {
   zh: {
+    took_none: '对方没有接收任何文件', took_some: '对方只接收了部分文件', pin_required: '对方设备要求输入 PIN 码，请在那台设备的 LocalSend 设置中关闭 PIN 码后重试',
+    secure_failed: '无法与对方设备建立安全连接，请在那台设备上重新打开 LocalSend 后重试', unreachable: '连不上对方设备，请确认它在同一 Wi-Fi 中并打开着 Arcus', file_unreadable: '无法读取文件，它可能已被移动、没有权限或正被其他程序占用', no_folders: '不能直接发送文件夹，请先压缩成 ZIP', too_long: '消息太长，请分段发送', save_failed: '无法保存，请检查磁盘空间和文件夹权限',
+    folder_missing: '无法打开保存位置，请在设置中重新选择', receive_partial: '没有收完 %s 发来的文件（%s/%s）', receive_disk: '无法保存 %s 发来的文件，请检查保存位置和磁盘空间', web_err_expired: '附件已过期，服务器只保留 7 天。',
+    update_unpacking: '下载完成，正在解压…', update_waiting: '下载完成。正在传输文件，传输结束后 Arcus 会自动更新并重新打开。', update_space: '磁盘空间不足，无法下载更新。请清理后重试',
+    update_blocked: '更新已下载，但无法解压或启动，可能被安全软件拦截或磁盘空间不足。当前版本没有改动，可以稍后重试，或点「查看更新内容」手动下载。',
+    update_incomplete: '更新没有完成，当前版本没有改动',
+    update_incomplete_space: '更新时磁盘空间不足，所以没有替换文件。你的数据都在。请清理一些空间，然后再次更新。',
+    update_incomplete_half: '更新中途被打断，还没有完成。你的数据都在。请重启电脑，再打开 Arcus，它会自动完成更新。',
+    update_incomplete_text: 'Arcus 所在的文件夹正被其他程序占用（例如另一个 Arcus 或杀毒软件），所以没有替换文件。你的数据都在。请关闭那些程序或重启电脑，然后再次更新。',
     chat_filters: '查找与筛选', chat_search: '搜索消息或文件名', chat_all: '全部', chat_week: '最近 7 天', chat_month: '最近 30 天', chat_type: '文件类型', chat_storage: '本机占用：%s', chat_empty: '没有符合条件的记录', kind_text: '文字', kind_image: '图片', kind_video: '视频', kind_audio: '音频', kind_pdf: 'PDF', kind_document: '文档', kind_spreadsheet: '表格', kind_archive: '压缩包', kind_other: '其他',
     pin: '固定窗口', unpin: '取消固定窗口', login: '开机启动', login_error: '无法更改开机启动设置', web: '远程', settings: '设置', theme: '切换主题', dismiss: '关闭', close: '关闭', back: '返回', more: '更多', attach: '发送文件',
     nearby: '附近的设备', searching: '正在同一 Wi-Fi 中寻找设备…', received: '收到的文件', open_folder: '打开文件夹', no_files: '收到的文件会保存在这里。',
@@ -17,7 +26,7 @@ const TEXT = {
     delete_web: '这个网页设备会从所有电脑和手机的 Arcus 中移除，Arcus 服务器上它的消息和附件也会一并删除。本机上与它的聊天记录同样会删除。该浏览器需要重新配对才能再次使用。',
     delete_final_title: '确定永久删除？', delete_final: '此操作无法撤销。', rename: '改名', enter_name: '请输入名称', cancel: '取消',
     decline: '拒绝', accept: '接收', wants: '%s 想发送 %s 个文件给你', show_in_folder: '在文件夹中显示', missing: '文件已不存在', open_file: '打开',
-    copy: '复制', copied: '已复制', save_as: '另存为…', saved: '已保存', remove: '移除', file_details: '文件详情', ok: '好', updates: '自动检查更新', updates_hint: '每天在 GitHub 上查看一次有没有新版本。', check_update: '检查更新', checking: '正在检查…', update_title: '有新版本 %s', update_text: '当前版本 %s。更新后聊天记录、设置和收到的文件都会保留。', update_notes: '查看更新内容', update_skip: '跳过这个版本', update_later: '稍后提醒', update_now: '立即更新', update_downloading: '正在下载…', update_restart: '下载完成，Arcus 将重新打开。', update_linux: '新版本已下载并解压到 %s。在这个文件夹里运行 sudo ./install.sh 完成更新，聊天记录和设置会保留。', update_manual: '新版本已下载到 %s。请退出 Arcus，把这个文件夹里的文件复制到 Arcus 所在的文件夹。', up_to_date: '已是最新版本', update_failed: '检查或下载更新失败，请稍后再试', update_corrupt: '下载的文件不完整，请重试', group_summary: '%s 个文件 · %s', d_name: '名称：%s', d_kind: '类型：%s', d_size: '大小：%s（%s 字节）', d_size_short: '大小：%s', d_dims: '尺寸：%s × %s 像素', d_sent: '发送时间：%s', d_received: '接收时间：%s', d_to: '发给：%s', d_from: '来自：%s', d_where: '位置：%s', tray_count: '已选 %s 个文件（最多 30 个）· 左右滑动查看', file_limit: '每次最多发送 30 个文件，已保留前 30 个', paste_failed: '无法粘贴这个文件',
+    copy: '复制', copied: '已复制', save_as: '另存为…', saved: '已保存', remove: '移除', file_details: '文件详情', ok: '好', updates: '自动检查更新', updates_hint: '每天在 GitHub 上查看一次有没有新版本。', check_update: '检查更新', checking: '正在检查…', update_title: '有新版本 %s', update_text: '当前版本 %s。更新后聊天记录、设置和收到的文件都会保留。', update_notes: '查看更新内容', update_skip: '跳过这个版本', update_later: '稍后提醒', update_now: '立即更新', update_downloading: '正在下载…', update_restart: '下载完成，Arcus 将重新打开。', update_linux: '新版本已下载并解压到 %s。在这个文件夹里运行 sudo ./install.sh 完成更新，安装时会关闭 Arcus，聊天记录和设置会保留。', update_manual: '新版本已下载到 %s。请完全退出 Arcus（如果开着后台接收，请在系统托盘图标的菜单里点「退出」），再把这个文件夹里的文件复制到 Arcus 所在的文件夹。', up_to_date: '已是最新版本', update_failed: '检查或下载更新失败，请稍后再试', update_corrupt: '下载的文件不完整，请重试', group_summary: '%s 个文件 · %s', d_name: '名称：%s', d_kind: '类型：%s', d_size: '大小：%s（%s 字节）', d_size_short: '大小：%s', d_dims: '尺寸：%s × %s 像素', d_sent: '发送时间：%s', d_received: '接收时间：%s', d_to: '发给：%s', d_from: '来自：%s', d_where: '位置：%s', tray_count: '已选 %s 个文件（最多 30 个）· 左右滑动查看', file_limit: '每次最多发送 30 个文件，已保留前 30 个', paste_failed: '无法粘贴这个文件',
     device_name: '设备名称', save: '保存', saved: '已保存', auto_save: '自动接收文件（不再询问）', save_folder: '保存位置', change: '更改',
     background: '关闭窗口后在后台接收', background_hint: '在系统托盘保留 Arcus，继续接收文件和消息。', language: '语言', language_system: '跟随系统', version: 'Arcus %s',
     web_title: '远程 · 网页设备', web_intro: '在任何浏览器里打开 Arcus 网页版并完成配对，它就会像附近的设备一样出现在列表里，可以互发消息和文件（单个文件最大 32 MB，服务器保留 7 天）。',
@@ -28,11 +37,20 @@ const TEXT = {
     web_dns: '找不到 Arcus 服务，请检查网络或 DNS。', web_timeout: '连接 Arcus 服务超时，请稍后重试或检查代理。', web_offline: '无法连接 Arcus 服务，请检查网络或代理。',
     web_err_unpaired: '这台电脑已解除注册，请重新注册。', web_err_rejected: 'Arcus 服务拒绝了请求。', web_err_gone: '该网页设备已被移除。', web_err_conflict: '设备身份冲突，已被注册。', web_err_too_many: '尝试过多，请在 5 分钟后重试。', web_err_server: 'Arcus 服务暂时不可用，请稍后重试。', web_err_code: '配对码不正确或已过期，请在另一台设备上换一个码。', web_err_full: '服务器存储空间已满，请稍后再试。',
     web_file_limit: '附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。',
-    sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线', send_failed: '发送失败',
+    sent: '已发送', failed: '发送失败（%s）', busy: '有其他传输正在进行', declined: '对方拒绝了', offline_toast: '设备已离线',
     sending: '正在发送 %s', receiving: '正在接收 %s · %s/%s',
     port_moved: '端口 53317 已被其他应用（例如 LocalSend）占用，Arcus 已改用 %s 端口。', network_issue: '局域网功能不可用（%s）。请检查防火墙或关闭占用端口的应用。'
   },
   es: {
+    took_none: 'El otro dispositivo no aceptó ningún archivo', took_some: 'El otro dispositivo solo aceptó algunos archivos', pin_required: 'El otro dispositivo pide un PIN; desactívalo en los ajustes de LocalSend de ese dispositivo e inténtalo de nuevo',
+    secure_failed: 'No se pudo establecer una conexión segura con el otro dispositivo; vuelve a abrir LocalSend en él e inténtalo de nuevo', unreachable: 'No se pudo conectar con el otro dispositivo; comprueba que está en la misma Wi‑Fi con Arcus abierto', file_unreadable: 'No se pudo leer el archivo: quizá se movió, no tienes permiso o lo usa otro programa', no_folders: 'No se pueden enviar carpetas; comprímelas antes en un ZIP', too_long: 'El mensaje es demasiado largo; envíalo en partes', save_failed: 'No se pudo guardar; revisa el espacio en disco y los permisos de la carpeta',
+    folder_missing: 'No se pudo abrir la carpeta de destino; elige otra en Ajustes', receive_partial: 'No llegaron todos los archivos de %s (%s de %s)', receive_disk: 'No se pudieron guardar los archivos de %s; revisa la carpeta de destino y el espacio en disco', web_err_expired: 'El archivo ha caducado: el servicio los guarda 7 días.',
+    update_unpacking: 'Descarga completa. Descomprimiendo…', update_waiting: 'Descarga completa. Hay una transferencia en curso: cuando termine, Arcus se actualizará y se abrirá de nuevo.', update_space: 'No hay espacio en disco para descargar la actualización; libera espacio e inténtalo de nuevo',
+    update_blocked: 'La actualización se descargó, pero no se pudo descomprimir o iniciar: quizá la bloqueó un programa de seguridad o falta espacio en disco. La versión actual no ha cambiado; inténtalo más tarde o descárgala desde «Ver novedades».',
+    update_incomplete: 'La actualización no terminó; la versión actual no ha cambiado',
+    update_incomplete_space: 'El disco se llenó durante la actualización, así que no se sustituyó ningún archivo. Tus datos siguen aquí. Libera espacio y vuelve a actualizar.',
+    update_incomplete_half: 'La actualización se interrumpió y aún no ha terminado. Tus datos siguen aquí. Reinicia el ordenador y abre Arcus: la terminará solo.',
+    update_incomplete_text: 'Otro programa está usando la carpeta de Arcus (por ejemplo, otra copia de Arcus o un antivirus), así que no se sustituyó ningún archivo. Tus datos siguen aquí. Cierra ese programa o reinicia el ordenador y vuelve a actualizar.',
     chat_filters: 'Buscar y filtrar', chat_search: 'Buscar mensajes y nombres de archivo', chat_all: 'Todo', chat_week: 'Últimos 7 días', chat_month: 'Últimos 30 días', chat_type: 'Tipo de archivo', chat_storage: 'Espacio local: %s', chat_empty: 'No hay mensajes que coincidan', kind_text: 'Mensajes', kind_image: 'Fotos', kind_video: 'Vídeos', kind_audio: 'Audio', kind_pdf: 'PDF', kind_document: 'Documentos', kind_spreadsheet: 'Hojas de cálculo', kind_archive: 'Archivos comprimidos', kind_other: 'Otros',
     pin: 'Fijar ventana', unpin: 'Desfijar ventana', login: 'Abrir al iniciar sesión', login_error: 'No se pudo cambiar el inicio automático', web: 'Web', settings: 'Ajustes', theme: 'Cambiar tema', dismiss: 'Cerrar', close: 'Cerrar', back: 'Volver', more: 'Más', attach: 'Enviar archivos',
     nearby: 'Dispositivos cercanos', searching: 'Buscando dispositivos en la misma Wi‑Fi…', received: 'Archivos recibidos', open_folder: 'Abrir carpeta', no_files: 'Los archivos recibidos aparecerán aquí.',
@@ -45,7 +63,7 @@ const TEXT = {
     delete_web: 'Este dispositivo web se quitará de Arcus en todos los ordenadores y teléfonos, junto con sus mensajes y archivos en el servicio de Arcus. También se borrará la conversación de este ordenador. El navegador tendrá que vincularse de nuevo para volver.',
     delete_final_title: '¿Eliminar definitivamente?', delete_final: 'Esta acción no se puede deshacer.', rename: 'Cambiar nombre', enter_name: 'Escribe un nombre', cancel: 'Cancelar',
     decline: 'Rechazar', accept: 'Aceptar', wants: '%s quiere enviarte %s archivo(s)', show_in_folder: 'Mostrar en la carpeta', missing: 'El archivo ya no está disponible', open_file: 'Abrir',
-    copy: 'Copiar', copied: 'Copiado', save_as: 'Guardar como…', saved: 'Guardado', remove: 'Quitar', file_details: 'Detalles del archivo', ok: 'Aceptar', updates: 'Buscar actualizaciones', updates_hint: 'Una vez al día, comprueba en GitHub si hay una versión nueva.', check_update: 'Buscar ahora', checking: 'Buscando…', update_title: 'Arcus %s disponible', update_text: 'Tienes la versión %s. Al actualizar se conservan los chats, los ajustes y los archivos recibidos.', update_notes: 'Ver novedades', update_skip: 'Omitir esta versión', update_later: 'Más tarde', update_now: 'Actualizar', update_downloading: 'Descargando…', update_restart: 'Descarga completa. Arcus se abrirá de nuevo.', update_linux: 'La versión nueva está descargada y descomprimida en %s. Ejecuta sudo ./install.sh en esa carpeta para terminar; se conservan los chats y los ajustes.', update_manual: 'La versión nueva está descargada en %s. Cierra Arcus y copia esos archivos en la carpeta de Arcus.', up_to_date: 'Arcus está actualizado', update_failed: 'No se pudo buscar o descargar la actualización; inténtalo más tarde', update_corrupt: 'La descarga llegó incompleta; inténtalo de nuevo', group_summary: '%s archivos · %s', d_name: 'Nombre: %s', d_kind: 'Tipo: %s', d_size: 'Tamaño: %s (%s bytes)', d_size_short: 'Tamaño: %s', d_dims: 'Dimensiones: %s × %s', d_sent: 'Enviado: %s', d_received: 'Recibido: %s', d_to: 'Para: %s', d_from: 'De: %s', d_where: 'Ubicación: %s', tray_count: '%s de hasta 30 archivos · desliza a los lados para verlos todos', file_limit: 'Puedes enviar hasta 30 archivos a la vez; se han conservado los 30 primeros', paste_failed: 'No se pudo pegar el archivo',
+    copy: 'Copiar', copied: 'Copiado', save_as: 'Guardar como…', saved: 'Guardado', remove: 'Quitar', file_details: 'Detalles del archivo', ok: 'Aceptar', updates: 'Buscar actualizaciones', updates_hint: 'Una vez al día, comprueba en GitHub si hay una versión nueva.', check_update: 'Buscar ahora', checking: 'Buscando…', update_title: 'Arcus %s disponible', update_text: 'Tienes la versión %s. Al actualizar se conservan los chats, los ajustes y los archivos recibidos.', update_notes: 'Ver novedades', update_skip: 'Omitir esta versión', update_later: 'Más tarde', update_now: 'Actualizar', update_downloading: 'Descargando…', update_restart: 'Descarga completa. Arcus se abrirá de nuevo.', update_linux: 'La versión nueva está descargada y descomprimida en %s. Ejecuta sudo ./install.sh en esa carpeta para terminar; Arcus se cerrará y se conservan los chats y los ajustes.', update_manual: 'La versión nueva está descargada en %s. Cierra Arcus por completo (si recibe en segundo plano, con «Salir» en el icono de la bandeja) y copia esos archivos en la carpeta de Arcus.', up_to_date: 'Arcus está actualizado', update_failed: 'No se pudo buscar o descargar la actualización; inténtalo más tarde', update_corrupt: 'La descarga llegó incompleta; inténtalo de nuevo', group_summary: '%s archivos · %s', d_name: 'Nombre: %s', d_kind: 'Tipo: %s', d_size: 'Tamaño: %s (%s bytes)', d_size_short: 'Tamaño: %s', d_dims: 'Dimensiones: %s × %s', d_sent: 'Enviado: %s', d_received: 'Recibido: %s', d_to: 'Para: %s', d_from: 'De: %s', d_where: 'Ubicación: %s', tray_count: '%s de hasta 30 archivos · desliza a los lados para verlos todos', file_limit: 'Puedes enviar hasta 30 archivos a la vez; se han conservado los 30 primeros', paste_failed: 'No se pudo pegar el archivo',
     device_name: 'Nombre del dispositivo', save: 'Guardar', saved: 'Guardado', auto_save: 'Aceptar archivos automáticamente', save_folder: 'Carpeta de destino', change: 'Cambiar',
     background: 'Seguir recibiendo al cerrar la ventana', background_hint: 'Arcus se queda en la bandeja del sistema y sigue recibiendo archivos y mensajes.', language: 'Idioma', language_system: 'Sistema', version: 'Arcus %s',
     web_title: 'Web · dispositivos web', web_intro: 'Abre Arcus Web en cualquier navegador y vincúlalo: aparecerá en la lista como un dispositivo cercano más y podréis enviaros mensajes y archivos (hasta 32 MB cada uno; el servidor los guarda 7 días).',
@@ -56,11 +74,20 @@ const TEXT = {
     web_dns: 'No se encuentra el servicio Arcus; revisa la red o el DNS.', web_timeout: 'El servicio Arcus tardó demasiado; reinténtalo o revisa el proxy.', web_offline: 'No se pudo conectar al servicio Arcus; revisa la red o el proxy.',
     web_err_unpaired: 'Este equipo ya no está registrado. Vuelve a registrarlo.', web_err_rejected: 'El servicio Arcus rechazó la solicitud.', web_err_gone: 'Ese dispositivo web se ha eliminado.', web_err_conflict: 'Esta identidad de dispositivo ya está registrada.', web_err_too_many: 'Demasiados intentos. Vuelve a intentarlo en 5 minutos.', web_err_server: 'El servicio Arcus no está disponible ahora. Inténtalo más tarde.', web_err_code: 'El código es incorrecto o ha caducado; pide otro en el otro dispositivo.', web_err_full: 'El almacenamiento del servidor está lleno. Inténtalo más tarde.',
     web_file_limit: 'Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días.',
-    sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado', send_failed: 'No se pudo enviar',
+    sent: 'Enviado', failed: 'No se pudo enviar (%s)', busy: 'Hay otra transferencia en curso', declined: 'El otro dispositivo lo rechazó', offline_toast: 'Dispositivo desconectado',
     sending: 'Enviando %s', receiving: 'Recibiendo de %s · %s/%s',
     port_moved: 'Otra app (por ejemplo LocalSend) usa el puerto 53317; Arcus usa ahora el %s.', network_issue: 'La red local no está disponible (%s). Revisa el cortafuegos o cierra la app que usa el puerto.'
   },
   en: {
+    took_none: 'The other device took no files', took_some: 'The other device took only some of the files', pin_required: 'The other device asks for a PIN; turn it off in LocalSend’s settings on that device and try again',
+    secure_failed: 'Couldn’t make a secure connection to the other device; reopen LocalSend on it and try again', unreachable: 'Couldn’t reach the other device; check that it is on the same Wi‑Fi with Arcus open', file_unreadable: 'Couldn’t read the file: it may have been moved, need permission or be in use by another program', no_folders: 'Folders can’t be sent; compress them into a ZIP first', too_long: 'The message is too long; send it in parts', save_failed: 'Couldn’t save; check the disk space and the folder’s permissions',
+    folder_missing: 'Couldn’t open the save folder; choose another one in Settings', receive_partial: 'Not all files from %s arrived (%s of %s)', receive_disk: 'Couldn’t save the files from %s; check the save folder and the disk space', web_err_expired: 'The attachment has expired: the service keeps files for 7 days.',
+    update_unpacking: 'Download complete. Unpacking…', update_waiting: 'Download complete. A transfer is in progress: when it ends, Arcus will update and reopen.', update_space: 'Not enough disk space to download the update; free some space and try again',
+    update_blocked: 'The update was downloaded but couldn’t be unpacked or started: security software may have blocked it, or the disk is full. Your current version is unchanged; try again later or download it from “What’s new”.',
+    update_incomplete: 'The update didn’t finish; your version is unchanged',
+    update_incomplete_space: 'The disk filled up during the update, so no files were replaced. Your data is still here. Free some space, then update again.',
+    update_incomplete_half: 'The update was interrupted and hasn’t finished yet. Your data is still here. Restart the computer and open Arcus: it will finish by itself.',
+    update_incomplete_text: 'Another program is using the Arcus folder (for example another copy of Arcus or an antivirus), so no files were replaced. Your data is still here. Close that program or restart the computer, then update again.',
     chat_filters: 'Search and filter', chat_search: 'Search messages and filenames', chat_all: 'All', chat_week: 'Last 7 days', chat_month: 'Last 30 days', chat_type: 'File type', chat_storage: 'Local storage: %s', chat_empty: 'No matching messages', kind_text: 'Messages', kind_image: 'Photos', kind_video: 'Videos', kind_audio: 'Audio', kind_pdf: 'PDF', kind_document: 'Documents', kind_spreadsheet: 'Spreadsheets', kind_archive: 'Archives', kind_other: 'Other',
     pin: 'Pin window', unpin: 'Unpin window', login: 'Open at login', login_error: 'Could not change open at login', web: 'Web', settings: 'Settings', theme: 'Change theme', dismiss: 'Dismiss', close: 'Close', back: 'Back', more: 'More', attach: 'Send files',
     nearby: 'Nearby devices', searching: 'Looking for devices on the same Wi‑Fi…', received: 'Received files', open_folder: 'Open folder', no_files: 'Files you receive appear here.',
@@ -73,7 +100,7 @@ const TEXT = {
     delete_web: 'This web device is removed from Arcus on every computer and phone, together with its messages and files on the Arcus service. The conversation on this computer is deleted too. The browser must pair again to return.',
     delete_final_title: 'Delete permanently?', delete_final: 'This can’t be undone.', rename: 'Rename', enter_name: 'Enter a name', cancel: 'Cancel',
     decline: 'Decline', accept: 'Accept', wants: '%s wants to send you %s file(s)', show_in_folder: 'Show in folder', missing: 'File no longer available', open_file: 'Open',
-    copy: 'Copy', copied: 'Copied', save_as: 'Save as…', saved: 'Saved', remove: 'Remove', file_details: 'File details', ok: 'OK', updates: 'Check for updates', updates_hint: 'Once a day, look on GitHub for a newer version.', check_update: 'Check now', checking: 'Checking…', update_title: 'Arcus %s is available', update_text: 'You have %s. Updating keeps your chats, settings and received files.', update_notes: 'What’s new', update_skip: 'Skip this version', update_later: 'Remind me later', update_now: 'Update now', update_downloading: 'Downloading…', update_restart: 'Download complete. Arcus will reopen.', update_linux: 'The new version is downloaded and unpacked in %s. Run sudo ./install.sh in that folder to finish; your chats and settings are kept.', update_manual: 'The new version is downloaded in %s. Quit Arcus and copy those files into the Arcus folder.', up_to_date: 'Arcus is up to date', update_failed: 'Couldn’t check or download the update; try again later', update_corrupt: 'The download was incomplete; try again', group_summary: '%s files · %s', d_name: 'Name: %s', d_kind: 'Kind: %s', d_size: 'Size: %s (%s bytes)', d_size_short: 'Size: %s', d_dims: 'Dimensions: %s × %s', d_sent: 'Sent: %s', d_received: 'Received: %s', d_to: 'To: %s', d_from: 'From: %s', d_where: 'Location: %s', tray_count: '%s of up to 30 files · scroll sideways to see them all', file_limit: 'You can send up to 30 files at a time; the first 30 were kept', paste_failed: 'Couldn’t paste the file',
+    copy: 'Copy', copied: 'Copied', save_as: 'Save as…', saved: 'Saved', remove: 'Remove', file_details: 'File details', ok: 'OK', updates: 'Check for updates', updates_hint: 'Once a day, look on GitHub for a newer version.', check_update: 'Check now', checking: 'Checking…', update_title: 'Arcus %s is available', update_text: 'You have %s. Updating keeps your chats, settings and received files.', update_notes: 'What’s new', update_skip: 'Skip this version', update_later: 'Remind me later', update_now: 'Update now', update_downloading: 'Downloading…', update_restart: 'Download complete. Arcus will reopen.', update_linux: 'The new version is downloaded and unpacked in %s. Run sudo ./install.sh in that folder to finish; Arcus closes and your chats and settings are kept.', update_manual: 'The new version is downloaded in %s. Quit Arcus completely (if it receives in the background, with “Quit” in its tray icon) and copy those files into the Arcus folder.', up_to_date: 'Arcus is up to date', update_failed: 'Couldn’t check or download the update; try again later', update_corrupt: 'The download was incomplete; try again', group_summary: '%s files · %s', d_name: 'Name: %s', d_kind: 'Kind: %s', d_size: 'Size: %s (%s bytes)', d_size_short: 'Size: %s', d_dims: 'Dimensions: %s × %s', d_sent: 'Sent: %s', d_received: 'Received: %s', d_to: 'To: %s', d_from: 'From: %s', d_where: 'Location: %s', tray_count: '%s of up to 30 files · scroll sideways to see them all', file_limit: 'You can send up to 30 files at a time; the first 30 were kept', paste_failed: 'Couldn’t paste the file',
     device_name: 'Device name', save: 'Save', saved: 'Saved', auto_save: 'Accept files automatically', save_folder: 'Save folder', change: 'Change',
     background: 'Keep receiving after closing the window', background_hint: 'Arcus stays in the system tray and keeps receiving files and messages.', language: 'Language', language_system: 'System', version: 'Arcus %s',
     web_title: 'Web devices', web_intro: 'Open Arcus Web in any browser and pair it: it appears in the list like a nearby device, and you can exchange messages and files (up to 32 MB each; the server keeps them for 7 days).',
@@ -84,13 +111,13 @@ const TEXT = {
     web_dns: 'Arcus service not found; check the network or DNS.', web_timeout: 'The Arcus service timed out; try again or check the proxy.', web_offline: 'Couldn’t reach the Arcus service; check the network or proxy.',
     web_err_unpaired: 'This computer is no longer registered. Register it again.', web_err_rejected: 'The Arcus service refused the request.', web_err_gone: 'That web device has been removed.', web_err_conflict: 'This device identity is already registered.', web_err_too_many: 'Too many attempts. Try again in 5 minutes.', web_err_server: 'The Arcus service is not available right now. Try again later.', web_err_code: 'The code is wrong or has expired; get a new one on the other device.', web_err_full: 'The server storage is full. Try again later.',
     web_file_limit: 'Attachment too large: 32 MB per file and 256 MB per device every 7 days.',
-    sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline', send_failed: 'Couldn’t send',
+    sent: 'Sent', failed: 'Couldn’t send (%s)', busy: 'Another transfer is in progress', declined: 'The other device declined', offline_toast: 'Device is offline',
     sending: 'Sending %s', receiving: 'Receiving from %s · %s/%s',
     port_moved: 'Another app (for example LocalSend) uses port 53317, so Arcus now uses %s.', network_issue: 'Local network unavailable (%s). Check the firewall or close the app using the port.'
   }
 };
 let lang = 'zh';
-const t = (k, ...a) => { let s = TEXT[lang][k] ?? TEXT.zh[k] ?? k; for (const x of a) s = s.replace('%s', x); return s; };
+const t = (k, ...a) => { const s = TEXT[lang][k] ?? TEXT.zh[k] ?? k; let i = 0; return s.replace(/%s/g, m => i < a.length ? String(a[i++]) : m); }; // file names may hold "$&" or "%s" themselves
 function applyLanguage(choice) {
   const code = (choice && choice !== 'system' ? choice : window.arcus.language || 'zh').slice(0, 2);
   lang = TEXT[code] ? code : 'zh';
@@ -126,7 +153,11 @@ const toast = text => {
 };
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 const explain = e => /^web_/.test(e || '') ? t(e) : e;
-const failure = e => /^web_err_/.test(e || '') ? t(e) : e === 'busy' ? t('busy') : e === '403' ? t('declined') : e === 'offline' ? t('offline_toast') : e === 'web_file_limit' ? t('web_file_limit') : t('failed', e);
+const failure = e => /^web_/.test(e || '') ? t(e) : e === 'busy' || e === '409' ? t('busy') : e === '403' ? t('declined') : e === '401' ? t('pin_required') : e === 'offline' ? t('offline_toast')
+  : e === 'length' ? t('too_long') : e === 'folder' ? t('no_folders')
+  : /^(secure_failed|ERR_SSL|EPROTO)/.test(e || '') ? t('secure_failed')
+  : /^(unreachable|ECONN|EHOST|ENET|ETIMEDOUT|EPIPE|timeout|socket hang up|aborted|chat$)/.test(e || '') ? t('unreachable')
+  : /^(ENOENT|EACCES|EPERM|EBUSY|EIO|UNKNOWN|file$)/.test(e || '') ? t('file_unreadable') : t('failed', e);
 const wide = () => matchMedia('(min-width: 820px)').matches;
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
@@ -179,7 +210,7 @@ function dropTarget(node, peer, conversation) {
 }
 function report(r) {
   $('#transfer').hidden = true; $('#chatProgress').hidden = true;
-  if (r?.ok) toast(t('sent')); else if (r && !r.canceled) toast(failure(r.error));
+  if (r?.ok) toast(t(r.notice || 'sent')); else if (r && !r.canceled) toast(failure(r.error));
 }
 
 function drawDevices(list) {
@@ -208,8 +239,7 @@ function drawDevices(list) {
 
 // ---- Conversation ----
 async function openChat(id) {
-  if (current !== id) resetFilters();
-  current = id;
+  if (current !== id) { resetFilters(); keepDraft(); current = id; showDraft(); }
   for (const d of devices) if (d.id === id) d.unread = false; // the dot goes away at once, not on the next refresh
   document.body.classList.add('chatting');
   $('#chat').hidden = false;
@@ -219,7 +249,7 @@ async function openChat(id) {
   if (!$('#draft').disabled) $('#draft').focus();
 }
 function closeChat() {
-  current = null;
+  keepDraft(); current = null;
   document.body.classList.remove('chatting');
   $('#chat').hidden = true;
   window.arcus.chatOpen(null);
@@ -315,27 +345,33 @@ function bubble(peer, m) {
   li.oncontextmenu = e => fileMenu(peer, m, li, e);
   return li;
 }
-async function openFile(peer, m) { const r = await window.arcus.attachment(peer, m.id, 'open'); if (!r.ok) toast(t('missing')); }
+/** Runs an action on an attachment and says why when it fails: web attachments are downloaded first. */
+async function fileAction(peer, m, action) {
+  const r = await window.arcus.attachment(peer, m.id, action);
+  if (!r.ok && !r.canceled) toast(/^web_/.test(r.error || '') ? t(r.error) : action === 'save' && !/^(missing|ENOENT)$/.test(r.error || '') ? t('save_failed') : t('missing'));
+  return r;
+}
+const openFile = (peer, m) => fileAction(peer, m, 'open');
 function fileMenu(peer, m, anchor, e) {
   e.preventDefault();
   menu(anchor, [
     [t('open_file'), () => openFile(peer, m)],
-    [t('copy'), async () => { const r = await window.arcus.attachment(peer, m.id, 'copy'); toast(r.ok ? t('copied') : t('missing')); }],
-    [t('save_as'), async () => { const r = await window.arcus.attachment(peer, m.id, 'save'); if (r.ok) toast(t('saved')); else if (!r.canceled) toast(t('missing')); }],
-    [t('show_in_folder'), () => window.arcus.attachment(peer, m.id, 'show')],
+    [t('copy'), async () => { if ((await fileAction(peer, m, 'copy')).ok) toast(t('copied')); }],
+    [t('save_as'), async () => { if ((await fileAction(peer, m, 'save')).ok) toast(t('saved')); }],
+    [t('show_in_folder'), () => fileAction(peer, m, 'show')],
     [t('file_details'), () => fileDetails(peer, m)]
   ], e);
 }
 /** Name, kind, exact size, picture size, when, with whom and where the copy is kept. */
 async function fileDetails(peer, m) {
-  const r = await window.arcus.attachment(peer, m.id, 'details');
-  if (!r.ok) return toast(t('missing'));
+  const r = await fileAction(peer, m, 'details');
+  if (!r.ok) return;
   const lines = [t('d_name', m.body), t('d_kind', r.kind || '—'), r.size < 1000 ? t('d_size_short', size(r.size)) : t('d_size', size(r.size), r.size.toLocaleString(document.documentElement.lang))];
   if (r.width && r.height) lines.push(t('d_dims', r.width, r.height));
   lines.push(t(m.out ? 'd_sent' : 'd_received', new Date(m.date).toLocaleString(document.documentElement.lang)));
   lines.push(t(m.out ? 'd_to' : 'd_from', currentName || peer));
   if (r.path) lines.push(t('d_where', r.path));
-  if (await ask({ title: t('file_details'), text: lines.join('\n'), yes: t('show_in_folder'), no: t('ok') })) window.arcus.attachment(peer, m.id, 'show');
+  if (await ask({ title: t('file_details'), text: lines.join('\n'), yes: t('show_in_folder'), no: t('ok') })) fileAction(peer, m, 'show');
 }
 // ---- Several files sent together: one card (same rule as the Mac, Android and HarmonyOS apps) ----
 const GROUP_MIN = 6, expandedGroups = new Set();
@@ -385,15 +421,39 @@ function groupCard(peer, items) {
   return li;
 }
 // ---- Tray: files waiting to be sent from the conversation (chosen, dropped or pasted) ----
-let staged = [], stagedPeer = null;
-function stage(files) {
-  if (stagedPeer !== current) { staged = []; stagedPeer = current; }
-  for (const f of files) if (f && !staged.some(x => x.path === f.path)) staged.push(f);
-  if (staged.length > 30) { staged = staged.slice(0, 30); toast(t('file_limit')); }
-  drawTray();
+let staged = [];
+// What is written or chosen but not sent stays with its own conversation while another one is open.
+const drafts = new Map(); // device id -> { text, files }
+function keepDraft() {
+  if (!current) return;
+  const text = $('#draft').value;
+  if (text || staged.length) drafts.set(current, { text, files: staged }); else drafts.delete(current);
+}
+function showDraft() {
+  const kept = drafts.get(current); drafts.delete(current);
+  $('#draft').value = kept?.text || ''; staged = kept?.files || [];
+}
+/** What was taken for lost did arrive: it leaves the composer, unless it was changed meanwhile. */
+window.arcus.onDelivered(({ peer, text, path }) => {
+  const mine = now => text !== null && now.trim() === text ? '' : now, others = list => list.filter(f => f.path !== path);
+  if (peer === current) { $('#draft').value = mine($('#draft').value); staged = others(staged); return drawTray(); }
+  const kept = drafts.get(peer); if (!kept) return;
+  kept.text = mine(kept.text); kept.files = others(kept.files);
+  if (!kept.text && !kept.files.length) drafts.delete(peer);
+});
+const addFiles = (list, files) => {
+  const all = [...list]; for (const f of files) if (f && !all.some(x => x.path === f.path)) all.push(f);
+  if (all.length > 30) toast(t('file_limit'));
+  return all.slice(0, 30);
+};
+/** Adds files, or puts back a text, to the conversation they belong to, whether it is the open one or not. */
+function stage(files, peer = current, text = '') {
+  const join = now => [text, now].filter(Boolean).join(' ');
+  if (peer === current) { staged = addFiles(staged, files); if (text) $('#draft').value = join($('#draft').value); return drawTray(); }
+  const kept = drafts.get(peer) || { text: '', files: [] };
+  drafts.set(peer, { text: join(kept.text), files: addFiles(kept.files, files) });
 }
 function drawTray() {
-  if (stagedPeer !== current) staged = [];
   const tray = $('#tray');
   tray.hidden = !staged.length;
   $('#trayCount').textContent = t('tray_count', staged.length);
@@ -414,31 +474,42 @@ $('#draft').addEventListener('paste', async e => {
   const files = [...(e.clipboardData?.files || [])];
   if (!files.length || !current) return;
   e.preventDefault();
-  const out = [];
+  const peer = current, out = [];
   for (const f of files) {
     const p = window.arcus.pathOf(f);
     const described = p ? (await window.arcus.describeFiles([p]))[0] : await window.arcus.pasteFile(f.name, new Uint8Array(await f.arrayBuffer()));
     if (described) out.push(described); else toast(t('paste_failed'));
   }
-  stage(out);
+  stage(out, peer);
 });
 $('#composer').onsubmit = async e => {
   e.preventDefault();
-  if (staged.length && current) {
-    const d = devices.find(x => x.id === current);
+  // What is sent, and to whom, is what was on screen when Send was pressed: files can take minutes, and meanwhile
+  // the user may write something else or open another conversation.
+  const peer = current, text = $('#draft').value.trim();
+  if (!peer) return;
+  const hadFiles = staged.length > 0;
+  if (hadFiles) {
+    const d = devices.find(x => x.id === peer);
     if (!d?.online) return toast(t('offline_toast'));
-    const paths = staged.map(f => f.path); staged = []; drawTray();
-    report(await window.arcus.dropSend(current, paths, true));
+    const files = staged; staged = []; $('#draft').value = ''; drawTray();
+    const r = await window.arcus.dropSend(peer, files.map(f => f.path), true);
+    report(r);
+    // Nothing chosen gets lost: what did not arrive goes back to the tray.
+    if (!r.ok) stage(files.filter(f => !r.sent?.includes(f.path)), peer);
   }
-  const text = $('#draft').value.trim();
-  if (!text || !current) return;
-  $('#draft').value = ''; $('#sendText').disabled = true;
-  const r = await window.arcus.sendText(current, text);
-  $('#sendText').disabled = false;
-  if (!r.ok) { $('#draft').value = text; toast(r.error === 'length' ? t('send_failed') : failure(r.error)); }
-  $('#draft').focus();
+  if (!text) return;
+  if (!hadFiles) $('#draft').value = '';
+  $('#sendText').disabled = true;
+  const r = await window.arcus.sendText(peer, text);
+  if (current) drawChatHead();
+  if (!r.ok) {
+    stage([], peer, text);
+    toast(failure(r.error));
+  }
+  if (current === peer) $('#draft').focus();
 };
-$('#attach').onclick = async () => { if (current) stage(await window.arcus.pickFiles()); };
+$('#attach').onclick = async () => { const peer = current; if (peer) stage(await window.arcus.pickFiles(), peer); };
 $('#back').onclick = closeChat;
 // Files dropped on the conversation wait in the tray, like chosen and pasted ones.
 $('#chat').addEventListener('dragover', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); $('#chat').classList.add('drop'); });
@@ -446,7 +517,11 @@ $('#chat').addEventListener('dragleave', () => $('#chat').classList.remove('drop
 $('#chat').addEventListener('drop', async e => {
   e.preventDefault(); $('#chat').classList.remove('drop');
   const paths = [...e.dataTransfer.files].map(f => window.arcus.pathOf(f)).filter(Boolean);
-  if (paths.length && current) stage(await window.arcus.describeFiles(paths));
+  const peer = current;
+  if (!paths.length || !peer) return;
+  const files = await window.arcus.describeFiles(paths);
+  if (files.length) stage(files, peer);
+  if (files.length < paths.length) toast(t('no_folders'));
 });
 $('#chatMenuBtn').onclick = () => {
   const d = devices.find(x => x.id === current), peer = current, name = d?.name || currentName;
@@ -470,6 +545,7 @@ async function deleteDevice(peer, name, isWeb) {
   const r = await window.arcus.deleteDevice(peer);
   if (!r.ok) return toast(explain(r.error));
   if (current === peer) { currentName = ''; closeChat(); }
+  drafts.delete(peer);
 }
 
 // ---- Transfers, offers and received files ----
@@ -484,7 +560,7 @@ function progress(label, value, peer) {
 function addFile(f, top = true) {
   const li = el('li'), b = el('button', 'file');
   b.append(el('strong', '', f.name), el('span', 'muted small', `${f.from} · ${size(f.size)}`));
-  b.onclick = () => window.arcus.reveal(f.path);
+  b.onclick = async () => { if (!(await window.arcus.reveal(f.path)).ok) toast(t('missing')); };
   li.append(b);
   if (top) $('#files').prepend(li); else $('#files').append(li);
   $('#noFiles').hidden = true;
@@ -492,6 +568,7 @@ function addFile(f, top = true) {
 window.arcus.onProgress(p => {
   if (p.direction === 'out') progress(t('sending', p.name || ''), p.done ? 1 : p.sent / Math.max(1, p.total), p.peer);
   else progress(t('receiving', p.from, p.done, p.total), p.finished ? 1 : p.done / Math.max(1, p.total));
+  if (p.finished && !p.completed) toast(p.problem === 'disk' ? t('receive_disk', p.from) : t('receive_partial', p.from, p.done, p.total));
 });
 window.arcus.onReceived(f => addFile(f));
 window.arcus.onOffer(o => {
@@ -504,7 +581,7 @@ window.arcus.onOfferClosed(id => { if (id === offerId) $('#offer').close(); });
 $('#accept').onclick = () => { window.arcus.answer(offerId, true); $('#offer').close(); };
 $('#decline').onclick = () => { window.arcus.answer(offerId, false); $('#offer').close(); };
 $('#offer').oncancel = () => window.arcus.answer(offerId, false);
-$('#openFolder').onclick = () => window.arcus.openFolder();
+$('#openFolder').onclick = async () => { if (!(await window.arcus.openFolder()).ok) toast(t('folder_missing')); };
 
 function showIssue(code) {
   const port = /^port:(\d+)$/.exec(code);
@@ -534,7 +611,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTheme)
 $('#themeBtn').onclick = async () => apply(await window.arcus.set('theme', dark() ? 'light' : 'dark'));
 $('#settingsBtn').onclick = () => { $('#nameInput').value = state.alias; $('#settings').showModal(); };
 $('#closeSettings').onclick = () => $('#settings').close();
-$('#saveName').onclick = async () => { apply(await window.arcus.rename($('#nameInput').value)); toast(t('saved')); };
+$('#saveName').onclick = async () => { if (!$('#nameInput').value.trim()) return toast(t('enter_name')); apply(await window.arcus.rename($('#nameInput').value)); toast(t('saved')); };
 $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#saveName').click(); });
 $('#autoSave').onchange = async () => apply(await window.arcus.set('autoSave', $('#autoSave').checked));
 $('#login').onchange = async () => apply(await window.arcus.set('login', $('#login').checked));
@@ -544,6 +621,7 @@ $('#checkUpdate').onclick = async () => {
   try { await window.arcus.updateCheck(); } finally { b.disabled = false; b.textContent = t('check_update'); }
 };
 // ---- Update offer: update now, remind later (tomorrow), or skip this version ----
+// While it downloads, "later" is "cancel": on a slow network it could take an hour with the window blocked.
 function showUpdate(info) {
   if (!info) return;
   $('#updateTitle').textContent = t('update_title', info.version);
@@ -553,18 +631,25 @@ function showUpdate(info) {
   if (!$('#update').open) $('#update').showModal();
 }
 window.arcus.onUpdate(showUpdate);
-window.arcus.onUpdateProgress(p => { $('#updateProgress').hidden = false; $('#updateProgress').value = p; });
+window.arcus.onUpdateProgress(p => {
+  $('#updateProgress').hidden = false;
+  if (typeof p === 'number') { $('#updateProgress').value = p; return; }
+  $('#updateProgress').removeAttribute('value'); $('#updateText').textContent = t('update_' + p); // unpacking, waiting
+});
 $('#updateNotes').onclick = () => window.arcus.updateNotes();
 $('#updateLater').onclick = async () => { await window.arcus.updateAction('later'); $('#update').close(); };
 $('#updateSkip').onclick = async () => { await window.arcus.updateAction('skip'); $('#update').close(); };
 $('#update').oncancel = () => { window.arcus.updateAction('later'); };
 $('#updateNow').onclick = async () => {
-  for (const id of ['#updateNow', '#updateLater', '#updateSkip']) $(id).disabled = true;
+  for (const id of ['#updateNow', '#updateSkip']) $(id).disabled = true;
+  $('#updateLater').textContent = t('cancel');
   $('#updateText').textContent = t('update_downloading'); $('#updateProgress').hidden = false; $('#updateProgress').removeAttribute('value');
   const r = await window.arcus.updateAction('install');
-  if (r.restart) { $('#updateText').textContent = t('update_restart'); return; }
+  if (r.canceled) return;
+  if (r.restart) { $('#updateLater').disabled = true; $('#updateText').textContent = t('update_restart'); return; }
   if (r.folder) { $('#updateText').textContent = t(r.manual === 'linux' ? 'update_linux' : 'update_manual', r.folder); $('#updateProgress').hidden = true; $('#updateLater').disabled = false; $('#updateLater').textContent = t('ok'); return; }
   $('#updateText').textContent = t(r.error || 'update_failed');
+  $('#updateProgress').hidden = true; $('#updateLater').textContent = t('update_later');
   for (const id of ['#updateNow', '#updateLater', '#updateSkip']) $(id).disabled = false;
 };
 $('#pinBtn').onclick = async () => apply(await window.arcus.set('pinned', !state.pinned));
@@ -627,14 +712,19 @@ function drawQr(box, text) {
   svg.setAttribute('viewBox', `0 0 ${n + 2 * m} ${n + 2 * m}`); svg.setAttribute('shape-rendering', 'crispEdges');
   path.setAttribute('d', d); path.setAttribute('fill', '#000'); svg.append(path); box.replaceChildren(svg);
 }
+let codeRequest = 0;
 async function newCode() {
+  const request = ++codeRequest;
   $('#pairCode').textContent = '···· ····'; $('#codeExpiry').textContent = ''; drawQr($('#pairQr'), '');
   const r = await window.arcus.webCode();
+  if (request !== codeRequest) return; // another code was asked for meanwhile; the service only honours the last one
   if (!r.ok) { $('#webError').textContent = /^web_/.test(r.error) ? t(r.error) : r.error; return; }
   $('#webError').textContent = '';
   $('#pairCode').textContent = r.code.slice(0, 4) + ' ' + r.code.slice(4);
   drawQr($('#pairQr'), state.web.site + '/#pair=' + r.code);
-  codeExpires = r.expires || Date.now() + 300000;
+  // Codes last 5 minutes. The service's clock is not used: on a computer whose clock is wrong (common with two
+  // systems on one PC and in virtual machines) every new code would look expired.
+  codeExpires = Date.now() + 300000;
   startCodeTimer();
 }
 /** Counts down the code on screen while the dialog is open (also when it is opened again with the same code). */
@@ -674,4 +764,5 @@ window.arcus.state().then(s => {
   drawDevices(s.devices);
   s.received.forEach(f => addFile(f, false));
   if (s.issue) showIssue(s.issue);
+  if (s.updateIncomplete) ask({ title: t('update_incomplete'), text: t({ space: 'update_incomplete_space', half: 'update_incomplete_half' }[s.updateIncomplete] || 'update_incomplete_text'), yes: t('check_update'), no: t('ok') }).then(again => again && $('#checkUpdate').click());
 });

@@ -77,24 +77,29 @@ enum EdgeFallback {
         var body = Data(raw[split.upperBound...])
         let chunked = lines.dropFirst().contains { $0.lowercased().hasPrefix("transfer-encoding:") && $0.lowercased().contains("chunked") }
         if chunked { body = try dechunk(body) }
+        else if let length = lines.dropFirst().first(where: { $0.lowercased().hasPrefix("content-length:") })
+            .flatMap({ Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) }), body.count < length {
+            throw URLError(.networkConnectionLost) // cut off: never take half an attachment for a whole one
+        }
         return Reply(status: status, body: body)
     }
 
     static func dechunk(_ data: Data) throws -> Data {
-        var out = Data(), index = data.startIndex
+        var out = Data(), index = data.startIndex, ended = false
         let crlf = Data("\r\n".utf8)
         while index < data.endIndex {
             guard let end = data.range(of: crlf, in: index..<data.endIndex),
                   let line = String(data: data[index..<end.lowerBound], encoding: .ascii),
                   let size = Int(line.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? "", radix: 16)
             else { throw URLError(.badServerResponse) }
-            if size == 0 { break }
+            if size == 0 { ended = true; break }
             let start = end.upperBound
             guard data.distance(from: start, to: data.endIndex) >= size + 2 else { throw URLError(.badServerResponse) }
             let stop = data.index(start, offsetBy: size)
             out.append(data[start..<stop])
             index = data.index(stop, offsetBy: 2)
         }
+        guard ended else { throw URLError(.networkConnectionLost) }
         return out
     }
 }

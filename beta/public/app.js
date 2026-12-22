@@ -190,12 +190,15 @@ $('#composer').onsubmit = async e => {
   e.preventDefault();
   const text = $('#draft').value.trim();
   if (!text || !current) return;
-  try { await arcus.sendText(current, text); $('#draft').value = ''; drawChat(); } catch (err) { fail(err); }
+  // What was typed while the message was on its way stays.
+  try { await arcus.sendText(current, text); if ($('#draft').value.trim() === text) $('#draft').value = ''; drawChat(); } catch (err) { fail(err); }
 };
 $('#file').onchange = async () => {
-  const files = [...$('#file').files]; $('#file').value = '';
+  // Every file goes to the device it was chosen for, also when another conversation is opened meanwhile.
+  const files = [...$('#file').files], to = current; $('#file').value = '';
+  if (!to) return;
   for (const file of files) {
-    try { await arcus.sendFile(current, file, v => progress(t('sending', file.name), v)); drawChat(); }
+    try { await arcus.sendFile(to, file, v => progress(t('sending', file.name), v)); drawChat(); }
     catch (err) { progress('', 1); fail(err); break; }
   }
 };

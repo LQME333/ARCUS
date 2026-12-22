@@ -18,6 +18,8 @@ export const WEB_SERVICE = 'https://arcus-transfer.arcus-lqme.workers.dev';
 const EDGE_FALLBACK: string[] = ['104.21.48.1', '172.67.140.1', '104.21.1.1', '172.67.70.9'];
 /** Longest time spent trying other Cloudflare addresses after the normal request failed. */
 const EDGE_BUDGET: number = 25000;
+/** The service no longer has this attachment (it keeps them for 7 days): asking again is of no use. */
+export const WEB_FILE_LOST: string = 'web_err_expired';
 interface WebReply { status: number; body: string; }
 
 function neighbours(ip: string): string[] {
@@ -32,6 +34,7 @@ function networkKey(code: number): string {
   return 'web_err_offline';
 }
 function statusKey(status: number, route: string): string {
+  if (route === 'file-json' && (status === 404 || status === 410)) { return WEB_FILE_LOST; }
   switch (status) {
     case 401: return 'web_err_unpaired';
     case 400: return route === 'enroll' ? 'web_err_code' : 'web_err_server';
@@ -80,6 +83,8 @@ export class WebConnection {
       if (!other) { throw new Error(networkKey(code)); }
       reply = other;
     }
+    // The service forgot this device (unused for 30 days, for example): without this it could never pair again.
+    if (reply.status === 401 && key !== '' && key === this.secret) { this.unpaired(); }
     if (reply.status !== 200) { throw new Error(statusKey(reply.status, route)); }
     return reply.body;
   }
@@ -134,15 +139,28 @@ export class WebConnection {
     }
     return undefined;
   }
+  private unpaired(): void {
+    this.secret = '';
+    this.cursor = 0;
+    this.peers = [];
+    this.prefs.deleteSync('webSecret');
+    this.prefs.putSync('webCursor', 0);
+    this.prefs.flush().catch((): void => {});
+  }
   /**
    * Registers this phone. Without a code it starts its own group; with the 8-digit code shown by another of the
-   * user's devices it joins that device's group and shares its web devices.
+   * user's devices it joins that device's group and shares its web devices. The secret is kept until the service
+   * confirms it, so a retry after a lost answer reuses it (a new one would be refused as another device's).
    */
   async enroll(base: string, code: string, id: string, alias: string, type: string): Promise<void> {
-    const secret = (util.generateRandomUUID()+util.generateRandomUUID()).replace(/-/g,'');
+    let secret = this.prefs.getSync('webRegistrationSecret','') as string;
+    if (secret === '') {
+      secret = (util.generateRandomUUID()+util.generateRandomUUID()).replace(/-/g,'');
+      this.prefs.putSync('webRegistrationSecret',secret);await this.prefs.flush();
+    }
     await this.request('enroll',{ id:id, name:alias, type:type, secret:secret },code.replace(/\s/g,''),base);
     this.base=base;this.secret=secret;
-    this.prefs.putSync('webBase',base);this.prefs.putSync('webSecret',secret);await this.prefs.flush();
+    this.prefs.putSync('webBase',base);this.prefs.putSync('webSecret',secret);this.prefs.deleteSync('webRegistrationSecret');await this.prefs.flush();
   }
   async issue(): Promise<Ticket> { this.active(); return JSON.parse(await this.request('code',{})) as Ticket; }
   /**

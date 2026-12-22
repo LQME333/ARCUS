@@ -21,7 +21,7 @@ struct RemoteTransfer {
   private timer: number = -1;
   aboutToAppear(): void {
     this.service=runtime();this.address=this.service?.web.base ?? '';this.enrolled=this.service?.web.enrolled ?? false;
-    this.timer=setInterval((): void => {this.now=Date.now();this.peers=this.service?.web.peers ?? [];},1000);
+    this.timer=setInterval((): void => {this.now=Date.now();this.peers=this.service?.web.peers ?? [];this.enrolled=this.service?.web.enrolled ?? false;},1000);
   }
   aboutToDisappear(): void {clearInterval(this.timer);}
   private async generate(): Promise<void> {
@@ -31,7 +31,11 @@ struct RemoteTransfer {
       if(!this.enrolled){await this.service.enrollWeb(WEB_SERVICE,this.keyText.trim());this.address=WEB_SERVICE;this.enrolled=true;this.keyText='';}
       const ticket=await this.service.web.issue();
       this.code=ticket.code;this.expires=ticket.expires;this.now=Date.now();this.problem='';
-    }catch(e){this.problem=this.explain(e as Error);}finally{this.busy=false;}
+    }catch(e){
+      this.problem=this.explain(e as Error);
+      // No longer registered: show the code field again, as on the first time.
+      this.enrolled=this.service.web.enrolled;
+    }finally{this.busy=false;}
   }
   private explain(e: Error): string {
     // Anything else (for example an unreadable reply) is shown as a server problem, not as a raw error text.
@@ -49,6 +53,7 @@ struct RemoteTransfer {
     this.peers = this.service?.web.peers ?? [];
   }
   build(){
+    Scroll(){
     Column({space:14}){
       Row(){Button($r('app.string.settings_back')).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.accent')).onClick((): void => { this.getUIContext().getRouter().back(); })
         Text($r('app.string.web_pair_title')).fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))}
@@ -85,6 +90,8 @@ struct RemoteTransfer {
         }
       },(p:Peer):string=>p.info.fingerprint+':'+p.info.alias)
       Text(this.problem)
-    }.padding(20).width('100%').height('100%').backgroundColor($r('app.color.screen_top'))
+    }.padding(20).width('100%')
+    // Scrolls when the QR code and many web devices do not fit (small or landscape windows).
+    }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Auto).backgroundColor($r('app.color.screen_top'))
   }
 }

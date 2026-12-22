@@ -53,6 +53,11 @@ final class WebDevices {
         this.context = link.context;
         db = context.openOrCreateDatabase("web-chat", 0, null);
         db.execSQL("CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,peer TEXT,body TEXT,file TEXT,outgoing INTEGER)");
+        // When each message was sent and how large its file is; older rows do not have them. Added one by one, so a
+        // failure in between is completed the next time.
+        Set<String> columns=new HashSet<>();
+        try(Cursor c=db.rawQuery("PRAGMA table_info(messages)",null)){while(c.moveToNext())columns.add(c.getString(1));}
+        for(String column:new String[]{"date","size"})if(!columns.contains(column))db.execSQL("ALTER TABLE messages ADD COLUMN "+column+" INTEGER");
         // The last list, so paired browsers show at once after a restart (grey until the service confirms them).
         try{JSONArray saved=new JSONArray(link.prefs.getString("webPeers","[]"));for(int i=0;i<saved.length();i++)saved.getJSONObject(i).put("online",false);peers=saved;}catch(Exception ignored){}
     }
@@ -78,8 +83,24 @@ final class WebDevices {
                 if(reply==null)throw new IOException(networkText(e));
             }
         }
+        if(reply.status==401){
+            if(!explained(reply))throw new IOException(statusText(0,operation));
+            if(!token.isEmpty()&&token.equals(token()))unregistered();
+        }
         if(reply.status!=200)throw new IOException(statusText(reply.status,operation));
         return reply;
+    }
+    /**
+     * The service no longer knows this device (it forgets apps not used for 30 days): the Web button starts again from the
+     * beginning, as on the other apps, instead of repeating "register it again" with no way to do it.
+     */
+    private void unregistered(){
+        link.prefs.edit().remove("webSecret").remove("webPeers").apply();
+        main.post(()->{peers=new JSONArray();Home h=home;if(h!=null)h.refresh();});
+    }
+    /** The service explains its refusals in JSON; a 401 without that is from a proxy or a sign-in page on the way. */
+    private static boolean explained(EdgeFallback.Reply reply){
+        try{return !new JSONObject(reply.text()).optString("error").isEmpty();}catch(JSONException e){return false;}
     }
     /** A byte buffer whose contents can be used without copying them (a file as base64 can be 43 MB). */
     private static final class Bytes extends ByteArrayOutputStream {
@@ -118,7 +139,8 @@ final class WebDevices {
             case 401:return link.tr("This device is no longer registered. Register it again.","Este dispositivo ya no está registrado. Vuelve a registrarlo.","这台设备已解除注册，请重新注册。");
             case 400:case 403:return operation.equals("enroll")?link.tr("The code is wrong or has expired; get a new one on the other device.","El código es incorrecto o ha caducado; pide otro en el otro dispositivo.","配对码不正确或已过期，请在另一台设备上换一个码。")
                 :link.tr("The Arcus service refused the request.","El servicio Arcus rechazó la solicitud.","Arcus 服务拒绝了请求。");
-            case 404:return link.tr("That web device has been removed.","Ese dispositivo web se ha eliminado.","该网页设备已被移除。");
+            case 404:if(operation.equals("file-json"))return link.tr("This attachment is no longer on the server; it keeps them for 7 days.","Este adjunto ya no está en el servidor; los guarda 7 días.","附件不存在或已过期（服务器只保留 7 天）。");
+                return link.tr("That web device has been removed.","Ese dispositivo web se ha eliminado.","该网页设备已被移除。");
             case 409:return link.tr("This device identity is already registered.","Esta identidad de dispositivo ya está registrada.","设备身份冲突，已被注册。");
             case 413:return link.tr("Attachment too large: 32 MB per file and 256 MB per device every 7 days.","Adjunto demasiado grande: 32 MB por archivo y 256 MB por dispositivo cada 7 días.","附件太大：单个文件限 32 MB，每台设备 7 天内最多发送 256 MB。");
             case 507:return link.tr("The server storage is full. Try again later.","El almacenamiento del servidor está lleno. Inténtalo más tarde.","服务器存储空间已满，请稍后再试。");
@@ -137,9 +159,23 @@ final class WebDevices {
     private JSONObject api(String op,JSONObject b)throws Exception{return request(op,b,token());}
     interface Work {void run()throws Exception;}
     private void submit(Work work){
-        io.execute(()->{try{work.run();}catch(Exception e){
-            String message=e.getMessage()!=null?e.getMessage():statusText(0,"");
-            main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.toast(message);});}});
+        waiting.incrementAndGet();
+        io.execute(()->{try{work.run();}catch(Exception e){error(e);}finally{waiting.decrementAndGet();}});
+    }
+    private void error(Exception e){
+        String message=e.getMessage()!=null?e.getMessage():statusText(0,"");
+        main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.toast(message);});
+    }
+    /** Something the user asked for is still on its way to or from the service. */
+    private final java.util.concurrent.atomic.AtomicInteger waiting=new java.util.concurrent.atomic.AtomicInteger();
+    boolean working(){return waiting.get()>0;}
+    /** The list right after a change; when only this fails the change itself did succeed, and the next poll shows it. */
+    private void sync(){try{poll();}catch(Exception ignored){}}
+    /** What the screen shows of the web devices. "seen" changes with every poll: redrawing for it interrupted typing. */
+    static String shown(JSONArray list){
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<list.length();i++){JSONObject p=list.optJSONObject(i);if(p!=null)b.append(p.optString("id")).append('\n').append(p.optString("name")).append('\n').append(p.optBoolean("online")).append('\n');}
+        return b.toString();
     }
     void pair(){
         if(!token().isEmpty()){issue();return;}
@@ -232,9 +268,15 @@ final class WebDevices {
             for(int i=0;i<rows.length();i++){
                 JSONObject m=rows.getJSONObject(i);
                 boolean sent=m.getString("sender").equals(link.fingerprint);
+                // It did arrive: the same words again are another message.
+                Unsent last=unsent;if(sent&&last!=null&&last.id.equals(m.optString("id"))){
+                    unsent=null;
+                    main.post(()->{Home h=home;if(h!=null)h.arrived(last.peer,last.text);});
+                }
                 ContentValues values=new ContentValues();
                 values.put("seq",m.getLong("seq"));values.put("peer",m.getString(sent?"recipient":"sender"));
                 values.put("outgoing",sent?1:0);values.put("body",m.getString("body"));
+                values.put("date",m.optLong("date"));values.put("size",m.optLong("size"));
                 if(!m.isNull("file"))values.put("file",m.getString("file"));
                 boolean inserted=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
                 if(inserted&&!sent){link.markUnread(m.getString("sender"));active();}
@@ -250,7 +292,7 @@ final class WebDevices {
         if(last!=link.prefs.getLong("webCursor",0))link.prefs.edit().putLong("webCursor",last).apply();
         main.post(()->{
             if(!running)return;
-            boolean changed=!peers.toString().equals(next.toString());
+            boolean changed=!shown(peers).equals(shown(next));
             peers=next;
             if(changed)link.prefs.edit().putString("webPeers",next.toString()).apply();
             Home h=home;if(h!=null&&(changed||rows.length()>0))h.refresh();
@@ -280,7 +322,7 @@ final class WebDevices {
                     main.post(()->{JSONArray left=new JSONArray();
                         for(int i=0;i<peers.length();i++){JSONObject p=peers.optJSONObject(i);if(p!=null&&!id.equals(p.optString("id")))left.put(p);}
                         peers=left;link.prefs.edit().putString("webPeers",left.toString()).apply();after.run();});
-                    try{poll();}catch(Exception ignored){}
+                    sync();
                 })).show())
             .show();
     }
@@ -292,7 +334,7 @@ final class WebDevices {
             .setPositiveButton(link.tr("Save","Guardar","保存"),(dialog,index)->{
                 String value=input.getText().toString().trim();
                 if(value.isEmpty()){home.toast(link.tr("Enter a name","Escribe un nombre","请输入名称"));return;}
-                submit(()->{api("rename",new JSONObject().put("peer",id).put("name",value));poll();});
+                submit(()->{api("rename",new JSONObject().put("peer",id).put("name",value));sync();});
             }).show();
     }
     boolean isEmpty(){return peers.length()==0;}
@@ -310,52 +352,74 @@ final class WebDevices {
     /** Conversation rows with a web device, in the same shape as local chats. */
     List<Chats.Msg> messages(String peer){
         List<Chats.Msg> out=new ArrayList<>();
-        try(Cursor c=db.rawQuery("SELECT seq,outgoing,body,file FROM messages WHERE peer=? ORDER BY seq",new String[]{peer})){
+        try(Cursor c=db.rawQuery("SELECT seq,outgoing,body,file,date,size FROM messages WHERE peer=? ORDER BY seq",new String[]{peer})){
             while(c.moveToNext()){
                 Chats.Msg m=new Chats.Msg();m.id=String.valueOf(c.getLong(0));m.peer=peer;m.out=c.getInt(1)==1;
-                m.body=c.isNull(3)?c.getString(2):c.getString(3);m.kind=c.isNull(3)?"text":Chats.kind(m.body);out.add(m);
+                m.body=c.isNull(3)?c.getString(2):c.getString(3);m.kind=c.isNull(3)?"text":Chats.kind(m.body);m.date=c.getLong(4);m.size=c.isNull(3)?0:c.getLong(5);out.add(m);
             }
         }
         return out;
     }
     void sendText(String peer,String text){
         active();
-        submit(()->{api("send",new JSONObject().put("to",peer).put("id",Link.id()).put("body",text));poll();});
+        submit(()->{
+            // Sent again after an answer that never came, a message keeps its id: the service then stores it only once.
+            Unsent message=Unsent.next(unsent,peer,text);unsent=message;
+            try{api("send",new JSONObject().put("to",peer).put("id",message.id).put("body",text));}
+            catch(Exception e){main.post(()->{Home h=home;if(h!=null)h.unsent(peer,text);});throw e;}
+            unsent=null;
+            sync();
+        });
     }
+    private volatile Unsent unsent;
     void sendFiles(String peer,List<Uri> uris){
         active();
-        submit(()->{
+        link.keepAccess(uris,true);
+        submit(()->{try{
+            String tooLarge=link.tr("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB");
+            boolean skipped=false;
             for(Uri uri:uris){
                 String name;long size;
                 try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
-                    if(c==null||!c.moveToFirst())throw new IOException("unreadable");name=c.getString(0);size=c.isNull(1)?-1:c.getLong(1);
+                    if(c==null||!c.moveToFirst())throw new FileNotFoundException();name=c.getString(0);size=c.isNull(1)?-1:c.getLong(1);
                 }
-                if(name==null||name.isEmpty())name="file";
-                String tooLarge=link.tr("Web files are limited to 32 MiB","Los archivos web tienen un límite de 32 MiB","网页设备单个文件限 32 MiB");
-                if(size>FILE_LIMIT)throw new IOException(tooLarge);
+                // The service refuses names with a slash, invisible characters or more than 220 bytes.
+                name=fileName(name==null?null:name.replaceAll("\\p{Cf}",""));
+                if(size>FILE_LIMIT){skipped=true;continue;} // the other files still go
                 try(InputStream in=context.getContentResolver().openInputStream(uri)){
-                    if(in==null)throw new IOException("unreadable");
+                    if(in==null)throw new FileNotFoundException();
                     byte[] body;
                     try{body=sendBody(peer,Link.id(),name,in,size);}
                     catch(OutOfMemoryError e){throw new IOException(link.tr("Not enough memory to send this file.","No hay memoria suficiente para enviar este archivo.","内存不足，无法发送这个文件。"));}
-                    if(body==null)throw new IOException(tooLarge);
+                    if(body==null){skipped=true;continue;}
                     exchange("send",body,token());
                 }
             }
-            poll();
-        });
+            sync();
+            if(skipped)throw new IOException(tooLarge);
+        }catch(FileNotFoundException|SecurityException e){throw new IOException(link.tr("The file can't be read.","No se puede leer el archivo.","无法读取文件。"));
+        }finally{link.keepAccess(uris,false);}});
     }
     /** Downloads an attachment into the cache and lets the user pick where to keep it. */
     void save(String seq,String name){
-        submit(()->{
+        if(!saving.add(seq))return; // already on its way
+        Home shown=home;if(shown!=null)shown.toast(link.tr("Downloading…","Descargando…","正在下载…"));
+        submit(()->{try{
             EdgeFallback.Reply reply=exchange("file-json",new JSONObject().put("seq",Long.parseLong(seq)).toString().getBytes(StandardCharsets.UTF_8),token());
             // The name comes from the other device: only its last part is used, so it cannot point outside this folder.
             File dir=new File(new File(context.getCacheDir(),"web"),seq);Chats.delete(dir);dir.mkdirs();
             File out=new File(dir,fileName(name));
             try(FileOutputStream f=new FileOutputStream(out)){writeData(reply,f);}
             catch(Exception e){out.delete();throw e;}
-            main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed())h.exportFile(out,false);});
-        });
+            main.post(()->{saved.add(out);offerSaved();});
+        }finally{saving.remove(seq);}});
+    }
+    private final Set<String> saving=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Downloaded attachments still to be put where the user wants, one by one; Android opens the picker only from the screen. */
+    private final ArrayDeque<File> saved=new ArrayDeque<>();
+    void offerSaved(){
+        Home h=home;if(h==null||h.isDestroyed()||link.ui!=h||h.exporting!=null||saved.isEmpty())return;
+        h.exportFile(saved.poll(),false);
     }
 
     /**
@@ -364,7 +428,7 @@ final class WebDevices {
      */
     static String fileName(String name){
         String n=name==null?"":name;
-        n=n.substring(Math.max(n.lastIndexOf('/'),n.lastIndexOf('\\'))+1).replaceAll("[\\p{Cntrl}]","_").trim();
+        n=n.substring(Math.max(n.lastIndexOf('/'),n.lastIndexOf('\\'))+1).replaceAll("[\\x00-\\x1f\\x7f-\\x9f]","_").replaceAll("[\\u202a-\\u202e\\u2066-\\u2069]","").trim();
         if(n.isEmpty()||n.equals(".")||n.equals(".."))return "file";
         int dot=n.lastIndexOf('.');String ext=dot>0&&n.length()-dot<=16?n.substring(dot):"",base=n.substring(0,n.length()-ext.length());
         while(!base.isEmpty()&&(base+ext).getBytes(StandardCharsets.UTF_8).length>200)base=base.substring(0,base.offsetByCodePoints(base.length(),-1));

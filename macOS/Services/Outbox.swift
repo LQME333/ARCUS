@@ -32,10 +32,10 @@ actor Outbox {
 
     func enqueue(peer: LocalSend.Peer, text: String? = nil, files: [URL] = [], conversation: Bool) throws {
         for url in files {
-            guard url.isFileURL, FileStore.validName(url.lastPathComponent) else { throw HTTPFailure(400) }
+            guard url.isFileURL, FileStore.validName(FileStore.wireName(url.lastPathComponent)) else { throw HTTPFailure(400) }
         }
         let record = PendingSend(id: UUID(), peer: peer.id, alias: peer.info.alias, date: .now,
-                                 text: text, files: files.map(\.lastPathComponent), conversation: conversation)
+                                 text: text, files: files.map { FileStore.wireName($0.lastPathComponent) }, conversation: conversation)
         let staged = root.appending(path: ".stage-" + record.id.uuidString, directoryHint: .isDirectory)
         try manager.createDirectory(at: staged, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: staged) }
@@ -46,7 +46,7 @@ actor Outbox {
             guard values.isRegularFile == true, values.isSymbolicLink != true else { throw HTTPFailure(400) }
             let directory = staged.appending(path: String(index), directoryHint: .isDirectory)
             try manager.createDirectory(at: directory, withIntermediateDirectories: false)
-            try manager.copyItem(at: source, to: directory.appending(path: source.lastPathComponent))
+            try manager.copyItem(at: source, to: directory.appending(path: record.files[index]))
         }
         try JSONEncoder().encode(record).write(to: staged.appending(path: "item.json"), options: .atomic)
         try manager.moveItem(at: staged, to: directory(record.id))

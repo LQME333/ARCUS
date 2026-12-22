@@ -7,10 +7,49 @@ enum FileStore {
     }
 
     static func validName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 220
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= LocalSend.maxNameBytes
             && !name.unicodeScalars.contains(where: {
-                $0 == "/" || $0 == "\\" || CharacterSet.controlCharacters.contains($0)
+                // Joiners and other invisible marks are part of emoji and some scripts; marks that reverse the
+                // text could disguise an extension.
+                $0 == "/" || $0 == "\\" || $0.properties.generalCategory == .control
+                    || (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value)
             })
+    }
+
+    /// The name announced to the other device: longer ones are shortened, keeping the extension.
+    static func wireName(_ name: String) -> String {
+        guard name.utf8.count > LocalSend.maxNameBytes else { return name }
+        let ext = (name as NSString).pathExtension
+        let suffix = ext.isEmpty || ext.utf8.count > 32 ? "" : "." + ext
+        var stem = name.dropLast(suffix.count)
+        while stem.utf8.count + suffix.utf8.count > LocalSend.maxNameBytes { stem.removeLast() }
+        return stem + suffix
+    }
+
+    /// The name for a web device: the service refuses invisible format characters, today even the joiners used in emoji.
+    static func webName(_ name: String) -> String {
+        let kept = name.unicodeScalars.filter { $0.properties.generalCategory != .format }
+        let clean = String(String.UnicodeScalarView(kept))
+        return wireName(["", ".", ".."].contains(clean) ? "file" : clean)
+    }
+
+    /// Whether a file can be sent: a regular file (not a folder or a link) without control characters in its name.
+    static func canSend(_ url: URL) -> Bool {
+        let scope = url.startAccessingSecurityScopedResource()
+        defer { if scope { url.stopAccessingSecurityScopedResource() } }
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return values?.isRegularFile == true && values?.isSymbolicLink != true && validName(wireName(url.lastPathComponent))
+    }
+
+    /// Explains an error that comes from writing on this Mac; nil for the rest (the connection was lost, …).
+    static func problem(_ error: Error) -> String? {
+        let error = error as NSError
+        let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError ?? error
+        let code = cause.domain == NSPOSIXErrorDomain ? Int32(cause.code) : 0
+        if code == ENOSPC || code == EDQUOT || (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError) {
+            return "transfer_disk_full"
+        }
+        return [ENOENT, ENOTDIR, EACCES, EPERM, EROFS, ENXIO].contains(code) ? "settings_directory_error" : nil
     }
 
     private static func stagingArea(in directory: URL, owner: UUID) -> URL {
@@ -48,47 +87,56 @@ enum FileStore {
         removeOrphans(in: area, lockedFD: fd)
     }
 
-    final class Partial {
+    /// The hidden folder for unfinished files inside a save folder, locked while a transfer uses it.
+    final class Area {
+        let directory: URL
+        fileprivate let url: URL
+        fileprivate private(set) var fd: Int32
         private let scopeActive: Bool
-        private let directory: URL
-        private let staging: URL
-        private let name: String
-        private var lockedFD: Int32
-        private var handle: FileHandle?
-        private var ownsStaging = false
 
-        init(directory: URL, name: String, owner: UUID) throws {
-            guard FileStore.validName(name) else { throw HTTPFailure(400) }
+        init(directory: URL, owner: UUID) throws {
             self.directory = directory
-            self.name = name
             let scope = directory.startAccessingSecurityScopedResource()
-            let area = FileStore.stagingArea(in: directory, owner: owner)
-            do {
-                let areaFD = try FileStore.lock(area, create: true)
-                FileStore.removeOrphans(in: area, lockedFD: areaFD)
-                let temporary = UUID().uuidString + ".part"
-                let flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC
-                let descriptor = openat(areaFD, temporary, flags, 0o600)
-                guard descriptor >= 0 else {
-                    let error = errno
-                    close(areaFD)
-                    throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
-                }
-                lockedFD = areaFD
-                scopeActive = scope
-                staging = area.appendingPathComponent(temporary, isDirectory: false)
-                handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-                ownsStaging = true
-            } catch {
+            url = FileStore.stagingArea(in: directory, owner: owner)
+            do { fd = try FileStore.lock(url, create: true) }
+            catch {
                 if scope { directory.stopAccessingSecurityScopedResource() }
                 throw error
             }
+            scopeActive = scope
+            FileStore.removeOrphans(in: url, lockedFD: fd)
         }
 
-        deinit {
-            discard()
+        deinit { close() }
+
+        func close() {
+            guard fd >= 0 else { return }
+            Darwin.close(fd)
+            fd = -1
             if scopeActive { directory.stopAccessingSecurityScopedResource() }
         }
+    }
+
+    final class Partial {
+        private let area: Area
+        private let staging: URL
+        private let name: String
+        private var handle: FileHandle?
+        private var ownsStaging = true
+
+        init(in area: Area, name: String) throws {
+            guard FileStore.validName(name) else { throw HTTPFailure(400) }
+            let temporary = UUID().uuidString + ".part"
+            let flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC
+            let descriptor = openat(area.fd, temporary, flags, 0o600)
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            self.area = area
+            self.name = name
+            staging = area.url.appendingPathComponent(temporary, isDirectory: false)
+            handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        }
+
+        deinit { discard() }
 
         func write(_ data: Data) throws {
             guard let handle else { throw HTTPFailure(500) }
@@ -109,30 +157,35 @@ enum FileStore {
             let stem = file.deletingPathExtension
             for index in 0..<10_000 {
                 let candidate = index == 0 ? name : "\(stem) (\(index))" + (ext.isEmpty ? "" : ".\(ext)")
-                let target = directory.appendingPathComponent(candidate, isDirectory: false)
-                if renamex_np(staging.path, target.path, UInt32(RENAME_EXCL)) == 0 {
+                let target = area.directory.appendingPathComponent(candidate, isDirectory: false)
+                var error: Int32 = renamex_np(staging.path, target.path, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+                if error == ENOTSUP { error = Self.renameReserving(staging, as: target) }
+                if error == 0 {
                     ownsStaging = false
-                    releaseLock()
                     return target
                 }
-                let error = errno
                 guard error == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO) }
             }
             throw HTTPFailure(500)
         }
 
+        /// For drives without an exclusive rename (exFAT, FAT32, most network shares): creates the name first, which
+        /// fails when it is taken, and then replaces that empty file. Returns 0 or the error number.
+        private static func renameReserving(_ source: URL, as target: URL) -> Int32 {
+            let reserved = open(target.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard reserved >= 0 else { return errno }
+            close(reserved)
+            guard rename(source.path, target.path) != 0 else { return 0 }
+            let error = errno
+            unlink(target.path)
+            return error
+        }
+
         func discard() {
             try? handle?.close()
             handle = nil
-            guard lockedFD >= 0 else { return }
-            if ownsStaging { _ = unlinkat(lockedFD, staging.lastPathComponent, 0) }
+            if ownsStaging, area.fd >= 0 { _ = unlinkat(area.fd, staging.lastPathComponent, 0) }
             ownsStaging = false
-            releaseLock()
-        }
-
-        private func releaseLock() {
-            close(lockedFD)
-            lockedFD = -1
         }
     }
 }

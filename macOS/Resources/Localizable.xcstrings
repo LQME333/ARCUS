@@ -2531,6 +2531,160 @@
         }
       }
     },
+    "transfer_disk_full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There isn’t enough space on the disk."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio suficiente en el disco."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘空间不足。"
+          }
+        }
+      }
+    },
+    "transfer_unsupported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders and files with special characters in the name can’t be sent. Compress the folder or rename the file, then try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pueden enviar carpetas ni archivos con caracteres especiales en el nombre. Comprime la carpeta o cambia el nombre del archivo e inténtalo de nuevo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法发送文件夹，以及名称含有特殊字符的文件。请先压缩文件夹或修改文件名，再重试。"
+          }
+        }
+      }
+    },
+    "transfer_nothing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other device didn’t take any files."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El otro dispositivo no ha aceptado ningún archivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方设备没有接收任何文件。"
+          }
+        }
+      }
+    },
+    "transfer_partial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other device took only some of the files; the rest were not sent."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El otro dispositivo solo ha aceptado algunos archivos; el resto no se ha enviado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方设备只接收了部分文件，其余文件没有发送。"
+          }
+        }
+      }
+    },
+    "transfer_pin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other device asks for a PIN. Turn off the PIN in LocalSend on that device, then send again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El otro dispositivo pide un PIN. Desactívalo en LocalSend en ese dispositivo y vuelve a enviar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方设备要求输入 PIN 码。请在那台设备的 LocalSend 中关闭 PIN 码，然后重新发送。"
+          }
+        }
+      }
+    },
+    "web_file_expired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” expired on the Arcus service and can no longer be downloaded."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» ha caducado en el servicio Arcus y ya no se puede descargar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已在 Arcus 服务上过期，无法再下载。"
+          }
+        }
+      }
+    },
+    "transfer_insecure": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect securely to that device. Reopen LocalSend on it and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido establecer una conexión segura con ese dispositivo. Vuelve a abrir LocalSend en él e inténtalo de nuevo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法与该设备建立安全连接。请在那台设备上重新打开 LocalSend 后再试。"
+          }
+        }
+      }
+    },
     "transfer_file_limit": {
       "localizations": {
         "en": {

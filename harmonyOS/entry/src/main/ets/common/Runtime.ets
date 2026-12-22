@@ -1,5 +1,5 @@
 import { LAN_ONLY } from './Edition';
-import { WebConnection, WebMessage } from './WebConnection';
+import { WEB_FILE_LOST, WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
 import { bundleManager, common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
 import lazy { updateManager } from '@kit.StoreKit';
@@ -18,13 +18,14 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { image } from '@kit.ImageKit';
 import { privacyManager } from '@kit.AppGalleryKit';
 import { DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, PORT, ReceivedFile, ROOT, Transfer, text, utf8,
-  ipv4, validDevice, validName } from '../model/Protocol';
+  ipv4, readDevice, safeName, validName } from '../model/Protocol';
 import { ClipboardChannel, ClipboardResult } from '../network/ClipboardChannel';
+import { ClientCertificate } from '../network/Certificate';
 import { Discovery } from '../network/Discovery';
 import { LocalizedStrings } from './LocalizedStrings';
 import { FileTransfer, mimeType } from '../network/FileTransfer';
 import { HttpClient, HttpServer, HttpStream, Request } from '../network/Http';
-import { CHAT_ROUTE, ChatEnvelope, ChatRecord, ConversationStore, chatKind, shownKind, validChat,
+import { CHAT_ROUTE, CHAT_TEXT_LIMIT, ChatEnvelope, ChatRecord, ConversationStore, chatKind, shownKind, validChat,
   validRecordId } from './ConversationStore';
 
 export interface PastedContent {
@@ -45,6 +46,24 @@ interface ChatContact {
 interface PushPairing {
   peer: string;
   token: string;
+}
+
+/** What a conversation shows after sending files: a message key ('' when all went) and the files that did not go. */
+interface SharedAttempt { item: SharedItem; peer: string; id: string; }
+
+/** Invisible format characters (Unicode "Cf"): the web service refuses them, also the joiners inside some emoji. */
+const INVISIBLE: RegExp = new RegExp('[\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u180e\\u200b-\\u200f' +
+  '\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}' +
+  '\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]', 'gu');
+
+function webName(name: string): string {
+  const clean = safeName(name.replace(INVISIBLE, ''));
+  return clean.trim() === '' || clean === '.' || clean === '..' ? 'file' : clean;
+}
+
+export interface SendResult {
+  error: string;
+  unsent: string[];
 }
 
 export interface SharedItem {
@@ -76,6 +95,8 @@ export interface Snapshot {
   language: string;
   darkMode: boolean;
   notice: string;
+  /** Grows with every notice, so the same message can be shown again. */
+  noticeId: number;
   autoSave: boolean;
   receiveMinutes: number;
   receiveUntil: number;
@@ -97,7 +118,7 @@ export interface Snapshot {
 
 const EMPTY: Snapshot = {
   alias: 'Arcus', clipboard: false, explained: false, privacyAccepted: true, privacyPrompt: false, preview: '', flash: false,
-  peers: [], recent: [], language: 'default', darkMode: false, notice: '', autoSave: false, receiveMinutes: 0, receiveUntil: 0, folderLabel: '', nativeFolderPicker: false, choosingAutoSave: false, lastSaved: '',
+  peers: [], recent: [], language: 'default', darkMode: false, notice: '', noticeId: 0, autoSave: false, receiveMinutes: 0, receiveUntil: 0, folderLabel: '', nativeFolderPicker: false, choosingAutoSave: false, lastSaved: '',
   desktopTray: false, keepReceivingOnClose: false, desktopReceiving: false, desktopPaused: false,
   windowPinAvailable: false, windowPinned: false, chatRecords: [], chatContacts: [], unreadChats: []
 };
@@ -139,6 +160,9 @@ export class Runtime {
   private clearProgress: number = -1;
   private flash: number = -1;
   private debounce: number = -1;
+  private noticeTimer: number = -1;
+  private httpFailed: boolean = false;
+  private sharingText: boolean = false;
   private backgroundTask: boolean = false;
   private backgroundFiles: number = 0;
   // HarmonyOS suspends background apps; a continuous task keeps Arcus reachable while a transfer runs
@@ -154,6 +178,7 @@ export class Runtime {
     this.context = context;
     this.preferences = preferences.getPreferencesSync(context, { name: 'arcus' });
     this.web = new WebConnection(this.preferences);
+    ClientCertificate.setFolder(context.filesDir);
     this.conversations = new ConversationStore(context.filesDir + '/Conversations');
     try { this.chatContacts = JSON.parse(this.preferences.getSync('chatContacts', '[]') as string) as ChatContact[]; }
     catch (_) {}
@@ -177,7 +202,7 @@ export class Runtime {
       explained: this.preferences.getSync('explained', false) as boolean,
       privacyAccepted: this.preferences.getSync('privacyAccepted', false) === true,
       privacyPrompt: false,
-      preview: '', flash: false, peers: [], recent: [], notice: '',
+      preview: '', flash: false, peers: [], recent: [], notice: '', noticeId: 0,
       autoSave: this.autoSaveUri !== '' && this.preferences.getSync('autoSaveEnabled', true) === true,
       // The AppGallery edition cannot keep access to folders chosen with the picker (see entry/hvigorfile.ts).
       nativeFolderPicker: !LAN_ONLY && !emulatorFolderPickerUnavailable &&
@@ -263,7 +288,7 @@ export class Runtime {
       privacyPrompt: s.privacyPrompt,
       preview: s.preview, flash: s.flash,
       peers: [...s.peers,...this.web.peers], offer: s.offer, transfer: s.transfer, recent: s.recent, shared: s.shared,
-      language: s.language, darkMode: s.darkMode, notice: s.notice,
+      language: s.language, darkMode: s.darkMode, notice: s.notice, noticeId: s.noticeId,
       autoSave: s.autoSave, receiveMinutes: s.receiveMinutes, receiveUntil: s.receiveUntil, folderLabel: s.folderLabel,
       nativeFolderPicker: s.nativeFolderPicker, choosingAutoSave: s.choosingAutoSave, lastSaved: s.lastSaved,
       desktopTray: s.desktopTray, keepReceivingOnClose: s.keepReceivingOnClose,
@@ -423,7 +448,10 @@ export class Runtime {
     this.desiredForeground = value;
     // Until the user agrees to the privacy policy, Arcus does not announce itself or listen on the network.
     if (value && !this.state.privacyAccepted) { return; }
-    if (value) { this.backgroundFiles = 0; }
+    if (value) {
+      this.backgroundFiles = 0;
+      this.expireNotice();
+    }
     let read = false;
     if (value && this.state.chatPeer) { read = this.markChatRead(this.state.chatPeer.info.fingerprint); }
     if (!value) {
@@ -438,9 +466,11 @@ export class Runtime {
         this.receiveRunning = false;
         await this.syncContinuousTask();
         this.foreground = true;
-        try { await this.openHttp(true); } catch (_) { this.notice('device_network_issue'); }
-        try { await this.clipboard.start(); } catch (_) { this.notice('clipboard_unavailable'); }
-        try { await this.discovery.start(); } catch (_) { this.notice('device_network_issue'); }
+        this.httpFailed = false;
+        try { await this.openHttp(true); } catch (_) { this.httpFailed = true; this.notice('device_network_issue'); }
+        try { await this.clipboard.start(); }
+        catch (_) { if (this.state.clipboard) { this.notice('clipboard_unavailable'); } }
+        try { await this.discovery.start(); this.networkRecovered(); } catch (_) { this.notice('device_network_issue'); }
         this.startDiscoveryTick();
       } else {
         await this.clipboard.stop();
@@ -489,7 +519,7 @@ export class Runtime {
       if(this.web.enrolled && Date.now() >= this.lastWebSync+this.web.syncDelay()){this.lastWebSync=Date.now();void this.syncWeb();}
       this.refreshEmulatorPeers();
       this.discovery.tick();
-      this.discovery.start().catch((): void => {});
+      this.discovery.start().then((): void => this.networkRecovered()).catch((): void => {});
     }, 1000);
   }
 
@@ -552,15 +582,16 @@ export class Runtime {
     }
   }
 
-  setAlias(raw: string): void {
+  setAlias(raw: string): boolean {
     const value = raw.trim().slice(0, 64);
-    if (value.length === 0 || utf8(value).length > 256) { return; }
+    if (value.length === 0 || utf8(value).length > 256) { return false; }
     this.state.alias = value;
     this.set('alias', value);
     this.publish();
     this.discovery.announce().catch((): void => {});
     // Web devices show the new name too (same as the other apps).
     if (this.web.enrolled) { this.web.request('rename', { name: value }).catch((): void => {}); }
+    return true;
   }
 
   setLanguage(value: string): void {
@@ -673,7 +704,29 @@ export class Runtime {
     }
   }
 
-  notice(key: string): void { this.state.notice = key; this.publish(); }
+  notice(key: string): void {
+    this.state.notice = key;
+    this.state.noticeId++;
+    this.expireNotice();
+    this.publish();
+  }
+
+  /** A notice goes away after being on screen for a while; the network one stays until the network is back. */
+  private expireNotice(): void {
+    clearTimeout(this.noticeTimer);
+    if (this.state.notice === '' || this.state.notice === 'device_network_issue' || !this.desiredForeground) { return; }
+    this.noticeTimer = setTimeout((): void => {
+      if (!this.desiredForeground) { return; }
+      this.state.notice = '';
+      this.publish();
+    }, 10000);
+  }
+
+  private networkRecovered(): void {
+    if (this.state.notice !== 'device_network_issue' || this.httpFailed) { return; }
+    this.state.notice = '';
+    this.publish();
+  }
 
   /** This Arcus's version, as the system installed it. */
   appVersion(): string {
@@ -696,8 +749,8 @@ export class Runtime {
       try {
         const result = await updateManager.checkAppUpdate(this.context);
         if (result.updateAvailable === updateManager.UpdateAvailableCode.LATER_VERSION_EXIST) {
-          await updateManager.showUpdateDialog(this.context);
-          return {};
+          const shown = await updateManager.showUpdateDialog(this.context);
+          return shown === updateManager.ShowUpdateResultCode.SHOW_DIALOG_FAILURE ? { message: 'update_failed' } : {};
         }
         return { message: 'update_none' };
       } catch (_) {
@@ -727,11 +780,14 @@ export class Runtime {
 
   skipUpdate(version: string): void { this.set('skipVersion', version); }
 
-  /** Opens the release page in the browser, where the new HAP can be downloaded. */
-  openUpdate(release: Release): void {
-    if (!release.page.startsWith('https://github.com/')) { return; }
+  /** Opens the release page in the browser, where the new HAP can be downloaded; false when no browser opened. */
+  async openUpdate(release: Release): Promise<boolean> {
+    if (!release.page.startsWith('https://github.com/')) { return false; }
     const want: Want = { action: 'ohos.want.action.viewData', entities: ['entity.system.browsable'], uri: release.page };
-    this.context.startAbility(want).catch((): void => this.notice('update_failed'));
+    try {
+      await this.context.startAbility(want);
+      return true;
+    } catch (_) { return false; }
   }
 
   string(key: string, ...values: string[]): string {
@@ -792,18 +848,16 @@ export class Runtime {
     } catch (_) { this.notice('clipboard_unavailable'); }
   }
 
-  private sendText(content: string, target?: string, shared?: SharedItem): void {
+  private sendText(content: string, target?: string): void {
     if (!this.state.clipboard) { this.notice('clipboard_unavailable'); return; }
     clearTimeout(this.debounce);
     this.debounce = setTimeout(async (): Promise<void> => {
-      if (shared && this.state.shared !== shared) { return; }
       try {
         const result = await this.clipboard.send(content, target);
         if (result === ClipboardResult.Unavailable) {
           this.notice('clipboard_no_mac');
           return;
         }
-        if (shared && this.state.shared === shared) { this.share(); }
         if (result === ClipboardResult.Truncated) { this.notice('clipboard_truncated'); }
       } catch (_) { this.notice('clipboard_unavailable'); }
     }, 300);
@@ -811,10 +865,44 @@ export class Runtime {
 
   share(item?: SharedItem): void { this.state.shared = item; this.publish(); }
 
-  chooseShared(device: Peer): void {
+  chooseShared(shown: Peer): void {
     const item = this.state.shared;
+    // The row may have been drawn before the device got another address.
+    const device = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean =>
+      candidate.info.fingerprint === shown.info.fingerprint) ?? shown;
     if (item?.uris) { this.send(item.uris, device, item); }
-    else if (item?.text !== undefined) { this.sendText(item.text, device.info.fingerprint, item); }
+    else if (item?.text !== undefined) { void this.shareText(item, item.text, device); }
+  }
+
+  /**
+   * Text shared from another app: to the device's clipboard while both sync it, otherwise as a message in its
+   * conversation (clipboard sync is off by default, and web devices do not have it).
+   */
+  private sharedAttempt?: SharedAttempt;
+
+  private async shareText(item: SharedItem, content: string, device: Peer): Promise<void> {
+    if (this.sharingText) { return; }
+    this.sharingText = true;
+    const id = device.info.fingerprint;
+    try {
+      const result = this.state.clipboard ? await this.clipboard.send(content, id) : ClipboardResult.Unavailable;
+      if (result !== ClipboardResult.Unavailable) {
+        if (this.state.shared === item) { this.share(); }
+        if (result === ClipboardResult.Truncated) { this.notice('clipboard_truncated'); }
+        return;
+      }
+      if (device.info.arcusChat !== true) { this.notice('chat_text_unavailable'); return; }
+      if (utf8(content.trim()).length > CHAT_TEXT_LIMIT) { this.notice('chat_too_long'); return; }
+      if (this.sharedAttempt?.item !== item || this.sharedAttempt.peer !== id) {
+        this.sharedAttempt = { item: item, peer: id, id: util.generateRandomUUID() };
+      }
+      if (!await this.sendChat(id, content, this.sharedAttempt.id)) { this.notice('chat_send_error'); return; }
+      if (this.state.shared === item) {
+        this.share();
+        this.openChat(device);
+      }
+    } catch (_) { this.notice('chat_send_error'); }
+    finally { this.sharingText = false; }
   }
 
   async enrollWeb(base: string,key: string): Promise<void> {
@@ -824,6 +912,22 @@ export class Runtime {
   private webType(): string {
     return this.formFactor === 'tablet' || this.formFactor === 'laptop' ? this.formFactor : 'phone';
   }
+  /** Unreadable answers for one attachment: it may be the connection, but after three the file itself is taken as lost. */
+  private unreadableSeq: number = -1;
+  private unreadableCount: number = 0;
+
+  private webFile(seq: number, answer: string): Uint8Array {
+    try {
+      const data = (JSON.parse(answer) as Record<string, string>).data;
+      if (typeof data !== 'string' || data.length % 4 !== 0) { throw new Error('Unreadable attachment'); }
+      return data === '' ? new Uint8Array(0) : new util.Base64Helper().decodeSync(data);
+    } catch (e) {
+      this.unreadableCount = this.unreadableSeq === seq ? this.unreadableCount + 1 : 1;
+      this.unreadableSeq = seq;
+      throw this.unreadableCount >= 3 ? new Error(WEB_FILE_LOST) : e as Error;
+    }
+  }
+
   async syncWeb(): Promise<void> {
     if(!this.web.enrolled||this.webBusy){return;}
     this.webBusy=true;
@@ -839,13 +943,24 @@ export class Runtime {
         const id=sent?m.recipient:m.sender;
         const record:ChatRecord={id:m.id,date:m.date,outgoing:sent,kind:'text',body:m.body,bytes:utf8(m.body).length};
         if(m.file){
-          const result=JSON.parse(await this.web.request('file-json',{seq:m.seq})) as Record<string,string>;
-          const bytes=new util.Base64Helper().decodeSync(result.data);
+          const clean = safeName(String(m.file));
+          const name = validName(clean) ? clean : 'Arcus-' + m.seq + '.bin';
+          let bytes: Uint8Array;
+          try { bytes = this.webFile(m.seq, await this.web.request('file-json',{seq:m.seq})); }
+          catch (e) {
+            // Any other failure is temporary and tried again. This one would block every later message, so the
+            // conversation says which file was lost and goes on.
+            if ((e as Error).message !== WEB_FILE_LOST) { throw e as Error; }
+            record.body = this.string('web_file_lost', name);
+            record.bytes = utf8(record.body).length;
+            await this.appendChat(id, record);
+            await this.web.accepted(m.seq);
+            continue;
+          }
           const path=this.context.cacheDir+'/'+util.generateRandomUUID();
           try {
             const file=await fs.open(path,fs.OpenMode.CREATE|fs.OpenMode.WRITE_ONLY);
-            try{if(bytes.length){await writeWebFile(file.fd,0,bytes);}}finally{await fs.close(file);}
-            const name = validName(m.file) ? m.file : 'Arcus-' + m.seq + '.bin';
+            try{if(bytes.length){await writeWebFile(file.fd,0,[bytes]);}}finally{await fs.close(file);}
             record.kind=chatKind(name,mimeType(name));record.body=name;record.bytes=bytes.length;
             await this.appendChat(id,record,path);
           }finally{await fs.unlink(path).catch(():void=>{});}
@@ -863,38 +978,74 @@ export class Runtime {
   async chooseFile(peer: Peer): Promise<void> {
     const target = [...this.state.peers,...this.web.peers].find((candidate: Peer): boolean =>
       candidate.online && candidate.info.fingerprint === peer.info.fingerprint);
-    if (!target) { return; }
+    if (!target) { this.notice('transfer_failed'); return; }
     const uris = await this.pickFiles(false);
     if (uris.length > 0) { this.send(uris, target); }
   }
 
-  private send(uris: string[], peer: Peer, shared?: SharedItem, conversation: boolean = false): void {
+  private send(uris: string[], peer: Peer, shared?: SharedItem): void {
     if(peer.info.deviceType==='web'){
-      this.sendWebFiles(uris,peer.info.fingerprint).catch((e: Error):void=>this.notice(e.message.startsWith('web_err_')?e.message:'transfer_failed'));return;
+      if (this.webSending) { this.notice('transfer_busy'); return; }
+      this.sendWebFiles(uris, peer.info.fingerprint).then((result: SendResult): void => {
+        this.notice(result.error === '' ? 'transfer_complete' : result.error);
+        if (result.error === '' && shared && this.state.shared === shared) { this.share(); }
+      });
+      return;
     }
     if (this.files.active) { this.notice('transfer_busy'); return; }
     if (uris.length > MAX_FILES) { this.notice('transfer_file_limit'); return; }
-    const sent = conversation ? (uri: string, file: FileInfo): void => {
-      this.archiveChatFile(peer.info.fingerprint, uri, file, true)
-        .catch((): void => this.notice('chat_storage_error'));
-    } : undefined;
-    this.files.send(uris, peer, sent).then((complete: boolean): void => {
-      if (complete && shared && this.state.shared === shared) { this.share(); }
+    this.files.send(uris, peer).then((phase: Phase): void => {
+      if ((phase === Phase.Complete || phase === Phase.Partial) && shared && this.state.shared === shared) { this.share(); }
     }).catch((): void => this.notice('transfer_failed'));
   }
 
-  private async sendWebFiles(uris: string[], id: string): Promise<void> {
-    for(const uri of uris){
-      const f=await fs.open(uri,fs.OpenMode.READ_ONLY);
-      try{
-        const size=(await fs.stat(f.fd)).size;
-        if(size>33554432){throw new Error('web_err_file_limit');}
-        const bytes=size?await readWebFile(f.fd,0,size):new Uint8Array(0);
-        if(bytes.length!==size){throw new Error('Incomplete read');}
-        this.web.active();await this.web.request('send',{id:util.generateRandomUUID(),to:id,body:'',file:new fileUri.FileUri(uri).name,data:new util.Base64Helper().encodeToStringSync(bytes)});
-      }finally{await fs.close(f);}
+  private webSending: boolean = false;
+  /** Ids of uploads without an answer yet, by device and file: a retry keeps its id, so the file cannot arrive twice. */
+  private readonly webUploads: Map<string, string> = new Map<string, string>();
+
+  /** Uploads one file after another; the first failure stops it and the rest are returned as not sent. */
+  private async sendWebFiles(uris: string[], id: string): Promise<SendResult> {
+    this.webSending = true;
+    let done = 0;
+    let error = '';
+    try {
+      this.webProgress(id, uris, Phase.Running);
+      for(const uri of uris){
+        const f=await fs.open(uri,fs.OpenMode.READ_ONLY);
+        try{
+          const stat=await fs.stat(f.fd);
+          const size=stat.size;
+          if(size>33554432){throw new Error('web_err_file_limit');}
+          const bytes=size?await readWebFile(f.fd,0,size):new Uint8Array(0);
+          if(bytes.length!==size){throw new Error('Incomplete read');}
+          const attempt = `${id}|${uri}|${size}|${stat.mtime}`;
+          const upload = this.webUploads.get(attempt) ?? util.generateRandomUUID();
+          this.webUploads.set(attempt, upload);
+          this.web.active();await this.web.request('send',{id:upload,to:id,body:'',file:webName(new fileUri.FileUri(uri).name),data:new util.Base64Helper().encodeToStringSync(bytes)});
+          this.webUploads.delete(attempt);
+        }finally{await fs.close(f);}
+        done++;
+      }
+    } catch (e) {
+      const message = (e as Error).message ?? '';
+      error = message.startsWith('web_err_') ? message : 'transfer_failed';
+    } finally {
+      this.webSending = false;
+      this.webProgress(id, uris, error === '' ? Phase.Complete : Phase.Failed);
     }
-    await this.syncWeb();
+    if (done > 0) { await this.syncWeb(); }
+    return { error: error, unsent: uris.slice(done) };
+  }
+
+  /**
+   * Shows that an upload to a web device is running (it can take minutes). Its id is empty: the service gives no
+   * progress and the upload cannot be cancelled. A transfer on the local network has priority on screen.
+   */
+  private webProgress(peer: string, uris: string[], phase: Phase): void {
+    // The end is always shown when the card on screen is this upload's, or it would stay "sending" for ever.
+    if (phase === Phase.Running ? this.files.active : this.state.transfer?.id !== '') { return; }
+    this.progress({ id: '', peer: peer, name: uris.length === 1 ? new fileUri.FileUri(uris[0]).name :
+      this.string('transfer_batch_name', String(uris.length)), total: 0, bytes: 0, started: Date.now(), phase: phase });
   }
 
   /** A message notification was tapped: show that conversation. */
@@ -973,8 +1124,12 @@ export class Runtime {
     } catch (_) { return false; }
   }
 
-  async sendChat(peerID: string, value: string): Promise<boolean> {
-    const message: ChatEnvelope = { id: util.generateRandomUUID(), sender: this.fingerprint, text: value.trim() };
+  /**
+   * id: the same one when an unchanged message is sent again after a failure. It may have arrived although its answer
+   * was lost, and then it does not appear twice.
+   */
+  async sendChat(peerID: string, value: string, id: string): Promise<boolean> {
+    const message: ChatEnvelope = { id: id, sender: this.fingerprint, text: value.trim() };
     if(peerID.startsWith('web-') && validChat(message)){
       try{this.web.active();await this.web.request('send',{id:message.id,to:peerID,body:message.text});await this.syncWeb();return true;}catch(_){return false;}
     }
@@ -983,8 +1138,8 @@ export class Runtime {
     if (!peer || !validChat(message)) { return false; }
     try {
       const answer = await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 4000);
-      const remote = JSON.parse(text(answer)) as DeviceInfo;
-      if (!validDevice(remote) || remote.fingerprint !== peerID || remote.arcusChat !== true) { return false; }
+      const remote = readDevice(JSON.parse(text(answer)) as DeviceInfo, peer);
+      if (remote.fingerprint !== peerID || remote.arcusChat !== true) { return false; }
       await HttpClient.post(peer, CHAT_ROUTE, JSON.stringify(message), 8000);
       await this.storeChat(message, peerID, true);
       return true;
@@ -1150,24 +1305,29 @@ export class Runtime {
     } catch (_) { return false; }
   }
 
-  /** Save a conversation attachment where the user chooses (Files app). */
-  async saveChatAttachment(peer: string, record: ChatRecord): Promise<boolean> {
+  /** Save a conversation attachment where the user chooses (Files app). Returns the message to show, '' if cancelled. */
+  async saveChatAttachment(peer: string, record: ChatRecord): Promise<string> {
     const path = this.chatAttachment(peer, record);
-    if (path === '') { return false; }
+    if (path === '') { return 'transfer_failed'; }
+    // Some versions report closing the system dialog as error 13900042 instead of an empty answer.
+    let chosen = false;
     try {
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [record.body];
       const result = await new picker.DocumentViewPicker(this.context).save(options);
-      if (result.length === 0) { return false; }
+      if (result.length === 0) { return ''; }
+      chosen = true;
       await this.copy(path, result[0]);
-      return true;
-    } catch (_) { return false; }
+      return 'file_saved';
+    } catch (error) { return !chosen && (error as BusinessError).code === 13900042 ? '' : 'transfer_failed'; }
   }
 
-  /** Save a photo or video to the Gallery; the system asks the user to confirm. */
-  async saveChatToGallery(peer: string, record: ChatRecord): Promise<boolean> {
+  /** Save a photo or video to the Gallery; the system asks the user to confirm. Returns like saveChatAttachment. */
+  async saveChatToGallery(peer: string, record: ChatRecord): Promise<string> {
     const path = this.chatAttachment(peer, record);
-    if (path === '') { return false; }
+    if (path === '') { return 'transfer_failed'; }
+    // Some versions report closing the system dialog as error 13900042 instead of an empty answer.
+    let chosen = false;
     try {
       const video = shownKind(record) === 'video';
       const dot = record.body.lastIndexOf('.');
@@ -1178,10 +1338,11 @@ export class Runtime {
       };
       const targets = await photoAccessHelper.getPhotoAccessHelper(this.context)
         .showAssetsCreationDialog([fileUri.getUriFromPath(path)], [config]);
-      if (targets.length === 0) { return false; }
+      if (targets.length === 0) { return ''; }
+      chosen = true;
       await this.copy(path, targets[0]);
-      return true;
-    } catch (_) { return false; }
+      return 'file_saved';
+    } catch (error) { return !chosen && (error as BusinessError).code === 13900042 ? '' : 'transfer_failed'; }
   }
 
   /** Files for the conversation tray: the picker returns them, Send sends them later. */
@@ -1202,11 +1363,35 @@ export class Runtime {
     }
   }
 
-  sendStaged(peer: Peer, uris: string[]): void {
+  async sendStaged(peer: Peer, uris: string[]): Promise<SendResult> {
     const target = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean =>
       candidate.online && candidate.info.fingerprint === peer.info.fingerprint);
-    if (!target) { this.notice('transfer_failed'); return; }
-    this.send(uris, target, undefined, true);
+    if (!target) { return { error: 'transfer_failed', unsent: uris }; }
+    const id = target.info.fingerprint;
+    if (target.info.deviceType === 'web') {
+      return this.webSending ? { error: 'transfer_busy', unsent: uris } : this.sendWebFiles(uris, id);
+    }
+    if (this.files.active) { return { error: 'transfer_busy', unsent: uris }; }
+    let unsent = uris;
+    let phase = Phase.Failed;
+    try {
+      phase = await this.files.send(uris, target, (uri: string, file: FileInfo): void => {
+        unsent = unsent.filter((item: string): boolean => item !== uri);
+        this.archiveChatFile(id, uri, file, true).catch((): void => this.notice('chat_storage_error'));
+      }, true);
+    } catch (_) {}
+    switch (phase) {
+      case Phase.Complete: return { error: '', unsent: [] };
+      case Phase.Cancelled: return { error: 'transfer_cancelled', unsent: [] };
+      case Phase.Rejected: return { error: 'transfer_rejected', unsent: unsent };
+      case Phase.Busy: return { error: 'transfer_busy', unsent: unsent };
+      case Phase.Nothing: return { error: 'transfer_nothing', unsent: unsent };
+      case Phase.Partial: return { error: 'transfer_partial', unsent: unsent };
+      case Phase.Pin: return { error: 'transfer_pin', unsent: unsent };
+      case Phase.TooMany: return { error: 'transfer_too_many', unsent: unsent };
+      case Phase.Insecure: return { error: 'transfer_insecure', unsent: unsent };
+      default: return { error: 'transfer_failed', unsent: unsent };
+    }
   }
 
   /**
@@ -1266,6 +1451,7 @@ export class Runtime {
   private async cacheCopy(uri: string): Promise<string> {
     try {
       let name = decodeURIComponent(uri.slice(uri.lastIndexOf('/') + 1));
+      name = safeName(name);
       if (!validName(name)) { name = this.pastedName('bin'); }
       const target = (await this.pastedFolder()) + '/' + name;
       const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
@@ -1296,7 +1482,8 @@ export class Runtime {
     if (update.phase !== Phase.Waiting && update.phase !== Phase.Running) {
       this.clearProgress = setTimeout((): void => {
         if (this.state.transfer?.id === update.id) { this.state.transfer = undefined; this.publish(); }
-      }, 3000);
+        // These say something the user has to read.
+      }, update.phase >= Phase.Nothing ? 10000 : 3000);
     }
     this.publish();
   }
@@ -1316,7 +1503,7 @@ export class Runtime {
       this.updateAutoSave(true);
       return;
     } catch (_) {
-      this.state.notice = 'settings_auto_save_error';
+      this.notice('settings_auto_save_error');
     }
     this.state.choosingAutoSave = false;
     this.publish();
@@ -1413,7 +1600,7 @@ export class Runtime {
       this.state.notice = '';
     } catch (error) {
       if ((error as BusinessError).code !== 13900042) {
-        this.state.notice = 'settings_folder_error';
+        this.notice('settings_folder_error');
       }
     } finally {
       this.state.choosingAutoSave = false;
@@ -1515,7 +1702,7 @@ export class Runtime {
   }
 
   async exportFile(file: ReceivedFile): Promise<void> {
-    if (this.saving.size !== 0 || !this.isPending(file)) { return; }
+    if (this.saving.size !== 0 || !this.isPending(file)) { this.stillSaving(file); return; }
     this.saving.add(file.id);
     try {
       const options = new picker.DocumentSaveOptions();
@@ -1529,7 +1716,7 @@ export class Runtime {
   }
 
   async exportGallery(file: ReceivedFile): Promise<void> {
-    if (this.saving.size !== 0 || !this.isPending(file)) { return; }
+    if (this.saving.size !== 0 || !this.isPending(file)) { this.stillSaving(file); return; }
     this.saving.add(file.id);
     try {
       const helper = photoAccessHelper.getPhotoAccessHelper(this.context);
@@ -1541,6 +1728,11 @@ export class Runtime {
       await this.saved(file, file.name);
     } catch (_) { this.notice('transfer_failed'); }
     finally { this.saving.delete(file.id); }
+  }
+
+  /** One file is saved at a time; a large one takes a while, so say why another does not start. */
+  private stillSaving(file: ReceivedFile): void {
+    if (this.saving.size !== 0 && !this.saving.has(file.id)) { this.notice('transfer_busy'); }
   }
 
   private isPending(file: ReceivedFile): boolean {

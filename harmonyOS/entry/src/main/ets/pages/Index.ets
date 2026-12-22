@@ -1,6 +1,6 @@
 import { LAN_ONLY } from '../common/Edition';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { display, KeyboardAvoidMode } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode, router, window } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
 import { CardMaterial, immersiveTitleOptions } from '../common/MaterialCompat';
 import { Runtime, runtime, Snapshot } from '../common/Runtime';
@@ -11,6 +11,8 @@ import { chatKind } from '../common/ConversationStore';
 import { ChatButton } from './ChatButton';
 import { util } from '@kit.ArkTS';
 import { Release } from '../common/Updates';
+
+const NO_TRANSFER: Transfer = { id: '', peer: '', name: '', total: 0, bytes: 0, started: 0, phase: Phase.Complete };
 
 @Entry
 @Component
@@ -61,7 +63,13 @@ struct Index {
       if (opened && opened !== this.view.chatPeer?.info.fingerprint) { this.options = false; }
       // Something shared from another app: on a phone the open conversation would hide the "choose a device" card.
       const sharedNow = snapshot.shared !== undefined && snapshot.shared !== this.view.shared;
+      const offered = snapshot.offer !== undefined && !this.view.offer;
+      const noticed = snapshot.notice !== '' && snapshot.noticeId !== this.view.noticeId;
+      const openedNow = opened !== undefined && opened !== this.view.chatPeer?.info.fingerprint;
       this.view = snapshot;
+      if (offered || sharedNow || openedNow) { this.leavePairingPage(); }
+      // The notice row is at the end of a list, often off screen, and an open conversation does not have it.
+      if (noticed) { this.toast(snapshot.notice); }
       if (sharedNow) {
         this.options = false;
         if (snapshot.chatPeer && !this.wideWorkspace) { this.service?.closeChat(); }
@@ -72,6 +80,20 @@ struct Index {
     this.updateTimer = setTimeout((): void => { void this.checkUpdates(false); }, 15000);
   }
 
+  private toast(key: string): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: this.service?.string(key) ?? '', duration: 3000 });
+    } catch (_) {}
+  }
+
+  /** The web pairing page covers this one, with its question about incoming files and its share card. */
+  private leavePairingPage(): void {
+    try {
+      const pages = this.getUIContext().getRouter();
+      if (pages.getState().name === 'RemoteTransfer') { pages.back({ url: 'pages/Index' }); }
+    } catch (_) {}
+  }
+
   private async checkUpdates(manual: boolean): Promise<void> {
     if (!this.service || this.checkingUpdates) { return; }
     if (manual) { this.checkingUpdates = true; }
@@ -80,14 +102,17 @@ struct Index {
       if (result.release) {
         this.offerUpdate(result.release);
       } else if (result.message) {
-        this.getUIContext().getPromptAction().showToast({ message: this.service.string(result.message) });
+        this.toast(result.message);
       }
     } finally {
       this.checkingUpdates = false;
     }
   }
 
-  /** Update now opens the download page; Later asks again tomorrow; Skip waits for the next version. */
+  /**
+   * HarmonyOS only lets AppGallery install apps, so this can only open the download page: the text says how the HAP
+   * is installed. Later asks again tomorrow; Skip waits for the next version.
+   */
   private offerUpdate(release: Release): void {
     const service = this.service;
     if (!service) { return; }
@@ -97,7 +122,11 @@ struct Index {
       buttonDirection: DialogButtonDirection.VERTICAL,
       buttons: [
         { value: service.string('update_now'), fontColor: $r('app.color.accent'),
-          action: (): void => service.openUpdate(release) },
+          action: (): void => {
+            service.openUpdate(release).then((opened: boolean): void => {
+              if (!opened) { this.toast('update_open_failed'); }
+            });
+          } },
         { value: service.string('update_later'), action: (): void => {} },
         { value: service.string('update_skip'), action: (): void => service.skipUpdate(release.version) }
       ]
@@ -112,9 +141,45 @@ struct Index {
   onPageShow(): void { this.visible = true; }
   onPageHide(): void { this.visible = false; }
   onBackPress(): boolean {
-    if (!this.view.chatPeer) { return false; }
-    this.service?.closeChat();
+    if (this.view.offer) { return false; }
+    // Back closes what is on top, one step at a time, before it leaves Arcus.
+    if (this.policyText !== '') {
+      this.policyText = '';
+    } else if (this.explaining) {
+      this.explaining = false;
+      this.service?.setClipboard(false);
+    } else if (this.activePeer) {
+      this.activePeer = undefined;
+    } else if (this.view.chatPeer) {
+      this.service?.closeChat();
+    } else if (this.downloadFolders !== undefined) {
+      if (!this.folderBusy) {
+        this.folderError = '';
+        this.downloadFolders = undefined;
+      }
+    } else if (this.options) {
+      this.languageExpanded = false;
+      this.options = false;
+    } else {
+      return false;
+    }
     return true;
+  }
+
+  /**
+   * Page height as if the keyboard were closed: the page shrinks while typing (KeyboardAvoidMode.RESIZE), and that
+   * must not hide the device pane of an unfolded phone or split the screen of a tablet held upright.
+   */
+  private heightWithoutKeyboard(height: number): number {
+    try {
+      const ui = this.getUIContext();
+      const main = window.findWindow(ui.getWindowName() ?? '');
+      const keyboard = ui.px2vp(main.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height);
+      if (keyboard > 0) {
+        return Math.max(height, Math.min(height + keyboard, ui.px2vp(main.getWindowProperties().windowRect.height)));
+      }
+    } catch (_) {}
+    return height;
   }
 
   build() {
@@ -168,11 +233,12 @@ struct Index {
       this.horizontalInset = width >= 600 ? 32 : width >= 420 ? 24 : width < 340 ? 12 : 20;
       this.shortWindow = height < 500;
       // A book fold fits two panes on its almost-square inner screen. Cover screens and tall wide-fold windows stay single-pane.
-      const foldSplit = this.foldablePhone && width >= 600 && height >= 520 && width >= height * 0.82;
+      const full = this.heightWithoutKeyboard(height);
+      const foldSplit = this.foldablePhone && width >= 600 && full >= 520 && width >= full * 0.82;
       this.wideWorkspace = foldSplit || (!this.foldablePhone && width >= 800 &&
-        (deviceInfo.deviceType === '2in1' || width > height));
+        (deviceInfo.deviceType === '2in1' || width > full));
       this.narrowSplit = this.wideWorkspace && width < 800;
-      this.extraWideFold = foldSplit && width >= 980 && width >= height * 1.24;
+      this.extraWideFold = foldSplit && width >= 980 && width >= full * 1.24;
     })
   }
 
@@ -241,7 +307,7 @@ struct Index {
         this.deviceRows()
         if (this.view.chatPeer && this.view.transfer && this.view.transfer.incomingChat !== true &&
           this.view.transfer.peer !== this.view.chatPeer.info.fingerprint) {
-          ListItem() { this.progressCard(this.view.transfer) }
+          ListItem() { this.progressCard() }
         }
       }
       .layoutWeight(1).width('100%').scrollBar(BarState.Auto)
@@ -286,7 +352,8 @@ struct Index {
       ListItem() { this.deviceCard(peer) }
         .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
           .animation({ duration: 200, expectedFrameRateRange: SMOOTH_RATE }))
-    }, (peer: Peer): string => `${peer.info.fingerprint}:${peer.online}:${peer.info.alias}`)
+    }, (peer: Peer): string => `${peer.info.fingerprint}:${peer.online}:${peer.info.alias}:` +
+      `${peer.away === true}:${peer.info.deviceType}:${peer.info.arcusFormFactor ?? ''}`)
     ForEach(this.view.chatContacts, (peer: Peer) => {
       ListItem() { this.deviceCard(peer) }
     }, (peer: Peer): string => peer.info.fingerprint)
@@ -371,7 +438,7 @@ struct Index {
   @Builder
   private transferRows(wide: boolean) {
     if (this.view.transfer && this.view.transfer.incomingChat !== true) {
-      ListItem() { this.progressCard(this.view.transfer) }
+      ListItem() { this.progressCard() }
     }
     if (wide && this.view.recent.length === 0 && this.view.lastSaved === '') {
       ListItem() {
@@ -438,7 +505,8 @@ struct Index {
     .accessibilityText($r('app.string.web_pair_title'))
     .onClick((): void => {
       if (this.view.chatPeer) { this.service?.closeChat(); }
-      this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' });
+      // Single: a double tap must not stack two pages.
+      this.getUIContext().getRouter().pushUrl({ url: 'pages/RemoteTransfer' }, router.RouterMode.Single).catch((): void => {});
     })
   }
 
@@ -642,26 +710,40 @@ struct Index {
     .attributeModifier(this.card)
   }
 
+  /**
+   * Read from the state inside the card: a builder's parameter keeps the value it was first drawn with, and the card
+   * then stayed at 0 % (or "waiting") until the end.
+   */
+  private shownTransfer(): Transfer { return this.view.transfer ?? NO_TRANSFER; }
+
   @Builder
-  private progressCard(transfer: Transfer) {
+  private progressCard() {
     Column({ space: 7 }) {
       Row() {
-        Text(transfer.name).fontSize(16).fontWeight(FontWeight.Medium)
+        Text(this.shownTransfer().name).fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.ink')).layoutWeight(1).maxLines(2)
-        if (transfer.phase === Phase.Running || transfer.phase === Phase.Waiting) {
+        // An upload to a web device (empty id) cannot be cancelled and reports no progress.
+        if (this.shownTransfer().id !== '' &&
+          (this.shownTransfer().phase === Phase.Running || this.shownTransfer().phase === Phase.Waiting)) {
           Button($r('app.string.transfer_cancel'))
             .buttonStyle(ButtonStyleMode.TEXTUAL)
-            .onClick((): void => this.service?.cancel(transfer.id))
+            .onClick((): void => this.service?.cancel(this.shownTransfer().id))
         }
       }
       .width('100%')
-      if (transfer.phase === Phase.Running) {
-        Progress({ value: transfer.bytes, total: Math.max(1, transfer.total), type: ProgressType.Linear })
+      if (this.shownTransfer().phase === Phase.Running && this.shownTransfer().id === '') {
+        LoadingProgress().width(27).height(27).color($r('app.color.accent'))
+      } else if (this.shownTransfer().phase === Phase.Running) {
+        Progress({
+          value: this.shownTransfer().bytes, total: Math.max(1, this.shownTransfer().total), type: ProgressType.Linear
+        })
           .color($r('app.color.accent'))
           .style({ enableSmoothEffect: false })
           .width('100%')
       }
-      Text(this.progressText(transfer)).fontSize(13).fontColor($r('app.color.muted'))
+      if (this.progressText(this.shownTransfer()) !== '') {
+        Text(this.progressText(this.shownTransfer())).fontSize(13).fontColor($r('app.color.muted'))
+      }
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
@@ -674,13 +756,18 @@ struct Index {
     if (!service) { return ''; }
     switch (transfer.phase) {
       case Phase.Waiting: return service.string('transfer_waiting');
-      case Phase.Running: return service.string('transfer_speed',
+      case Phase.Running: return transfer.id === '' ? '' : service.string('transfer_speed',
         service.size(transfer.bytes * 1000 / Math.max(200, Date.now() - transfer.started)));
       case Phase.Complete: return service.string('transfer_complete');
       case Phase.Rejected: return service.string('transfer_rejected');
       case Phase.Busy: return service.string('transfer_busy');
       case Phase.Cancelled: return service.string('transfer_cancelled');
       case Phase.Failed: return service.string('transfer_failed');
+      case Phase.Nothing: return service.string('transfer_nothing');
+      case Phase.Partial: return service.string('transfer_partial');
+      case Phase.Pin: return service.string('transfer_pin');
+      case Phase.TooMany: return service.string('transfer_too_many');
+      case Phase.Insecure: return service.string('transfer_insecure');
       default: return '';
     }
   }
@@ -735,7 +822,10 @@ struct Index {
         Button($r('app.string.settings_save'))
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .fontColor($r('app.color.accent'))
-          .onClick((): void => this.service?.setAlias(this.alias))
+          .onClick((): void => {
+            if (this.service?.setAlias(this.alias)) { this.toast('file_saved'); }
+            else { this.alias = this.view.alias; }
+          })
       }.width('100%')
       Divider().color($r('app.color.surface_edge'))
       Row({ space: 12 }) {

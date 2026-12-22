@@ -16,7 +16,8 @@ struct WebMessage: Codable {
 }
 struct WebSnapshot: Codable { let peers: [WebPeer]; let messages: [WebMessage] }
 /// A failed request to the Arcus service; `key` names its explanation in the string catalog.
-struct WebFailure: Error { let key: String }
+/// `gone`: the service itself says that what was asked for no longer exists, so asking again is useless.
+struct WebFailure: Error { let key: String; var gone = false }
 @MainActor @Observable
 final class WebConnection {
     var peers: [WebPeer] = []
@@ -39,9 +40,10 @@ final class WebConnection {
     /// Failed requests in a row: retried after 5, 10, 20… up to 60 s instead of waiting the full interval,
     /// also during activity, so an unreachable service (blocked or offline) is not asked every 3 s.
     var failures = 0
+    /// While a pairing code can still be used (5 minutes) it asks every 15 s, so a new browser appears here soon.
     var syncDelay: TimeInterval {
         let active = Date.now < activeUntil
-        let normal: TimeInterval = active ? 3 : peers.isEmpty ? 600 : 30
+        let normal: TimeInterval = active ? 3 : Date.now < expires ? 15 : peers.isEmpty ? 600 : 30
         guard failures > 0 else { return normal }
         let backoff = 5 * pow(2, Double(min(failures - 1, 4)))
         return active ? min(backoff, 60) : min(normal, 60, backoff)
@@ -90,8 +92,22 @@ final class WebConnection {
                 reply = other
             }
         }
-        guard let reply, reply.status == 200 else { throw WebFailure(key: Self.statusKey(reply?.status ?? 0, route: route)) }
+        guard let reply, reply.status == 200 else {
+            let status = reply?.status ?? 0
+            // Not a page of some proxy on the way: the service explains its refusals in JSON.
+            let own = reply.flatMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }?["error"] != nil
+            if own, status == 401, headers["Authorization"] == "Bearer " + secret { unpaired() }
+            throw WebFailure(key: Self.statusKey(status, route: route), gone: own && (status == 404 || status == 410))
+        }
         return reply.body
+    }
+
+    /// The service no longer knows this Mac (it removes apps not seen for 30 days): forget the registration, so
+    /// "Show pairing code" registers it again. Conversations on this Mac are kept.
+    private func unpaired() {
+        defaults.removeObject(forKey: "arcus.webSecret")
+        cursor = 0
+        peers = []; code = ""; expires = .distantPast
     }
 
     private func viaOtherEdge(_ url: URL, headers: [String: String], body: Data, timeout: TimeInterval) async -> EdgeFallback.Reply? {
@@ -136,10 +152,15 @@ final class WebConnection {
     /// Registers this Mac. Without a code it starts its own group; with the 8-digit code shown by another of the
     /// user's devices it joins that device's group, sharing its web devices.
     func enroll(code: String, id: String, name: String, type: String) async throws {
-        let token = SymmetricKey(size:.bits256).withUnsafeBytes { Data($0).map { String(format:"%02x",$0) }.joined() }
+        // Kept until the service confirms: if its answer is lost, it already knows this Mac by this secret and
+        // refuses any other one.
+        let token = defaults.string(forKey: "arcus.webRegistrationSecret")
+            ?? SymmetricKey(size:.bits256).withUnsafeBytes { Data($0).map { String(format:"%02x",$0) }.joined() }
+        defaults.set(token, forKey: "arcus.webRegistrationSecret")
         base = Self.service
         _ = try await request("enroll",["id":id,"name":name,"type":type,"secret":token],key:code.filter { !$0.isWhitespace })
         defaults.set(base,forKey:"arcus.webBase");defaults.set(token,forKey:"arcus.webSecret");cursor = 0
+        defaults.removeObject(forKey: "arcus.webRegistrationSecret")
     }
     init() {
         struct Registration: Decodable { let id, address, secret: String }

@@ -5,8 +5,21 @@ import android.provider.*;
 import java.io.*;
 
 final class Storage {
+    /**
+     * Type to create a document with. The system keeps the extension apart only when it belongs to the type, so with
+     * a plain "application/octet-stream" the second photo.jpg became "photo.jpg (1)", which no app opens.
+     */
+    static String type(String name){
+        int dot=name.lastIndexOf('.');String type=dot<0?null:android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot+1).toLowerCase(java.util.Locale.ROOT));
+        return type==null?"application/octet-stream":type;
+    }
+    /** Since Android 10 "w" keeps the end of a longer file that is overwritten; "wt" empties it first. */
+    private static OutputStream open(ContentResolver resolver,Uri dest)throws IOException{
+        try{return resolver.openOutputStream(dest,"wt");}
+        catch(FileNotFoundException|RuntimeException e){return resolver.openOutputStream(dest,"w");}
+    }
     static void export(Context c, File file, Uri dest)throws IOException {
-        try(InputStream in=new FileInputStream(file);OutputStream out=c.getContentResolver().openOutputStream(dest,"w")){
+        try(InputStream in=new FileInputStream(file);OutputStream out=open(c.getContentResolver(),dest)){
             if(out==null)throw new IOException("Cannot open destination");
             Link.copy(in,out,file.length());
         }
@@ -14,7 +27,7 @@ final class Storage {
     }
     /** Copies a file the app keeps (for example a chat attachment) to a place the user picked. */
     static void copyOut(Context c, File file, Uri dest)throws IOException {
-        try(InputStream in=new FileInputStream(file);OutputStream out=c.getContentResolver().openOutputStream(dest,"w")){
+        try(InputStream in=new FileInputStream(file);OutputStream out=open(c.getContentResolver(),dest)){
             if(out==null)throw new IOException("Cannot open destination");
             Link.copy(in,out,file.length());
         }
@@ -28,11 +41,11 @@ final class Storage {
         }else{
             Uri t=Uri.parse(tree);
             Uri parent=DocumentsContract.buildDocumentUriUsingTree(t,DocumentsContract.getTreeDocumentId(t));
-            dest=DocumentsContract.createDocument(resolver,parent,"application/octet-stream",file.getName());
+            dest=DocumentsContract.createDocument(resolver,parent,type(file.getName()),file.getName());
         }
         if(dest==null)throw new IOException("Cannot create file");
         try{
-            try(InputStream in=new FileInputStream(file);OutputStream out=resolver.openOutputStream(dest,"w")){
+            try(InputStream in=new FileInputStream(file);OutputStream out=open(resolver,dest)){
                 if(out==null)throw new IOException("Cannot open destination");Link.copy(in,out,file.length());
             }
             if(tree.isEmpty()){ContentValues v=new ContentValues();v.put(MediaStore.Downloads.IS_PENDING,0);

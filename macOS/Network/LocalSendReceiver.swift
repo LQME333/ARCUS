@@ -3,6 +3,8 @@ import Foundation
 struct TransferUpdate: Sendable {
     enum Phase: Sendable {
         case awaitingApproval, running, complete(URL?), rejected, busy, cancelled, failed
+        /// The other device answered that it needs none of the files.
+        case nothing
     }
 
     let id: UUID
@@ -16,6 +18,8 @@ struct TransferUpdate: Sendable {
     var savedFiles: [URL] = []
     var incomingChat = false
     var acceptedAutomatically = false
+    /// What the user should know beyond the phase (disk full, a PIN is needed…): a key of the string catalog.
+    var problem: String?
 }
 
 struct IncomingOffer: Sendable, Identifiable {
@@ -47,6 +51,12 @@ actor LocalSendReceiver {
     typealias Message = @Sendable (ChatEnvelope, String) async throws -> Void
     typealias Attachment = @Sendable (URL, LocalSend.File, String) async throws -> Void
 
+    private struct Upload {
+        let stream: HTTPStream
+        let file: LocalSend.File
+        var partial: FileStore.Partial?
+    }
+
     private struct Session {
         let offer: IncomingOffer
         let host: String
@@ -54,8 +64,9 @@ actor LocalSendReceiver {
         let conversation: Bool
         var decision: AsyncStream<Bool>.Continuation?
         var deadline: Task<Void, Never>?
-        var stream: HTTPStream?
-        var partial: FileStore.Partial?
+        /// Files being received now, by file id, and the locked folder that holds their unfinished copies.
+        var uploads: [String: Upload] = [:]
+        var area: FileStore.Area?
         var currentFile: LocalSend.File?
         var saved: [String: Int64] = [:]
         var savedFiles: [URL] = []
@@ -63,7 +74,7 @@ actor LocalSendReceiver {
         var totalReceived: Int64 = 0
         var started = Date.now
         var lastUpdate = Date.distantPast
-        var committing = false
+        var committing = 0
 
         func update(_ phase: TransferUpdate.Phase) -> TransferUpdate {
             TransferUpdate(id: offer.id, peerID: offer.device.fingerprint, fileName: currentFile?.fileName ?? offer.singleFileName,
@@ -116,7 +127,7 @@ actor LocalSendReceiver {
             let other = try await decode(LocalSend.Device.self, from: request, stream: stream)
             let selfInfo = await device()
             guard other.isSupported else { throw HTTPFailure(400) }
-            if other.fingerprint != selfInfo.fingerprint { await discovered(other, request.host) }
+            if other.fingerprint != selfInfo.fingerprint, !LanIdentity.isOwn(other.fingerprint) { await discovered(other, request.host) }
             return try .json(selfInfo)
         case LocalSend.root + "prepare-upload":
             return try await prepare(request, stream: stream)
@@ -207,7 +218,7 @@ actor LocalSendReceiver {
     }
 
     private func cancelBeforeUpload(_ id: UUID) async {
-        guard let session, session.offer.id == id, session.stream == nil, session.saved.isEmpty else { return }
+        guard let session, session.offer.id == id, session.uploads.isEmpty, session.saved.isEmpty else { return }
         await cancel(id)
     }
 
@@ -232,9 +243,8 @@ actor LocalSendReceiver {
     }
 
     func cancel(_ id: UUID) async {
-        guard session?.offer.id == id, session?.committing == false else { return }
+        guard session?.offer.id == id, session?.committing == 0 else { return }
         decide(id, accept: false)
-        session?.stream?.connection.cancel()
         await finish(id, phase: .cancelled)
     }
 
@@ -256,31 +266,43 @@ actor LocalSendReceiver {
         return try .json(LocalSend.UploadReceipt(offset: offset, complete: true))
     }
 
+    /// Several files of one session may arrive at the same time, each on its own connection: LocalSend sends them so.
     private func upload(_ request: HTTPRequest, stream: HTTPStream) async throws -> HTTPResponse {
         guard let current = session, let id = request.parameter("sessionId"),
               id == current.offer.id.uuidString, let fileID = request.parameter("fileId"),
               let token = current.tokens[fileID], request.parameter("token") == token,
               let file = current.offer.files.first(where: { $0.id == fileID }), request.host == current.host,
               current.decision == nil else { throw HTTPFailure(403) }
-        guard current.stream == nil, current.saved[fileID] == nil else { throw HTTPFailure(409) }
-        guard request.length == file.size else { throw HTTPFailure(400) }
+        guard current.uploads[fileID] == nil, current.saved[fileID] == nil else { throw HTTPFailure(409) }
+        guard request.chunked || request.length == file.size else { throw HTTPFailure(400) }
 
         let transferID = current.offer.id
-        session?.stream = stream
+        session?.uploads[fileID] = Upload(stream: stream, file: file)
         session?.currentFile = file
-        if current.saved.isEmpty { session?.started = .now }
+        if current.saved.isEmpty, current.uploads.isEmpty { session?.started = .now }
         session?.deadline?.cancel()
         session?.deadline = nil
         do {
             let target = current.conversation ? Self.chatStaging : await directory()
             guard session?.offer.id == transferID else { throw HTTPFailure(403) }
-            session?.partial = try FileStore.Partial(directory: target, name: file.fileName, owner: owner)
+            let area = try session?.area ?? FileStore.Area(directory: target, owner: owner)
+            session?.area = area
+            let partial = try FileStore.Partial(in: area, name: file.fileName)
+            session?.uploads[fileID]?.partial = partial
             if let session { await updates(session.update(.running)) }
             if request.expectsContinue { try await stream.sendContinue() }
-            var remaining = request.length
-            while remaining > 0 {
-                let batch = try await stream.bodyChunk(upTo: remaining)
-                guard session?.offer.id == transferID, let partial = session?.partial else { throw HTTPFailure(403) }
+            var remaining = file.size
+            while true {
+                let batch: Data
+                if request.chunked {
+                    // Read to the end mark even when every byte is here: only then the file is whole.
+                    guard let piece = try await stream.chunkedPiece(limit: remaining) else { break }
+                    batch = piece
+                } else {
+                    guard remaining > 0 else { break }
+                    batch = try await stream.bodyChunk(upTo: remaining)
+                }
+                guard session?.offer.id == transferID else { throw HTTPFailure(403) }
                 try partial.write(batch)
                 remaining -= Int64(batch.count)
                 session?.totalReceived += Int64(batch.count)
@@ -289,34 +311,41 @@ actor LocalSendReceiver {
                     await updates(current.update(.running))
                 }
             }
-            guard session?.offer.id == transferID, let partial = session?.partial else { throw HTTPFailure(403) }
+            guard session?.offer.id == transferID else { throw HTTPFailure(403) }
+            guard remaining == 0 else { throw HTTPFailure(400) }
             let saved: URL?
             if current.conversation, let attachment {
-                session?.committing = true
+                session?.committing += 1
+                defer { if session?.offer.id == transferID { session?.committing -= 1 } }
                 try await attachment(partial.seal(), file, current.offer.device.fingerprint)
-                session?.committing = false
                 saved = nil
             } else {
                 saved = try partial.finish()
             }
+            // Another file of the session failed meanwhile: this one is saved, and there is nothing left to update.
+            guard session?.offer.id == transferID else { return HTTPResponse(status: 200) }
             session?.saved[fileID] = file.size
             if let saved { session?.savedFiles.append(saved) }
-            session?.partial = nil
-            session?.stream = nil
-            session?.currentFile = nil
+            session?.uploads[fileID] = nil
+            // Without a file in progress, a batch is shown by its number of files.
+            if session?.currentFile?.id == fileID {
+                let next = session?.uploads.values.first?.file
+                session?.currentFile = next
+            }
             if session?.saved.count == current.offer.files.count {
                 await finish(transferID, phase: .complete(saved))
-            } else {
+            } else if session?.uploads.isEmpty == true {
                 armIdleDeadline(for: transferID)
             }
             return HTTPResponse(status: 200)
         } catch {
-            await finish(transferID, phase: .failed)
+            if session?.offer.id == transferID { session?.uploads[fileID]?.partial?.discard(); session?.uploads[fileID] = nil }
+            await finish(transferID, phase: .failed, problem: FileStore.problem(error))
             throw error
         }
     }
 
-    private func finish(_ id: UUID, phase: TransferUpdate.Phase) async {
+    private func finish(_ id: UUID, phase: TransferUpdate.Phase, problem: String? = nil) async {
         guard let current = session, current.offer.id == id else { return }
         session = nil
         if !current.saved.isEmpty {
@@ -330,8 +359,14 @@ actor LocalSendReceiver {
         }
         current.deadline?.cancel()
         current.decision?.finish()
-        current.partial?.discard()
+        // Cancelled, or another file failed: the rest of the session ends too.
+        for upload in current.uploads.values {
+            upload.stream.connection.cancel()
+            upload.partial?.discard()
+        }
+        current.area?.close()
         var update = current.update(phase)
+        update.problem = problem
         if case .complete = phase { update.savedFiles = current.savedFiles }
         await updates(update)
         await slot.release(id)

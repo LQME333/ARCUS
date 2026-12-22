@@ -12,6 +12,6 @@ contextBridge.exposeInMainWorld('arcus', {
   pathOf: file => webUtils.getPathForFile(file),
   onDevices: listen('devices'), onOffer: listen('offer'), onOfferClosed: listen('offer-closed'), onProgress: listen('progress'),
   onReceived: listen('received'), onIssue: listen('issue'), onChatChanged: listen('chat-changed'), onOpenChat: listen('open-chat'),
-  onWebState: listen('web-state'), onToast: listen('toast'), onUpdate: listen('update'), onUpdateProgress: listen('update-progress'),
+  onWebState: listen('web-state'), onToast: listen('toast'), onDelivered: listen('delivered'), onUpdate: listen('update'), onUpdateProgress: listen('update-progress'),
   language: navigator.language
 });

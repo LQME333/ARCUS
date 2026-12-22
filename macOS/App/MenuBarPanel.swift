@@ -41,7 +41,7 @@ struct OutboxQueueButton: View {
                                 .accessibilityLabel(Text("outbox_discard"))
                             }
                             .buttonStyle(.borderless)
-                            .disabled(state.sendingPending == item.id)
+                            .disabled(state.isSending(item.id))
                         }
                     }
                     .padding(12)
@@ -52,7 +52,7 @@ struct OutboxQueueButton: View {
     }
 
     private func status(_ item: PendingSend) -> LocalizedStringKey {
-        if state.sendingPending == item.id { return "outbox_sending" }
+        if state.isSending(item.id) { return "outbox_sending" }
         return item.paused ? "outbox_paused" : "outbox_waiting"
     }
 }
@@ -308,6 +308,7 @@ struct MenuBarPanel: View {
     }
 
     private func activePeer(_ peer: LocalSend.Peer) -> Bool {
+        if state.webUploads[peer.id] != nil { return true }
         guard let transfer = state.directTransfer, transfer.peerID == peer.id else { return false }
         if case .running = transfer.phase { return true }
         return false
@@ -371,12 +372,17 @@ struct MenuBarPanel: View {
                     Text(verbatim: "Arcus " + Updater.current).foregroundStyle(.secondary)
                     Spacer()
                     Button("settings_check_update") {
+                        state.notice = nil // an earlier "up to date" must not stay next to a new offer
                         Task { if let key = await state.updater.check(manual: true) { state.notice = key } }
                     }
                     .buttonStyle(.bordered)
                     .disabled(state.updater.checking)
                 }
                 if let notice = state.notice { Text(localization.string(notice)).font(.caption).foregroundStyle(.secondary) }
+                // Check now found a release: offer it right here, not only on the main page behind Settings.
+                if let release = state.updater.available {
+                    UpdateCard(updater: state.updater, release: release, localization: localization)
+                }
             }
             .font(.callout)
             .controlSize(.small)
@@ -511,7 +517,8 @@ struct MenuBarPanel: View {
         case .rejected: localization.string("transfer_rejected")
         case .busy: localization.string("transfer_busy")
         case .cancelled: localization.string("transfer_cancelled")
-        case .failed: localization.string("transfer_failed")
+        case .nothing: localization.string("transfer_nothing")
+        case .failed: localization.string(value.problem ?? "transfer_failed")
         }
     }
 }

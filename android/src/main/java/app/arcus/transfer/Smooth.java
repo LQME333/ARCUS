@@ -31,6 +31,9 @@ final class Smooth {
         main.postDelayed(relax, HOLD);
     }
 
+    /** The screen changed (a foldable opened or closed): its fast mode is looked up again. */
+    void reset() { mode = -1; }
+
     private void apply(boolean on) {
         high = on;
         Window window = activity.getWindow();

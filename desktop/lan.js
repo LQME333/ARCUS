@@ -4,20 +4,24 @@
 // UDP multicast discovery on 224.0.0.167:53317 and HTTP under /api/localsend/v2/.
 const dgram = require('node:dgram');
 const http = require('node:http');
+const tls = require('node:tls');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
-const { mime, safeName } = require('./chats');
+const { identity } = require('./identity');
+const { mime, safeName, wireName, CONTROL } = require('./chats');
 
 const PORT = 53317;
 const GROUP = '224.0.0.167';
 const ROOT = '/api/localsend/v2/';
 const MAX_FILES = 30;
 const ONLINE_MS = 15000;
+const SECURE_MS = 60000; // how long a device that used https may not come back without it
 const IDLE_MS = 30000; // an accepted offer with no upload for this long is dropped (the sender left), as on the Mac
 const CHUNK = 4 * 1024 * 1024; // chunked uploads (arcusChunked): same size as Android/HarmonyOS, the Mac's maximum
+const PART = /^\.arcus-[0-9a-f-]{36}-[0-9a-f]{8}\.part$/; // a file being received, in the save folder
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Every IPv4 address of a real network card. PCs often have virtual adapters (VPN, Hyper-V, VMware),
@@ -26,10 +30,33 @@ const ipv4Addresses = () => Object.values(os.networkInterfaces()).flat()
   .filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 
 const validName = name => typeof name === 'string' && name.length > 0 && Buffer.byteLength(name) <= 255 &&
-  name !== '.' && name !== '..' && !/[\\/\u0000-\u001f]/.test(name);
-const validDevice = d => d && d.version === '2.0' && (d.protocol ?? 'http') === 'http' && typeof d.alias === 'string' &&
+  name !== '.' && name !== '..' && !/[\\/]/.test(name) && name.search(CONTROL) < 0;
+// LocalSend 2.x: official apps say 2.1 and use https by default; Arcus says 2.0 and http.
+const validDevice = d => d && typeof d.version === 'string' && /^2(\.\d+)*$/.test(d.version) && ['http', 'https'].includes(d.protocol ?? 'http') && typeof d.alias === 'string' &&
   d.alias.length > 0 && Buffer.byteLength(d.alias) <= 256 && typeof d.fingerprint === 'string' &&
   d.fingerprint.length > 0 && d.fingerprint.length <= 128 && Number.isInteger(d.port ?? PORT) && (d.port ?? PORT) > 0 && (d.port ?? PORT) < 65536;
+
+/**
+ * Opens the encrypted connection to an official LocalSend app. Its certificate is self-signed and has no name to check;
+ * its SHA-256 is the fingerprint the device announced, so that is what is verified, before anything is sent. LocalSend
+ * asks for a certificate from this side too.
+ */
+function secure(peer, timeout, own) {
+  return new Promise((resolve, reject) => {
+    const fail = (message, code = 'secure_failed') => { socket.destroy(); reject(Object.assign(new Error(message), { code })); };
+    const socket = tls.connect({ host: peer.host, port: peer.info.port || PORT, rejectUnauthorized: false, key: own.key, cert: own.cert });
+    const failed = e => fail(e.message, e.syscall === 'connect' ? 'unreachable' : undefined), late = () => fail('timeout', 'unreachable');
+    socket.setTimeout(timeout, late);
+    socket.once('error', failed);
+    socket.once('close', () => fail('closed'));
+    socket.once('secureConnect', () => {
+      const der = socket.getPeerCertificate()?.raw;
+      if (!der || crypto.createHash('sha256').update(der).digest('hex') !== peer.info.fingerprint.toLowerCase()) return fail('certificate does not match the fingerprint');
+      socket.setTimeout(0); socket.off('timeout', late);
+      resolve(socket);
+    });
+  });
+}
 
 function reply(res, status, body) {
   const data = body === undefined ? '' : JSON.stringify(body);
@@ -71,7 +98,9 @@ class Lan extends EventEmitter {
     this.approve = options.approve || (async () => true);
     // Where a file sent from a conversation is kept: (peerId, messageId, fileName) => absolute path.
     this.attachment = options.attachment || null;
+    this.identityFile = options.identityFile || null; // where this computer's certificate for LocalSend is kept
     this.peers = new Map();
+    this.encrypted = new Map(); // fingerprint (lower case) of a device seen with https -> last time
     this.offer = null;
     this.sending = false;
     this.receipts = []; // finished offers, for upload-status after the last reply was lost
@@ -83,7 +112,18 @@ class Lan extends EventEmitter {
       protocol: 'http', download: false, ...(announce === undefined ? {} : { announce }) };
   }
 
+  /**
+   * Who this computer says it is when it offers files: over https LocalSend refuses them (403) unless it is the id of
+   * the certificate presented. Registering keeps the usual id, or LocalSend would list this computer twice.
+   */
+  async senderIdentity(peer) {
+    return peer.info.protocol === 'https' ? { ...this.identity(), fingerprint: (await this.certificate()).fingerprint } : this.identity();
+  }
+
+  isSelf(fingerprint) { return fingerprint === this.fingerprint || fingerprint.toUpperCase() === this.ownId; }
+
   async start() {
+    if (this.identityFile && fs.existsSync(this.identityFile)) this.certificate().catch(() => {}); // to recognise itself by it
     // Another app (often LocalSend) may already use 53317. Peers connect to the port we announce,
     // so fall back to the next free port instead of failing silently. Each attempt uses a fresh
     // server: Node re-emits the earlier EADDRINUSE when the same server listens again.
@@ -101,6 +141,8 @@ class Lan extends EventEmitter {
       catch (e) { if (e.code !== 'EADDRINUSE' || (port !== wanted && port >= 53339)) throw e; }
     }
     if (this.port !== wanted) this.emit('issue', 'port:' + this.port);
+    // Nothing is being received yet: partial files here were left by a crash or a power cut.
+    try { for (const f of fs.readdirSync(this.saveDir)) if (PART.test(f)) try { fs.unlinkSync(path.join(this.saveDir, f)); } catch {} } catch {}
     this.udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
     this.udp.on('message', (msg, rinfo) => this.discovered(msg, rinfo));
     this.udp.on('error', e => this.emit('issue', e));
@@ -118,7 +160,11 @@ class Lan extends EventEmitter {
   /** Joins the discovery group on every network card, including ones that appear later. */
   joinGroups() {
     if (!this.udp || !this.joined) return;
-    for (const address of ipv4Addresses()) {
+    const addresses = ipv4Addresses();
+    // A card that went away (sleep, Wi-Fi off, cable) loses its membership: join again when it returns.
+    for (const address of this.joined) if (address !== 'default' && !addresses.includes(address)) this.joined.delete(address);
+    for (const [address, socket] of this.senders ?? []) if (!addresses.includes(address)) { try { socket.close(); } catch {} this.senders.delete(address); }
+    for (const address of addresses) {
       if (this.joined.has(address)) continue;
       try { this.udp.addMembership(GROUP, address); this.joined.add(address); } catch {}
     }
@@ -138,7 +184,7 @@ class Lan extends EventEmitter {
 
   stop() {
     clearInterval(this.timer);
-    clearTimeout(this.offer?.idle);
+    if (this.offer) this.finish(false);
     for (const socket of this.senders?.values() ?? []) { try { socket.close(); } catch {} }
     try { this.udp?.close(); } catch {}
     this.server?.close();
@@ -154,6 +200,7 @@ class Lan extends EventEmitter {
 
   prune() {
     let changed = false;
+    for (const [key, seen] of this.encrypted) if (Date.now() - seen > SECURE_MS) this.encrypted.delete(key);
     for (const [id, peer] of this.peers) if (Date.now() - peer.lastSeen > ONLINE_MS) { this.peers.delete(id); changed = true; }
     if (changed) this.emit('peers', this.list());
   }
@@ -164,7 +211,11 @@ class Lan extends EventEmitter {
   }
 
   remember(info, host) {
-    if (!validDevice(info) || info.fingerprint === this.fingerprint) return;
+    if (!validDevice(info) || this.isSelf(info.fingerprint)) return;
+    // Never downgraded: without encryption anyone could claim the fingerprint of a device that uses it.
+    const key = info.fingerprint.toLowerCase(), now = Date.now();
+    if (info.protocol === 'https') this.encrypted.set(key, now);
+    else if (now - (this.encrypted.get(key) ?? -Infinity) < SECURE_MS) return;
     const known = this.peers.has(info.fingerprint);
     this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now() });
     if (!known) this.emit('peers', this.list());
@@ -172,12 +223,16 @@ class Lan extends EventEmitter {
 
   discovered(msg, rinfo) {
     let info; try { info = JSON.parse(msg.toString('utf8')); } catch { return; }
-    if (!validDevice(info) || info.fingerprint === this.fingerprint) return;
+    if (!validDevice(info) || this.isSelf(info.fingerprint)) return;
     this.remember(info, rinfo.address);
     if (info.announce) {
       // Answer over HTTP like LocalSend; fall back to a multicast reply.
       this.post({ info, host: rinfo.address }, 'register', this.identity(), 3000)
-        .then(body => { try { this.remember(JSON.parse(body), rinfo.address); } catch {} })
+        // The reply has no port or protocol: they are the ones just used, and over https the certificate says who it is.
+        .then(body => { try {
+          const r = JSON.parse(body);
+          this.remember({ ...r, port: r.port ?? info.port, protocol: r.protocol ?? info.protocol, ...(info.protocol === 'https' ? { fingerprint: info.fingerprint } : {}) }, rinfo.address);
+        } catch {} })
         .catch(() => this.announce(false));
     }
   }
@@ -217,7 +272,12 @@ class Lan extends EventEmitter {
     for (const f of files) offer.files.set(f.id, { ...f, token: crypto.randomBytes(16).toString('hex'), complete: false });
     this.offer = offer;
     let accepted = conversation;
-    if (!conversation) try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }),
+    // A sender that cancels or leaves while the user decides closes the connection: take the question back.
+    const gone = new Promise(resolve => res.once('close', () => {
+      if (!res.writableEnded && this.offer === offer) { this.offer = null; this.emit('withdrawn'); }
+      resolve(false);
+    }));
+    if (!conversation) try { accepted = await Promise.race([this.approve({ from: offer.from, files: files.map(f => ({ name: f.fileName, size: f.size })) }), gone,
       new Promise(resolve => setTimeout(() => resolve(false), 60000))]); } catch {}
     if (this.offer !== offer || !accepted) { if (this.offer === offer) this.offer = null; return reply(res, 403); }
     this.idle(offer);
@@ -242,7 +302,10 @@ class Lan extends EventEmitter {
     const offer = this.offer;
     const file = offer?.files.get(url.searchParams.get('fileId') || '');
     if (!offer || offer.host !== host || offer.session !== url.searchParams.get('sessionId') || !file ||
-      file.token !== url.searchParams.get('token') || file.complete || file.busy) { req.resume(); return reply(res, 403); }
+      file.token !== url.searchParams.get('token') || file.complete) { req.resume(); return reply(res, 403); }
+    if (file.busy) { req.resume(); return reply(res, 409); } // the same file twice at once; other files of the session come in parallel
+    // LocalSend sends no length but chunks, which Node decodes; a body in any other coding would be saved still encoded.
+    if ((req.headers['transfer-encoding'] ?? 'chunked').trim().toLowerCase() !== 'chunked') { req.resume(); return reply(res, 400); }
     // Whole file, or (chunked) the next chunk at exactly the offset received so far.
     const given = url.searchParams.get('arcusOffset');
     file.written ||= 0;
@@ -251,13 +314,13 @@ class Lan extends EventEmitter {
     if ((offer.chunked ? given !== String(file.written) : given !== null) || (Number.isFinite(length) && length !== expected) ||
       (!offer.chunked && file.partial)) { req.resume(); return reply(res, 400); }
     file.busy = true;
-    fs.mkdirSync(this.saveDir, { recursive: true });
     file.partial ||= path.join(this.saveDir, `.arcus-${offer.session}-${crypto.randomBytes(4).toString('hex')}.part`);
     const partial = file.partial;
     let written = 0, out;
     try {
+      fs.mkdirSync(this.saveDir, { recursive: true });
       await new Promise((resolve, reject) => {
-        out = fs.createWriteStream(partial, { flags: file.written ? 'a' : 'w' });
+        out = fs.createWriteStream(partial, file.written ? { flags: 'r+', start: file.written } : { flags: 'w' }); // r+: never a new file without its beginning
         req.on('data', chunk => { written += chunk.length; if (written > expected) { req.destroy(); reject(new Error('size')); } });
         req.on('error', reject); out.on('error', reject);
         // A sender that disappears mid-file closes the request without an error on some systems.
@@ -280,10 +343,16 @@ class Lan extends EventEmitter {
       reply(res, 200);
       if (offer.done === offer.total) this.finish(true);
     } catch (e) {
+      if (e.path || /^(ENOSPC|EDQUOT|EFBIG|EROFS|EIO)$/.test(e.code)) offer.problem = 'disk'; // the save folder or the disk, not the network
+      req.unpipe(); req.resume(); // read the rest, or the sender never gets to the reply
       // Close the file first: Windows refuses to truncate or delete a file that is still open.
       if (out && !out.closed) await new Promise(resolve => { out.once('close', resolve); out.destroy(); });
       // A failed chunk is dropped; the bytes confirmed before it stay, so the sender can check and go on.
-      try { if (file.written) fs.truncateSync(partial, file.written); else { fs.unlinkSync(partial); file.partial = null; } } catch {}
+      // Once the transfer is over nothing stays (Windows could not delete the open file when it was cancelled).
+      try { if (file.written && this.offer === offer) fs.truncateSync(partial, file.written); else { fs.unlinkSync(partial); file.partial = null; } }
+      catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') { file.partial = null; file.written = 0; } } // never created, or gone: from the start again
+      // A small file is still on its way: answering first would close the connection and hide the answer.
+      if (!req.complete && !req.destroyed) await new Promise(resolve => { req.once('end', resolve); req.once('close', resolve); setTimeout(resolve, 500); });
       if (!res.headersSent) reply(res, 400);
     } finally { file.busy = false; if (this.offer === offer) this.idle(offer); }
   }
@@ -305,25 +374,40 @@ class Lan extends EventEmitter {
       for (const f of offer.files.values()) if (f.partial && !f.complete) { try { fs.unlinkSync(f.partial); } catch {} f.partial = null; }
       this.receipts = [offer, ...this.receipts].slice(0, 4);
     }
-    if (offer) this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total, finished: true, completed });
+    if (offer) this.emit('progress', { direction: 'in', from: offer.from, done: offer.done, total: offer.total, finished: true, completed, problem: offer.problem });
   }
 
-  request(peer, route, { body, query, timeout = 10000, stream, length, data } = {}) {
+  /** This computer's certificate, read or created on first use; a failure is not remembered. */
+  certificate() {
+    return this.own ||= identity(this.identityFile).then(own => { this.ownId = own.fingerprint; return own; }, e => { this.own = null; throw Object.assign(new Error('certificate: ' + e.message), { code: 'secure_failed' }); });
+  }
+
+  async request(peer, route, { body, query, timeout = 10000, open, length, data } = {}) {
+    const socket = peer.info.protocol === 'https' ? await secure(peer, Math.min(timeout, 10000), await this.certificate()) : null;
     const qs = query ? '?' + new URLSearchParams(query) : '';
     return new Promise((resolve, reject) => {
       const req = http.request({ host: peer.host, port: peer.info.port || PORT, method: 'POST', path: ROOT + route + qs, timeout,
-        headers: stream || data ? { 'Content-Type': 'application/octet-stream', 'Content-Length': data ? data.length : length } :
+        ...(socket ? { createConnection: () => socket } : {}),
+        headers: open || data ? { 'Content-Type': 'application/octet-stream', 'Content-Length': data ? data.length : length } :
           { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body || '') } }, res => {
         const chunks = [];
         res.on('data', c => chunks.push(c));
+        // The other device can vanish in the middle of its reply; without this the transfer would never end.
+        res.on('error', reject);
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
-          if (res.statusCode === 200) resolve(text); else reject(Object.assign(new Error('HTTP ' + res.statusCode), { status: res.statusCode }));
+          if (res.statusCode === 200) resolve(text); else if (res.statusCode === 204) resolve(''); else reject(Object.assign(new Error('HTTP ' + res.statusCode), { status: res.statusCode },
+            res.statusCode === 403 && /client certificate/i.test(text) ? { code: 'secure_failed' } : {})); // not the user declining
         });
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
       req.on('error', reject);
-      if (stream) stream.pipe(req); else req.end(data || body || '');
+      if (open) {
+        const stream = open(); // only now: a file that is read before the connection is ready loses its beginning
+        stream.on('error', e => { reject(e); req.destroy(); }); // the file cannot be read (permissions, in use, deleted)
+        req.on('close', () => stream.destroy()); // never keep the user's file open after a failed upload
+        stream.pipe(req);
+      } else req.end(data || body || '');
     });
   }
   post(peer, route, data, timeout) { return this.request(peer, route, { body: JSON.stringify(data), timeout }); }
@@ -351,12 +435,11 @@ class Lan extends EventEmitter {
   }
 
   /** Sends a chat message after confirming the peer is still the same device and speaks Arcus chat. */
-  async sendChat(peerId, text) {
+  async sendChat(peerId, text, id = crypto.randomUUID()) {
     const peer = this.peers.get(peerId);
     if (!peer) throw new Error('offline');
     const remote = JSON.parse(await this.post(peer, 'register', this.identity(), 5000));
     if (remote.fingerprint !== peerId || remote.arcusChat !== true) throw new Error('chat');
-    const id = crypto.randomUUID();
     await this.post(peer, 'arcus-chat', { id, sender: this.fingerprint, text }, 10000);
     return id;
   }
@@ -368,16 +451,19 @@ class Lan extends EventEmitter {
     if (this.sending || this.offer) throw new Error('busy');
     this.sending = true;
     let session;
+    const arrived = [];
     try {
       const entries = paths.map((p, i) => {
         const stat = fs.statSync(p);
         if (!stat.isFile()) throw new Error('file');
-        return { id: 'f' + (i + 1), fileName: path.basename(p), size: stat.size, fileType: mime(path.basename(p)), path: p };
+        return { id: 'f' + (i + 1), fileName: wireName(path.basename(p)), size: stat.size, fileType: mime(path.basename(p)), path: p };
       });
       const files = Object.fromEntries(entries.map(({ path: _p, ...f }) => [f.id, f]));
       // The receiver may wait up to 60 s for the user to accept.
       const chat = conversation && peer.info.arcusChat === true;
-      const prepared = JSON.parse(await this.post(peer, 'prepare-upload', { info: this.identity(), files, arcusChunked: true, ...(chat ? { arcusChat: true } : {}) }, 75000));
+      const answer = await this.post(peer, 'prepare-upload', { info: await this.senderIdentity(peer), files, arcusChunked: true, ...(chat ? { arcusChat: true } : {}) }, 75000);
+      if (!answer) return arrived; // 204: the other device needs none of the files
+      const prepared = JSON.parse(answer);
       session = prepared.sessionId;
       const chunk = Number.isInteger(prepared.arcusChunkSize) && prepared.arcusChunkSize > 0 && prepared.arcusChunkSize <= CHUNK ? prepared.arcusChunkSize : 0;
       const receipts = prepared.arcusReceipts === true;
@@ -406,14 +492,17 @@ class Lan extends EventEmitter {
             } while (offset < entry.size);
           } finally { fs.closeSync(fd); }
         } else {
-          const stream = fs.createReadStream(entry.path);
-          stream.on('data', c => { sent += c.length; onProgress({ sent, total, name: entry.fileName }); });
-          await confirm(() => this.request(peer, 'upload', { query, stream, length: entry.size, timeout: 120000 }), entry.size);
+          // A file still growing (a log) is sent up to the announced size.
+          const open = () => fs.createReadStream(entry.path, entry.size ? { end: entry.size - 1 } : {})
+            .on('data', c => { sent += c.length; onProgress({ sent, total, name: entry.fileName }); });
+          await confirm(() => this.request(peer, 'upload', { query, open, length: entry.size, timeout: 120000 }), entry.size);
         }
+        arrived.push({ name: entry.fileName, size: entry.size, path: entry.path });
       }
       onProgress({ sent: total, total, done: true });
-      return entries.map(e => ({ name: e.fileName, size: e.size, path: e.path }));
+      return arrived; // LocalSend lets its user accept only some of the files
     } catch (e) {
+      e.sent = arrived;
       if (session) this.request(peer, 'cancel', { query: { sessionId: session }, timeout: 3000 }).catch(() => {});
       throw e;
     } finally { this.sending = false; }

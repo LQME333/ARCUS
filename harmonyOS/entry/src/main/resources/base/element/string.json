@@ -498,6 +498,12 @@
     {"name": "port_moved", "value": "Another app (for example LocalSend) uses port 53317, so Arcus switched to another port."},
     {"name": "web_err_code", "value": "The code is wrong or has expired; get a new one on the other device."},
     {"name": "web_err_full", "value": "The server storage is full. Try again later."},
+    {"name": "web_file_lost", "value": "“%s” could not be received: the Arcus service no longer has it (files are kept for 7 days) or it is damaged. Ask for it again."},
+    {"name": "transfer_too_many", "value": "The other device got too many requests. Try again later."},
+    {"name": "transfer_insecure", "value": "Couldn't make a secure connection to the other device. Open LocalSend again on it and try once more."},
+    {"name": "transfer_nothing", "value": "The other device didn't take any files."},
+    {"name": "transfer_partial", "value": "The other device only took some of the files."},
+    {"name": "transfer_pin", "value": "The other device asks for a PIN, which Arcus can't enter. Turn off the PIN in LocalSend on that device and try again."},
     {"name": "web_pair_join_hint", "value": "Pair any browser with this phone to exchange messages and files (32 MB per file, kept on the server for 7 days). Just tap Show code. If you already use the web feature on another device, enter the code it shows first so both share the same web devices."},
     {"name": "file_open", "value": "Open"},
     {"name": "file_copy", "value": "Copy"},
@@ -530,12 +536,13 @@
     {"name": "settings_updates", "value": "Check for updates automatically"},
     {"name": "settings_check_update", "value": "Check now"},
     {"name": "update_title", "value": "Arcus %s is available"},
-    {"name": "update_text", "value": "You have version %s. Chats, settings and received files are kept when you update."},
-    {"name": "update_now", "value": "Update"},
+    {"name": "update_text", "value": "You have version %s. HarmonyOS doesn't let Arcus install this update by itself: on a computer, download Arcus-HarmonyOS.hap from the page and install it over this version with DevEco Studio or “hdc install -r”. It only installs on devices registered for it. Don't uninstall Arcus first: that deletes your chats, settings and received files."},
+    {"name": "update_now", "value": "Open download page"},
     {"name": "update_later", "value": "Later"},
     {"name": "update_skip", "value": "Skip this version"},
     {"name": "update_none", "value": "Arcus is up to date."},
     {"name": "update_failed", "value": "Couldn't check for updates. Try again later."},
+    {"name": "update_open_failed", "value": "Couldn't open the browser. Download page: github.com/LQME333/ARCUS/releases"},
     {"name": "settings_checking", "value": "Checking…"}
 ]
 }

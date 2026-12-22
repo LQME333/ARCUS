@@ -121,10 +121,26 @@ actor ClipboardChannel {
         guard listener == nil else { return }
         let listener = try NWListener(using: Self.parameters(), on: NWEndpoint.Port(integerLiteral: port))
         self.listener = listener
+        // The port may be held for a moment (a previous copy of Arcus still closing): keep trying, or devices that
+        // connect to this Mac would never sync again until Arcus is restarted.
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard case .failed = state, let listener else { return }
+            Task { await self?.restart(after: listener) }
+        }
         listener.newConnectionHandler = { [weak self] connection in
             Task { await self?.startLink(connection, expecting: nil) }
         }
         listener.start(queue: queue)
+    }
+
+    private func restart(after failed: NWListener) async {
+        guard listener === failed else { return }
+        failed.cancel()
+        do { try await Task.sleep(for: .seconds(5)) }
+        catch { return }
+        guard listener === failed else { return }
+        listener = nil
+        try? start()
     }
 
     func setEnabled(_ enabled: Bool) { self.enabled = enabled }

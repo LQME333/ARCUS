@@ -311,3 +311,57 @@ test('wrong codes count per IPv4 address and per IPv6 /64 network', async () => 
   assert.equal(await pair('198.51.100.1'),400);
   db.close();
 });
+
+test('message numbers never repeat, so nothing sent after a removal or the 7-day cleanup is missed', async () => {
+  const { api, tables, migrate, DEVICE_QUOTA } = await import('./api.mjs');
+  const db=new DatabaseSync(':memory:');
+  for(const t of tables)db.exec(t);
+  const open=()=>({get:(s,...a)=>db.prepare(s).get(...a),all:(s,...a)=>db.prepare(s).all(...a),run:(s,...a)=>db.prepare(s).run(...a),
+    transaction(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}});
+  let store=open();migrate(store.run);
+  const call=async(path,body={},token='')=>{
+    const r=await api(new Request('http://x/api/'+path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)}),store,'','198.51.100.1');
+    return {status:r.status,...await r.json()};
+  };
+  const mac={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Mac'};
+  assert.equal((await call('enroll',mac)).status,200);
+  const pair=async()=>call('pair',{code:(await call('code',{},mac.secret)).code});
+  const say=async(web,body)=>assert.equal((await call('send',{id:randomUUID(),to:mac.id,body},web.secret)).status,200);
+  let cursor=0;
+  const news=async()=>{const {messages}=await call('state',{after:cursor},mac.secret);if(messages.length)cursor=messages.at(-1).seq;return messages.map(m=>m.body)};
+  const first=await pair();
+  for(const text of ['1','2','3'])await say(first,text);
+  assert.deepEqual(await news(),['1','2','3']);
+  // The browser with the newest messages is removed and another one is paired.
+  await call('remove',{peer:first.id},mac.secret);
+  const second=await pair();await say(second,'after removal');
+  assert.deepEqual(await news(),['after removal']);
+  // A quiet week: every message expires while the service restarts.
+  db.prepare('UPDATE messages SET date=?').run(Date.now()-8*86400000);store=open();
+  assert.deepEqual(await news(),[]);assert.equal(db.prepare('SELECT count(*) AS n FROM messages').get().n,0);
+  store=open();await say(second,'after a quiet week');
+  assert.deepEqual(await news(),['after a quiet week']);
+  // A device that is already ahead (numbers were not kept before) gets the next message; absurd values change nothing.
+  cursor+=500;assert.deepEqual(await news(),[]);
+  await call('state',{after:Number.MAX_SAFE_INTEGER},second.secret);
+  await say(second,'after the gap');assert.deepEqual(await news(),['after the gap']);assert.ok(cursor<1000);
+  // The first start after the version that did not store the number: its newest messages were deleted, and something
+  // is sent before the device that is ahead asks.
+  for(const text of ['x','y'])await say(second,text);
+  assert.deepEqual(await news(),['x','y']);
+  db.exec('DELETE FROM messages');db.exec('DELETE FROM newest');store=open();
+  await say(second,'first after the update');assert.deepEqual(await news(),['first after the update']);
+  store=open();await say(second,'and the next');assert.deepEqual(await news(),['and the next']);
+  // Repeating a send that already arrived succeeds even when the device has no quota left for another copy.
+  const file={id:randomUUID(),to:mac.id,body:'',file:'a.bin',data:randomBytes(1000).toString('base64')};
+  assert.equal((await call('send',file,second.secret)).status,200);
+  const {seq}=db.prepare("SELECT seq FROM messages WHERE file='a.bin'").get();
+  db.prepare('INSERT INTO parts VALUES(?,1,zeroblob(?))').run(seq,DEVICE_QUOTA-1000);
+  assert.equal((await call('send',{...file,id:randomUUID()},second.secret)).status,413);
+  assert.equal((await call('send',file,second.secret)).status,200);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE file='a.bin'").get().n,1);
+  // A message that is too long says so.
+  assert.match((await call('send',{id:randomUUID(),to:mac.id,body:'长'.repeat(1366)},second.secret)).error,/太长/);
+  assert.equal((await call('send',{id:randomUUID(),to:mac.id,body:'长'.repeat(1365)},second.secret)).status,200);
+  db.close();
+});

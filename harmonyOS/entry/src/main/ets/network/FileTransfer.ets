@@ -1,10 +1,11 @@
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import {
-  CHUNK, DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, Prepare, Prepared,
-  ReceivedFile, ROOT, Transfer, UPLOAD_CHUNK, UploadReceipt, text, utf8, validDevice, validName
+  CHUNK, DeviceInfo, FileInfo, HttpError, INSECURE, MAX_FILES, Offer, Peer, Phase, Prepare, Prepared,
+  ReceivedFile, ROOT, Transfer, UPLOAD_CHUNK, UploadReceipt, WRITE_BATCH, readDevice, safeName, text, utf8, validName
 } from '../model/Protocol';
 import { read, write } from '../workers/FileIO';
+import { ClientCertificate } from './Certificate';
 import { HttpClient, HttpStream, Request } from './Http';
 import { Tcp } from './Tcp';
 
@@ -27,13 +28,14 @@ interface Incoming {
   conversation: boolean;
   decision?: (accept: boolean) => void;
   deadline: number;
-  stream?: HttpStream;
-  partial?: Partial;
+  /** Uploads in progress and unfinished files, by file: LocalSend sends several at the same time. */
+  streams: Map<string, HttpStream>;
+  partials: Map<string, Partial>;
   transfer?: Transfer;
   lastUpdate: number;
   cancelled: boolean;
   finishing: boolean;
-  committing: boolean;
+  committing: number;
 }
 
 interface CompletedBatch {
@@ -131,8 +133,8 @@ export class FileTransfer {
     if (request.route === ROOT + 'register') {
       const body = await stream.metadata(request);
       let info: DeviceInfo;
-      try { info = JSON.parse(body) as DeviceInfo; } catch (_) { throw new HttpError(400); }
-      if (!validDevice(info) || !this.events.foreground()) { throw new HttpError(400); }
+      try { info = readDevice(JSON.parse(body) as DeviceInfo); } catch (_) { throw new HttpError(400); }
+      if (!this.events.foreground()) { throw new HttpError(400); }
       this.events.discovered(info, request.host);
       await stream.respond(200, utf8(JSON.stringify(this.events.identity())));
     } else if (request.route === ROOT + 'prepare-upload') {
@@ -140,12 +142,14 @@ export class FileTransfer {
     } else if (request.route === ROOT + 'upload') {
       await this.receive(request, stream);
     } else if (request.route === ROOT + 'upload-status') {
+      if (!await stream.isEmpty(request)) { throw new HttpError(400); }
       const receipt = this.uploadStatus(request);
       await stream.respond(200, utf8(JSON.stringify(receipt)));
     } else if (request.route === ROOT + 'cancel') {
+      const empty = await stream.isEmpty(request);
       const session = this.incoming;
       if (!session || session.offer.id !== request.query.get('sessionId') ||
-        session.host !== request.host || request.length !== 0) { throw new HttpError(400); }
+        session.host !== request.host || !empty) { throw new HttpError(400); }
       this.cancel(session.offer.id);
       await stream.respond(200);
     } else {
@@ -157,8 +161,9 @@ export class FileTransfer {
     const body = await stream.metadata(request);
     let payload: Prepare;
     try { payload = JSON.parse(body) as Prepare; } catch (_) { throw new HttpError(400); }
-    if (!payload || !payload.info || !validDevice(payload.info) || !payload.files ||
+    if (!payload || !payload.info || !payload.files ||
       typeof payload.files !== 'object' || Array.isArray(payload.files)) { throw new HttpError(400); }
+    readDevice(payload.info);
     const ids = Object.keys(payload.files);
     if (ids.length < 1 || ids.length > MAX_FILES) { throw new HttpError(400); }
     const files = new Map<string, FileInfo>();
@@ -187,7 +192,8 @@ export class FileTransfer {
       offer, host: request.host, files, tokens, saved: new Map<string, number>(), lastUpdate: 0,
       autoSaveDirectory: conversation ? '' : this.events.autoSaveDirectory(), conversation,
       chunkSize: payload.arcusChunked === true ? UPLOAD_CHUNK : undefined, deadline: -1, cancelled: false,
-      finishing: false, committing: false
+      finishing: false, committing: 0,
+      streams: new Map<string, HttpStream>(), partials: new Map<string, Partial>()
     };
     this.incoming = session;
     if (session.conversation) {
@@ -222,13 +228,14 @@ export class FileTransfer {
     const id = request.query.get('sessionId');
     const file = request.query.get('fileId');
     const token = request.query.get('token');
-    if (request.length !== 0 || !id || !file || !token) { throw new HttpError(400); }
+    if (!id || !file || !token) { throw new HttpError(400); }
     const session = this.incoming;
     if (session && session.offer.id === id && session.host === request.host && session.tokens[file] === token) {
       const saved = session.saved.get(file);
       if (saved !== undefined) { return { offset: saved, complete: true }; }
-      if (session.partial?.id === file && session.partial.confirmed > 0) {
-        return { offset: session.partial.confirmed, complete: false };
+      const partial = session.partials.get(file);
+      if (partial && partial.confirmed > 0) {
+        return { offset: partial.confirmed, complete: false };
       }
     }
     const completed = this.completed.get(id);
@@ -264,11 +271,11 @@ export class FileTransfer {
   cancel(id: string): void {
     const incoming = this.incoming;
     const outgoing = this.outgoing;
-    if (incoming && incoming.offer.id === id && !incoming.cancelled && !incoming.finishing && !incoming.committing) {
+    if (incoming && incoming.offer.id === id && !incoming.cancelled && !incoming.finishing && incoming.committing === 0) {
       incoming.cancelled = true;
       clearTimeout(incoming.deadline);
       if (incoming.decision) { this.decide(id, false); }
-      else if (incoming.stream) { incoming.stream.wire.close(); }
+      else if (incoming.streams.size > 0) { this.closeStreams(incoming); }
       else { this.finishIncoming(incoming, Phase.Cancelled).catch((): void => {}); }
     } else if (outgoing && outgoing.id === id) {
       outgoing.cancelled = true;
@@ -276,16 +283,26 @@ export class FileTransfer {
     }
   }
 
+  private closeStreams(session: Incoming): void {
+    session.streams.forEach((stream: HttpStream): void => stream.wire.close());
+  }
+
+  private discard(session: Incoming, id: string): void {
+    const partial = session.partials.get(id);
+    if (!partial) { return; }
+    session.partials.delete(id);
+    try { fs.closeSync(partial.file); } catch (_) {}
+    try { fs.unlinkSync(partial.path); } catch (_) {}
+  }
+
   private async finishIncoming(session: Incoming, phase: Phase): Promise<void> {
     if (this.incoming !== session || session.finishing) { return; }
     session.finishing = true;
     clearTimeout(session.deadline);
-    const partial = session.partial;
-    session.partial = undefined;
-    if (partial) {
-      try { fs.closeSync(partial.file); } catch (_) {}
-      try { fs.unlinkSync(partial.path); } catch (_) {}
-    }
+    // A file still being written is closed and deleted by its own upload, which ends now.
+    this.closeStreams(session);
+    Array.from(session.partials.keys()).filter((id: string): boolean => !session.streams.has(id))
+      .forEach((id: string): void => this.discard(session, id));
 
     if (session.saved.size > 0) {
       const now = Date.now();
@@ -329,19 +346,23 @@ export class FileTransfer {
       session.host !== request.host) { throw new HttpError(403); }
     const file = session.files.get(fileID);
     if (!file || session.tokens[fileID] !== request.query.get('token')) { throw new HttpError(403); }
-    if (session.stream || session.saved.has(fileID) || (session.partial && session.partial.id !== fileID)) {
+    const chunkSize = session.chunkSize;
+    // Arcus sends one file after another in confirmed steps; other apps may send all of them at once.
+    if (session.streams.has(fileID) || session.saved.has(fileID) || (chunkSize !== undefined &&
+      (session.streams.size > 0 || (session.partials.size > 0 && !session.partials.has(fileID))))) {
       throw new HttpError(409);
     }
 
-    const offset = session.partial?.bytes ?? 0;
+    const offset = session.partials.get(fileID)?.bytes ?? 0;
     const givenOffset = request.query.get('arcusOffset');
-    const chunkSize = session.chunkSize;
     const expected = chunkSize === undefined ? file.size : Math.min(chunkSize, file.size - offset);
     const expectedOffset = chunkSize === undefined ? undefined : String(offset);
-    if (givenOffset !== expectedOffset || request.length !== expected) { throw new HttpError(400); }
+    if (givenOffset !== expectedOffset ||
+      (!request.chunked && request.length !== expected)) { throw new HttpError(400); }
 
-    session.stream = stream;
+    session.streams.set(fileID, stream);
     clearTimeout(session.deadline);
+    if (chunkSize === undefined) { stream.wire.expectFile(); }
     try {
       if (!session.transfer) {
         session.transfer = {
@@ -354,37 +375,49 @@ export class FileTransfer {
       }
       const transfer = session.transfer;
       transfer.name = file.fileName;
-      if (session.cancelled) { throw new HttpError(403); }
-      const partial = session.partial ?? this.openPartial(file);
-      session.partial = partial;
+      if (session.cancelled || session.finishing) { throw new HttpError(403); }
+      const partial = session.partials.get(fileID) ?? this.openPartial(file);
+      session.partials.set(fileID, partial);
       if (request.expectsContinue) { await stream.continue(); }
-      const end = offset + request.length;
-      while (partial.bytes < end && !session.cancelled) {
-        const block = await stream.read(end - partial.bytes);
-        await write(partial.file.fd, partial.bytes, block);
-        partial.bytes += block.length;
-        transfer.bytes += block.length;
+      const end = offset + expected;
+      // A body in pieces is read to its end mark: it must be neither shorter nor longer than announced.
+      let more = request.chunked || partial.bytes < end;
+      while (more && !session.cancelled && !session.finishing) {
+        // Everything that came during the last write goes into the next one: the further behind, the larger it is.
+        const blocks: Uint8Array[] = [];
+        let size = 0;
+        do {
+          const block = request.chunked ? await stream.piece(CHUNK) : await stream.read(end - partial.bytes - size);
+          size += block.length;
+          if (partial.bytes + size > end) { throw new HttpError(400); }
+          if (block.length > 0) { blocks.push(block); }
+          more = request.chunked ? block.length > 0 : partial.bytes + size < end;
+        } while (more && size < WRITE_BATCH && stream.ready);
+        await write(partial.file.fd, partial.bytes, blocks);
+        partial.bytes += size;
+        transfer.bytes += size;
         if (Date.now() - session.lastUpdate >= 200) {
           session.lastUpdate = Date.now();
           this.events.progress(transfer);
         }
       }
-      if (session.cancelled || partial.bytes !== end) { throw new HttpError(403); }
+      if (session.cancelled || session.finishing) { throw new HttpError(403); }
+      if (partial.bytes !== end) { throw new HttpError(400); }
       if (partial.bytes === file.size) {
         if (session.conversation) {
-          session.committing = true;
+          session.committing++;
           fs.closeSync(partial.file);
           try {
             await this.events.chatAttachment(partial.path, file, session.offer.info.fingerprint);
           } finally {
-            session.partial = undefined;
+            session.partials.delete(fileID);
             await fs.unlink(partial.path).catch((): void => {});
-            session.committing = false;
+            session.committing--;
           }
         } else {
           const saved = this.availableName(file.fileName);
           fs.renameSync(partial.path, saved);
-          session.partial = undefined;
+          session.partials.delete(fileID);
           try { fs.closeSync(partial.file); } catch (_) {}
           this.events.received({ id: saved, name: saved.slice(this.directory.length + 1),
             path: saved, type: file.fileType }, session.autoSaveDirectory);
@@ -399,13 +432,17 @@ export class FileTransfer {
         await this.finishIncoming(session, Phase.Complete);
       } else {
         // Release the request before acknowledging it, so the next chunk can start at once.
-        session.stream = undefined;
-        this.armIdleDeadline(session);
+        session.streams.delete(fileID);
+        if (session.streams.size === 0) { this.armIdleDeadline(session); }
         await stream.respond(200);
       }
     } catch (error) {
-      if (session.stream === stream) {
-        await this.finishIncoming(session, session.cancelled ? Phase.Cancelled : Phase.Failed);
+      if (session.streams.get(fileID) === stream) {
+        this.discard(session, fileID);
+        session.streams.delete(fileID);
+        // Everything arrived and only the last answer could not be sent: the files are here.
+        await this.finishIncoming(session, session.saved.size === session.files.size ? Phase.Complete :
+          session.cancelled ? Phase.Cancelled : Phase.Failed);
       }
       throw error instanceof HttpError ? error : new HttpError(500);
     }
@@ -424,7 +461,9 @@ export class FileTransfer {
     throw new HttpError(500);
   }
 
-  async send(uris: string[], peer: Peer, sent?: (uri: string, file: FileInfo) => void): Promise<boolean> {
+  /** Sends the files and returns how it ended; sent() is called for each file the other device has. */
+  async send(uris: string[], peer: Peer, sent?: (uri: string, file: FileInfo) => void, conversation: boolean = false):
+    Promise<Phase> {
     if (uris.length < 1 || uris.length > MAX_FILES) { throw new HttpError(400); }
     const id = util.generateRandomUUID();
     const name = uris.length === 1 ? new fileUri.FileUri(uris[0]).name : this.events.batchName(uris.length);
@@ -434,7 +473,7 @@ export class FileTransfer {
     if (this.active) {
       transfer.phase = Phase.Busy;
       this.events.progress(transfer);
-      return false;
+      return transfer.phase;
     }
     const outgoing: Outgoing = { id, cancelled: false };
     this.outgoing = outgoing;
@@ -443,7 +482,7 @@ export class FileTransfer {
     try {
       const selection: SelectedFile[] = [];
       const payload: Prepare = { info: this.events.identity(), files: {}, arcusChunked: true };
-      if (sent) { payload.arcusChat = true; }
+      if (conversation) { payload.arcusChat = true; }
       for (const uri of uris) {
         const metadata = this.fileInfo(uri);
         selection.push({ uri, info: metadata });
@@ -452,6 +491,12 @@ export class FileTransfer {
         if (!Number.isSafeInteger(transfer.total)) { throw new HttpError(400); }
       }
       this.events.progress(transfer);
+      // From the start: a background task cannot begin once Arcus is in the background, and the user may leave
+      // while the other device is still deciding.
+      running = true;
+      await this.events.running(true);
+      try { payload.info = await ClientCertificate.introduce(payload.info, peer); }
+      catch (_) { throw new HttpError(INSECURE); }
       const metadata = utf8(JSON.stringify(payload));
       const prepare = await HttpClient.connect(peer, 'prepare-upload', metadata.length);
       outgoing.wire = prepare.wire;
@@ -468,12 +513,15 @@ export class FileTransfer {
       if (!remote || (chunkSize !== undefined &&
         (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > UPLOAD_CHUNK))) { throw new HttpError(400); }
       if (outgoing.cancelled) { throw new HttpError(403); }
+      // In LocalSend the other person can leave files out: only the ones with a token are wanted.
+      if (!result.files) { throw new HttpError(500); }
+      const wanted = selection.filter((item: SelectedFile): boolean => result.files[item.info.id] !== undefined);
+      if (wanted.length === 0) { throw new HttpError(204); }
+      transfer.total = wanted.reduce((sum: number, item: SelectedFile): number => sum + item.info.size, 0);
       transfer.phase = Phase.Running;
       transfer.started = Date.now();
       this.events.progress(transfer);
-      running = true;
-      await this.events.running(true);
-      for (const item of selection) {
+      for (const item of wanted) {
         const token = result.files[item.info.id];
         if (!token) { throw new HttpError(500); }
         const query = '?sessionId=' + encodeURIComponent(remote) +
@@ -482,7 +530,7 @@ export class FileTransfer {
         await this.sendFile(item, peer, query, chunkSize, result.arcusReceipts === true, outgoing, transfer);
         sent?.(item.uri, item.info);
       }
-      transfer.phase = Phase.Complete;
+      transfer.phase = wanted.length < selection.length ? Phase.Partial : Phase.Complete;
     } catch (error) {
       if (remote) {
         await HttpClient.post(peer, 'cancel?sessionId=' + encodeURIComponent(remote), undefined, 3000)
@@ -490,6 +538,10 @@ export class FileTransfer {
       }
       if (outgoing.cancelled) { transfer.phase = Phase.Cancelled; }
       else if (error instanceof HttpError && error.status === 403) { transfer.phase = Phase.Rejected; }
+      else if (error instanceof HttpError && error.status === 204) { transfer.phase = Phase.Nothing; }
+      else if (error instanceof HttpError && error.status === 401) { transfer.phase = Phase.Pin; }
+      else if (error instanceof HttpError && error.status === INSECURE) { transfer.phase = Phase.Insecure; }
+      else if (error instanceof HttpError && error.status === 429) { transfer.phase = Phase.TooMany; }
       else if (error instanceof HttpError && error.status === 409) { transfer.phase = Phase.Busy; }
       else { transfer.phase = Phase.Failed; }
     } finally {
@@ -501,11 +553,11 @@ export class FileTransfer {
         this.events.idle?.();
       }
     }
-    return transfer.phase === Phase.Complete;
+    return transfer.phase;
   }
 
   private fileInfo(uri: string): FileInfo {
-    const name = new fileUri.FileUri(uri).name;
+    const name = safeName(new fileUri.FileUri(uri).name);
     if (!validName(name)) { throw new HttpError(400); }
     const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
     try {

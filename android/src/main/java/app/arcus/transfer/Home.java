@@ -17,7 +17,7 @@ import java.util.*;
 
 public final class Home extends Activity {
     Link link; WebDevices web; LinearLayout page; ScrollView scroll; boolean settings,dark;
-    String chatPeer, draft = ""; EditText draftView; boolean pickConversation, exportKeep;
+    String chatPeer; EditText draftView; boolean pickConversation, exportKeep;
     int ink,accent,muted,glass,well; String target; File exporting;
     AlertDialog offerDialog;
     String lastClipboard;
@@ -29,8 +29,27 @@ public final class Home extends Activity {
         if (clip == null || clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null) return;
         String text = clip.getItemAt(0).getText().toString();
         if (text.equals(lastClipboard)) return;
-        lastClipboard = text;
-        link.clipboard.send(text);
+        if (link.clipboard.send(text, clip.getDescription().getTimestamp())) lastClipboard = text;
+    }
+    /** Unsent text of each conversation, and the one draftView belongs to. */
+    final Map<String,String> drafts=new HashMap<>();String draftPeer;
+    void keepDraft(){
+        if(draftView==null)return;String text=draftView.getText().toString();
+        if(text.isEmpty())drafts.remove(draftPeer);else drafts.put(draftPeer,text);
+    }
+    /** A message that could not be sent goes back to its field, unless something else has been written there. */
+    void unsent(String peer,String text){
+        if(isDestroyed())return;
+        keepDraft();if(drafts.containsKey(peer))return;
+        drafts.put(peer,text);
+        if(draftView!=null&&peer.equals(draftPeer)){draftView.setText(text);draftView.setSelection(text.length());}
+    }
+    /** It had arrived after all: it leaves its field, or pressing Send would send it twice. */
+    void arrived(String peer,String text){
+        if(isDestroyed())return;
+        keepDraft();if(!text.equals(drafts.get(peer)))return;
+        drafts.remove(peer);
+        if(draftView!=null&&peer.equals(draftPeer))draftView.setText("");
     }
     void applyClipboard(String text) {
         main.post(() -> {
@@ -49,9 +68,9 @@ public final class Home extends Activity {
         getWindow().getDecorView().getViewTreeObserver().addOnScrollChangedListener(smooth::poke); // flings go on after the finger lifts
         if(b!=null){settings=b.getBoolean("settings");target=b.getString("peer");chatPeer=b.getString("chat");exportKeep=b.getBoolean("keep");String f=b.getString("export");if(f!=null)exporting=new File(f);
             ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}
-            shared=b.getParcelableArrayList("shared");sharedText=b.getString("sharedText");}
-        else receiveShare(getIntent());
-        openFromNotification(getIntent());
+            shared=b.getParcelableArrayList("shared");sharedText=b.getString("sharedText");pickConversation=b.getBoolean("pick");
+            Bundle texts=b.getBundle("drafts");if(texts!=null)for(String peer:texts.keySet())drafts.put(peer,texts.getString(peer));}
+        else{receiveShare(getIntent());openFromNotification(getIntent());}
         // No draw() here: onStart, which always follows, builds the screen (once instead of twice at launch).
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receiveShare(i);openFromNotification(i);draw();}
@@ -93,7 +112,7 @@ public final class Home extends Activity {
     void openChat(String id){
         chatPeer=id;
         if(shared!=null){ArrayList<Uri> files=shared;shared=null;stage(id,files);return;}
-        if(sharedText!=null){draft=sharedText;if(draftView!=null)draftView.setText(sharedText);sharedText=null;}
+        if(sharedText!=null){keepDraft();drafts.put(id,sharedText);if(draftView!=null&&id.equals(draftPeer))draftView.setText(sharedText);sharedText=null;}
         draw();
     }
     void sharedCard(){
@@ -110,13 +129,19 @@ public final class Home extends Activity {
     }
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
-    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);if(shared!=null)b.putParcelableArrayList("shared",shared);b.putString("sharedText",sharedText);}
-    @Override protected void onStart(){super.onStart();Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();updater.maybeCheck();}
+    @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);if(shared!=null)b.putParcelableArrayList("shared",shared);b.putString("sharedText",sharedText);b.putBoolean("pick",pickConversation);
+        // A message holds 4,096 bytes at most; much longer texts would not fit in what Android keeps for a closed screen.
+        keepDraft();Bundle texts=new Bundle();for(Map.Entry<String,String> e:drafts.entrySet())if(e.getValue().length()<=8192)texts.putString(e.getKey(),e.getValue());b.putBundle("drafts",texts);}
+    @Override protected void onStart(){super.onStart();
+        web.home=this; // sharing to Arcus opens a second screen; when that one closes, this one is the visible one again
+        Notify.reset(this);web.start();clipboard().addPrimaryClipChangedListener(clipListener);link.ui=this;link.jobs.execute(link::start);draw();updater.maybeCheck();
+        String news=link.untold;if(news!=null){link.untold=null;tell(news);}
+        web.offerSaved();}
     @Override protected void onResume(){super.onResume();updater.resume();}
     /** Offers newer releases from GitHub (see Updater). */
     Updater updater;
-    @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();link.jobs.execute(link::idle);}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);draw();}
+    @Override protected void onStop(){super.onStop();if(!link.background)web.stop();clipboard().removePrimaryClipChangedListener(clipListener);if(link.ui==this)link.ui=null;if(offerDialog!=null)offerDialog.cancel();Transfer.keep(this,link);link.jobs.execute(link::idle);}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);smooth.reset();draw();}
     @Override protected void onDestroy(){
         if(web.home==this)web.home=null;
         // Nothing of this screen keeps running or keeps it in memory once it is gone (a theme or language change
@@ -136,7 +161,19 @@ public final class Home extends Activity {
         super.onWindowFocusChanged(focused);
         if (focused && link != null) sendClipboard();
     }
-    void refresh(){main.post(()->{if(link.ui==this && (!settings||Reception.deadline!=shownDeadline))draw();});}
+    /** Changes that arrive together are drawn once. */
+    void refresh(){main.post(()->{if(redrawing)return;redrawing=true;main.post(this::redraw);});}
+    private boolean redrawing;private long typedAt;
+    private void redraw(){
+        // Redrawing replaces the message field: in the middle of a word that the keyboard is still composing (Chinese
+        // pinyin, for example) its raw letters were left in the field. Wait for the word, or for a pause in typing.
+        if(link.ui==this&&draftView!=null&&draftView.hasFocus()&&android.os.SystemClock.uptimeMillis()-typedAt<3000
+            &&android.view.inputmethod.BaseInputConnection.getComposingSpanStart(draftView.getText())>=0){main.postDelayed(this::redraw,250);return;}
+        redrawing=false;
+        if(link.ui==this && (!settings||Reception.deadline!=shownDeadline))draw();
+    }
+    /** Results are shown where the status line is not: in a conversation and in Settings. */
+    void tell(String s){main.post(()->{if(!isDestroyed()&&(settings||chatPeer!=null&&!wide()))Toast.makeText(this,s,Toast.LENGTH_LONG).show();});}
     long shownDeadline;
     GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     TextView label(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
@@ -163,8 +200,9 @@ public final class Home extends Activity {
         outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,dark?new int[]{0xff38294d,0xff261e30,0xff3c2b25}:new int[]{0xffdfd3f6,0xfff6edf1,0xfff9e2cc}));
         getWindow().setStatusBarColor(dark?0xff38294d:0xffdfd3f6);getWindow().setNavigationBarColor(dark?0xff3c2b25:0xfff9e2cc);
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        if(draftView!=null)draft=draftView.getText().toString();
-        boolean typing=draftView!=null&&draftView.hasFocus();draftView=null;
+        keepDraft();
+        boolean typing=draftView!=null&&draftView.hasFocus();
+        String typedPeer=draftView==null?null:draftPeer;int cursor=draftView==null?-1:draftView.getSelectionEnd();draftView=null;
         String title=settings?t("Settings","Ajustes","设置"):link.prefs.getString("alias",Build.MODEL);
         if(wide()&&!settings){
             // Landscape tablet: devices on the left, files and chat of the selected device on the right.
@@ -185,7 +223,7 @@ public final class Home extends Activity {
             TextView header=label(title,27,ink);header.setTypeface(null,Typeface.BOLD);add(header,0);
             if(settings)settingsPage();else homePage();
         }
-        if(draftView!=null){draftView.setText(draft);draftView.setSelection(draft.length());if(typing)draftView.requestFocus();}
+        if(draftView!=null){String draft=drafts.getOrDefault(draftPeer,"");draftView.setText(draft);draftView.setSelection(cursor>=0&&draftPeer.equals(typedPeer)?Math.min(cursor,draft.length()):draft.length());if(typing)draftView.requestFocus();}
         shownDeadline=Reception.deadline;ScrollView sv=scroll;if(scrollY>0&&sv!=null)sv.post(()->sv.scrollTo(0,scrollY));
     }
     void homePage(){
@@ -266,7 +304,8 @@ public final class Home extends Activity {
         add(action("‹  "+t("Back","Volver","返回"),()->{settings=false;draw();}),8);
         LinearLayout c=card();add(c,6);c.addView(label(t("Device name","Nombre del dispositivo","设备名称"),14,muted));
         LinearLayout edit=row();EditText name=new EditText(this);name.setTextColor(ink);name.setTextSize(16);name.setSingleLine();name.setText(link.prefs.getString("alias",Build.MODEL));grow(edit,name);
-        edit.addView(action(t("Save","Guardar","保存"),()->{String s=name.getText().toString().trim();if(!s.isEmpty()&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=256){link.prefs.edit().putString("alias",s).apply();web.renameSelf(s);toast(t("Saved","Guardado","已保存"));}}));c.addView(edit);
+        edit.addView(action(t("Save","Guardar","保存"),()->{String s=name.getText().toString().trim();if(!s.isEmpty()&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=256){link.prefs.edit().putString("alias",s).apply();web.renameSelf(s);toast(t("Saved","Guardado","已保存"));}
+            else toast(s.isEmpty()?t("Enter a name","Escribe un nombre","请输入名称"):t("That name is too long","Ese nombre es demasiado largo","名称太长"));}));c.addView(edit);
         Switch sw=new Switch(this);sw.setChecked(link.prefs.getBoolean("auto",false));setting(c,t("Auto-save incoming files","Guardar automáticamente","自动保存收到的文件"),sw);sw.setOnCheckedChangeListener((v,b)->{link.prefs.edit().putBoolean("auto",b).apply();if(!b)stopService(new Intent(this,Reception.class));draw();});
         String tree=link.prefs.getString("tree",""),dir="Download/Arcus";
         if(!tree.isEmpty()){String path=DocumentsContract.getTreeDocumentId(Uri.parse(tree));dir=path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf(':'))+1);}
@@ -295,8 +334,12 @@ public final class Home extends Activity {
         if(link.sending){toast(t("Transfer in progress","Envío en curso","正在发送"));return;}target=fingerprint;pickerPeer=link.peers.get(fingerprint);
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);}
     void exportFile(File f){exportFile(f,false);}
-    void exportFile(File f,boolean keep){exporting=f;exportKeep=keep;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,f.getName()),3);}
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;
+    void exportFile(File f,boolean keep){
+        if(exporting!=null)return; // its place is still being chosen
+        exporting=f;exportKeep=keep;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(Storage.type(f.getName())).putExtra(Intent.EXTRA_TITLE,f.getName()),3);}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
+        File f=exporting;if(req==3){exporting=null;main.post(web::offerSaved);} // also when cancelled: the next one is not this one
+        if(result!=RESULT_OK||data==null)return;
         if(req==1){ArrayList<Uri> list=new ArrayList<>();ClipData clip=data.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++)list.add(clip.getItemAt(i).getUri());else if(data.getData()!=null)list.add(data.getData());
             // From a conversation, chosen files wait in the tray above the message field until Send.
             list.removeIf(Objects::isNull);if(list.isEmpty())return;
@@ -305,17 +348,23 @@ public final class Home extends Activity {
             Link.Peer p=target==null?null:link.peers.get(target);if(p==null)p=pickerPeer;
             if(list.size()>30)toast(t("Maximum 30 files","Máximo 30 archivos","最多选择 30 个文件"));else if(p!=null){if(!link.send(p,list,pickConversation))toast(t("Transfer in progress","Envío en curso","正在发送"));}else toast(t("Device offline","Dispositivo desconectado","设备已离线"));
         }else if(req==2&&data.getData()!=null){Uri u=data.getData();try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);link.prefs.edit().putString("tree",u.toString()).apply();draw();}catch(Exception e){toast(e.toString());}}
-        else if(req==3&&exporting!=null&&data.getData()!=null){File f=exporting;Uri u=data.getData();exporting=null;boolean keep=exportKeep;link.jobs.execute(()->{try{if(keep)Storage.copyOut(this,f,u);else Storage.export(this,f,u);link.report(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.report(t("Couldn't save: ","No se pudo guardar: ","保存失败：")+f.getName());}});}
+        else if(req==3&&f!=null&&data.getData()!=null){Uri u=data.getData();boolean keep=exportKeep;link.jobs.execute(()->{try{if(keep)Storage.copyOut(this,f,u);else Storage.export(this,f,u);link.tell(t("Saved: ","Guardado: ","已保存：")+f.getName());}catch(Exception e){link.tell(t("Couldn't save: ","No se pudo guardar: ","保存失败：")+f.getName());}});}
     }
     Link.Peer pickerPeer;
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     void confirm(Link.Offer o){runOnUiThread(()->{
+        if(o.withdrawn)return;
         if(link.ui!=this||isFinishing()){link.answer(o,false);return;}
         String first=o.files.optJSONObject(o.files.keys().next()).optString("fileName");
         offerDialog=new AlertDialog.Builder(this).setTitle(o.alias).setMessage(first+" · "+o.files.length()+t(" file(s)"," archivo(s)"," 个文件"))
             .setPositiveButton(t("Accept","Aceptar","接收"),(d,k)->link.answer(o,true)).setNegativeButton(t("Reject","Rechazar","拒绝"),(d,k)->link.answer(o,false))
             .setOnCancelListener(d->link.answer(o,false)).show();
         AlertDialog dialog=offerDialog;main.postDelayed(()->{if(dialog.isShowing())dialog.dismiss();},60000);
+    });}
+    /** The sender gave up before the user answered: take the question back instead of accepting nothing. */
+    void withdraw(Link.Offer o){o.withdrawn=true;runOnUiThread(()->{
+        if(isDestroyed()||offerDialog==null||!offerDialog.isShowing())return;
+        offerDialog.dismiss();toast(t(o.alias+" cancelled the transfer",o.alias+" canceló el envío",o.alias+" 取消了传输"));
     });}
     // ---- Conversations: full screen in portrait, right-hand pane in landscape ----
     /** Status line with a green dot when online and a grey ring when offline. */
@@ -405,11 +454,12 @@ public final class Home extends Activity {
         chatShownPeer=id;chatShownCount=msgs.size();
         if(!id.equals(stagedPeer)){staged.clear();stagedPeer=id;}
         if(!staged.isEmpty())col.addView(tray(),new LinearLayout.LayoutParams(-1,-2));
+        if(link.sending&&id.equals(link.sendingTo)&&!link.status.isEmpty()){TextView progress=label(link.status,12,muted);progress.setMaxLines(1);progress.setEllipsize(TextUtils.TruncateAt.MIDDLE);col.addView(progress);}
         LinearLayout composer=row();pad(composer,0,6);
         boolean canSend=online&&(isWeb||peer.chat);
         ImageButton attach=icon(R.drawable.arcus_action_send,t("Send files","Enviar archivos","发送文件"),()->chooseFiles(id,true));
         attach.setEnabled(online);attach.setAlpha(online?1f:.4f);iconAt(composer,attach);
-        EditText input=new EditText(this);input.setHint(canSend?t("Message","Mensaje","输入消息"):t("Device is offline","El dispositivo no está conectado","设备不在线"));
+        EditText input=new EditText(this);input.setHint(canSend?t("Message","Mensaje","输入消息"):online?t("This device can't chat; you can send it files","Este dispositivo no admite mensajes; puedes enviarle archivos","这台设备不支持聊天，可以发送文件"):t("Device is offline","El dispositivo no está conectado","设备不在线"));
         input.setEnabled(canSend);input.setTextColor(ink);input.setHintTextColor(muted);input.setBackground(shape(well,14));pad(input,14,10);input.setMaxLines(4);
         if(Build.VERSION.SDK_INT>=31&&online)input.setOnReceiveContentListener(new String[]{"image/*","video/*","audio/*","application/*","text/uri-list"},(v,payload)->{
             // Pasted photos, screenshots and files go to the tray; pasted text stays in the field.
@@ -418,7 +468,11 @@ public final class Home extends Activity {
                 if(acceptable(item.getUri()))pasteFile(id,item.getUri(),c.getDescription());
                 else if(rest==null)rest=new ClipData(c.getDescription(),item);else rest.addItem(item);}
             return rest==null?null:new ContentInfo.Builder(payload).setClip(rest).build();});
-        draftView=input;LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.setMargins(dp(8),0,dp(8),0);composer.addView(input,ip);
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            @Override public void onTextChanged(CharSequence s,int a,int b,int c){}
+            @Override public void afterTextChanged(android.text.Editable s){typedAt=android.os.SystemClock.uptimeMillis();}});
+        draftView=input;draftPeer=id;LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.setMargins(dp(8),0,dp(8),0);composer.addView(input,ip);
         TextView send=label(t("Send","Enviar","发送"),15,0xffffffff);send.setTypeface(null,Typeface.BOLD);pad(send,16,10);
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffff8a3d,0xff8b5cf6});g.setCornerRadius(dp(14));send.setBackground(g);
         send.setAlpha(canSend||(online&&!staged.isEmpty())?1f:.4f);
@@ -434,9 +488,10 @@ public final class Home extends Activity {
             }
             if(!canSend||text.isEmpty())return;
             if(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>4096){toast(t("Message too long","Mensaje demasiado largo","消息太长"));return;}
-            input.setText("");draft="";
+            input.setText("");drafts.remove(id);
             if(isWeb)web.sendText(id,text);
-            else link.jobs.execute(()->{if(!link.sendChat(peer,text))main.post(()->toast(t("Couldn't send","No se pudo enviar","发送失败")));});
+            else link.talk.execute(()->{if(!link.sendChat(peer,text)){Home h=link.ui==null?this:link.ui;
+                h.main.post(()->{h.toast(t("Couldn't send","No se pudo enviar","发送失败"));h.unsent(id,text);});}});
         });
         // Enter sends, like on every other Arcus. The keyboard's Enter key shows "Send"; text still wraps over up to
         // four lines. With a hardware keyboard, Shift+Enter adds a line break instead.
@@ -616,14 +671,14 @@ public final class Home extends Activity {
         lines.add(t("Kind: ","Tipo: ","类型：")+Link.mimeFor(name));
         // Below 1,000 bytes the short form already is the exact size; digits are grouped as in Arcus's language.
         String exact=t(String.format(Locale.US,"%,d",n),String.format(Locale.forLanguageTag("es-ES"),"%,d",n),String.format(Locale.US,"%,d",n));
-        lines.add(t("Size: ","Tamaño: ","大小：")+android.text.format.Formatter.formatFileSize(this,n)+(n<1000?"":t(" ("+exact+" bytes)"," ("+exact+" bytes)","（"+exact+" 字节）")));
+        if(f!=null||n>0)lines.add(t("Size: ","Tamaño: ","大小：")+android.text.format.Formatter.formatFileSize(this,n)+(n<1000?"":t(" ("+exact+" bytes)"," ("+exact+" bytes)","（"+exact+" 字节）")));
         if(f!=null&&"image".equals(Chats.kind(name))){
             BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
             if(o.outWidth>0)lines.add(t("Dimensions: ","Dimensiones: ","尺寸：")+o.outWidth+" × "+o.outHeight+t("",""," 像素"));
         }
         java.text.DateFormat format=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.LONG,java.text.DateFormat.SHORT);
         if(m!=null){
-            lines.add((m.out?t("Sent: ","Enviado: ","发送时间："):t("Received: ","Recibido: ","接收时间："))+format.format(new Date(m.date)));
+            if(m.date>0)lines.add((m.out?t("Sent: ","Enviado: ","发送时间："):t("Received: ","Recibido: ","接收时间："))+format.format(new Date(m.date)));
             String who=peerName(m.peer!=null?m.peer:chatPeer);
             if(who!=null)lines.add((m.out?t("To: ","Para: ","发给："):t("From: ","De: ","来自："))+who);
         }else if(f!=null)lines.add(t("Modified: ","Modificado: ","修改时间：")+format.format(new Date(f.lastModified())));
@@ -685,7 +740,7 @@ public final class Home extends Activity {
         for(Uri u:new ArrayList<>(staged)){
             FrameLayout cell=new FrameLayout(this);cell.setBackground(shape(well,12));cell.setClipToOutline(true);
             Object face=trayFaces.get(u);
-            if(face==null){trayFaces.put(u,"");link.jobs.execute(()->{Object made=trayFace(u);main.post(()->{trayFaces.put(u,made);if(staged.contains(u))draw();});});}
+            if(face==null){trayFaces.put(u,"");link.jobs.execute(()->{Object made=trayFace(u);main.post(()->{trayFaces.put(u,made);if(staged.contains(u))refresh();});});}
             if(face instanceof Bitmap){ImageView iv=new ImageView(this);iv.setImageBitmap((Bitmap)face);iv.setScaleType(ImageView.ScaleType.CENTER_CROP);cell.addView(iv,new FrameLayout.LayoutParams(-1,-1));}
             else{TextView name=label(face instanceof String&&!((String)face).isEmpty()?(String)face:"…",11,ink);name.setGravity(Gravity.CENTER);name.setMaxLines(3);name.setEllipsize(TextUtils.TruncateAt.MIDDLE);pad(name,6,6);cell.addView(name,new FrameLayout.LayoutParams(-1,-1));}
             TextView x=label("×",15,0xffffffff);x.setGravity(Gravity.CENTER);GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(0xb0281f31);x.setBackground(d);
@@ -745,7 +800,7 @@ public final class Home extends Activity {
         return TextUtils.join(" · ",parts);
     }
     void filterDialog(String id,boolean isWeb){
-        List<Chats.Msg> all=isWeb?web.messages(id):link.chats.list(id);long bytes=0;for(Chats.Msg m:all)if(!"text".equals(m.kind))bytes+=m.size;
+        List<Chats.Msg> all=isWeb?web.messages(id):link.chats.list(id);long bytes=0;for(Chats.Msg m:all)if(!isWeb&&!"text".equals(m.kind))bytes+=m.size; // web attachments stay on the server
         LinearLayout box=column();pad(box,20,8);
         EditText q=new EditText(this);q.setHint(t("Search messages and filenames","Buscar mensajes y nombres de archivo","搜索消息或文件名"));q.setText(filterQuery);q.setSingleLine(true);box.addView(q);
         String[] times={t("All","Todo","全部"),t("Last 7 days","Últimos 7 días","最近 7 天"),t("Last 30 days","Últimos 30 días","最近 30 天")};int[] days={0,7,30};
@@ -767,7 +822,7 @@ public final class Home extends Activity {
         items.add(t("Clear conversation","Borrar conversación","清空记录"));actions.add(()->new AlertDialog.Builder(this).setMessage(t("Delete the messages and attachment copies on this device?","¿Borrar los mensajes y las copias de archivos de este dispositivo?","删除本机上与它的消息和附件副本？"))
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Clear","Borrar","清空"),(d,k)->{
                 if(isWeb){web.clear(id);return;}
-                link.chats.clear(id);link.chats.remember(id,null);draw();}).show());
+                link.chats.clear(id);link.chats.remember(id,name);draw();}).show());
         items.add(t("Delete device","Eliminar dispositivo","删除设备"));
         actions.add(()->{
             if(isWeb){web.confirmDelete(id,name,()->{chatPeer=null;draw();});return;}

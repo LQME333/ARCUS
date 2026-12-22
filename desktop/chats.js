@@ -21,22 +21,28 @@ const mime = name => MIME[(/\.([^.]+)$/.exec(name) || [])[1]?.toLowerCase()] || 
  * web service cannot leave the folder), no control characters, and on Windows none of the characters, endings and
  * device names it refuses (Mac and Android names such as "What?.pdf" or "a:b.txt" are allowed there).
  */
+// Controls, and the marks that reverse text direction (they can disguise "exe.jpg"); joiners inside emoji are fine.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+/** Shortens a name to `limit` UTF-8 bytes, keeping its extension. */
+function shorten(s, limit) {
+  if (Buffer.byteLength(s) <= limit) return s;
+  const ext = /\.[^.]{1,16}$/.exec(s)?.[0] || '';
+  const stem = [...s.slice(0, s.length - ext.length)];
+  while (stem.length && Buffer.byteLength(stem.join('') + ext) > limit) stem.pop();
+  return (stem.join('') || 'file') + ext;
+}
+/** The name announced to other devices: every Arcus app and the web service accept up to 220 bytes without controls. */
+const wireName = name => shorten(name.replace(/[\\/]/g, '_').replace(CONTROL, '_'), 220);
 const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$/i;
 function safeName(name, platform = process.platform) {
-  let s = String(name ?? '').replace(/[\\/\u0000-\u001f\u007f]/g, '_');
+  let s = String(name ?? '').replace(/[\\/]/g, '_').replace(CONTROL, '_');
   if (platform === 'win32') {
     s = s.replace(/[<>:"|?*]/g, '_').replace(/[. ]+$/, '');
     if (RESERVED.test(s)) s = '_' + s;
   }
   if (!s.trim() || s === '.' || s === '..') s = 'file';
   // Leave room for " (2)" and similar within the usual 255-byte limit, keeping the extension.
-  if (Buffer.byteLength(s) > 240) {
-    const ext = /\.[^.]{1,16}$/.exec(s)?.[0] || '';
-    let stem = [...s.slice(0, s.length - ext.length)];
-    while (stem.length && Buffer.byteLength(stem.join('') + ext) > 240) stem.pop();
-    s = (stem.join('') || 'file') + ext;
-  }
-  return s;
+  return shorten(s, 240);
 }
 
 class Chats {
@@ -64,7 +70,11 @@ class Chats {
       fs.mkdirSync(this.dir, { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify({ contacts: this.contacts, types: this.types, messages: this.messages, unread: [...this.unread] }));
       fs.renameSync(tmp, this.file);
-    } catch { try { fs.unlinkSync(tmp); } catch {} }
+    } catch {
+      // Full disk, or an antivirus holding the file for a moment (Windows): keep the messages and save them later.
+      try { fs.unlinkSync(tmp); } catch {}
+      this.timer = setTimeout(() => this.flush(), 5000);
+    }
   }
 
   /** Where an attachment of a message is kept. */
@@ -108,4 +118,4 @@ class Chats {
   }
 }
 
-module.exports = { Chats, kind, mime, safeName };
+module.exports = { Chats, kind, mime, safeName, wireName, CONTROL };

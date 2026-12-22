@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 export const tables = ['CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, secret TEXT UNIQUE NOT NULL, active INTEGER DEFAULT 1)', 'CREATE TABLE IF NOT EXISTS codes(code TEXT PRIMARY KEY, issuer TEXT, expires INTEGER, used INTEGER DEFAULT 0)', 'CREATE TABLE IF NOT EXISTS limits(ip TEXT PRIMARY KEY,count INTEGER,until INTEGER)', 'CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY,id TEXT,sender TEXT,recipient TEXT,body TEXT,date INTEGER,file TEXT,bytes BLOB,UNIQUE(sender,id))', 'CREATE TABLE IF NOT EXISTS parts(seq INTEGER, part INTEGER, data BLOB, PRIMARY KEY(seq,part))', 'CREATE INDEX IF NOT EXISTS inbound ON messages(recipient,seq)', 'CREATE INDEX IF NOT EXISTS outbound ON messages(sender,seq)'];
 tables.push('CREATE TABLE IF NOT EXISTS registration(secret TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
 tables.push('CREATE TABLE IF NOT EXISTS enrolls(ip TEXT PRIMARY KEY,count INTEGER,until INTEGER)');
+tables.push('CREATE TABLE IF NOT EXISTS newest(id INTEGER PRIMARY KEY, seq INTEGER NOT NULL)');
 
 /**
  * Every device belongs to a group. Devices only see, message and manage devices of their own group, so each
@@ -58,6 +59,14 @@ export function dispatch(store, key, route, auth, address, b) {
     const {get, all, run, transaction} = store;
     const reply = (status, data) => Response.json(data, {status});
     const now = Date.now(), ip = bucket(address);
+    // Message numbers only grow, also after the newest messages are deleted: every device asks for "messages after the
+    // last number I have", so a number used twice would never reach it. The highest one is stored before deleting.
+    // A service from before that did not store it, and a device may be ahead of what is left: start far beyond.
+    if(store.newest===undefined){
+      const kept=get('SELECT seq FROM newest WHERE id=1')?.seq,last=get('SELECT max(seq) AS n FROM messages').n??0;
+      store.newest=kept===undefined?last+(get('SELECT 1 AS n FROM devices LIMIT 1')?1000000:0):Math.max(last,kept);
+    }
+    const keepNewest=()=>run('INSERT OR REPLACE INTO newest(id,seq) VALUES(1,?)',store.newest);
     // The addresses kept for rate limits are dropped within a minute of their window ending.
     if(!(store.pruned>now-60000)){
       store.pruned=now;
@@ -67,6 +76,7 @@ export function dispatch(store, key, route, auth, address, b) {
     if(!(store.cleaned>now-600000)){
       store.cleaned=now;
       transaction(()=>{
+        keepNewest();
         run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE date<?)',now-RETENTION);
         run('DELETE FROM messages WHERE date<?',now-RETENTION);
         run('DELETE FROM codes WHERE expires<?',now-86400000);
@@ -147,6 +157,9 @@ export function dispatch(store, key, route, auth, address, b) {
     }
     if(route==='/api/state'){
       const after=Number(b.after||0);if(!Number.isSafeInteger(after)||after<0)fail(400,'无效游标');
+      // A device ahead of the service got its number before numbers were kept: go on from there. The step is limited,
+      // so a wrong value cannot use the numbers up.
+      if(after>store.newest && after-store.newest<=1000000){store.newest=after;keepNewest()}
       // Devices report their type with each poll; it is stored only when it changes.
       if(me.kind==='native' && TYPES.has(b.type) && b.type!==me.type) run('UPDATE devices SET type=? WHERE id=?',b.type,me.id);
       const peers=all('SELECT id,name,kind,type,seen FROM devices WHERE kind<>? AND grp=? AND active=1 ORDER BY name,id',me.kind,me.grp).map(p=>{
@@ -166,6 +179,7 @@ export function dispatch(store, key, route, auth, address, b) {
     }
     // Removing a device deletes its identity and every message or attachment it sent or received.
     const forget=id=>{transaction(()=>{
+      keepNewest();
       run('DELETE FROM parts WHERE seq IN (SELECT seq FROM messages WHERE sender=? OR recipient=?)',id,id);
       run('DELETE FROM messages WHERE sender=? OR recipient=?',id,id);
       run('DELETE FROM devices WHERE id=?',id);
@@ -180,13 +194,16 @@ export function dispatch(store, key, route, auth, address, b) {
     }
     if(route==='/api/leave' && me.kind==='web'){forget(me.id);return reply(200,{ok:true})}
     if(route==='/api/send'){
-      if(!uuid.test(b.id)||typeof b.to!=='string'||typeof b.body!=='string'||Buffer.byteLength(b.body)>4096)fail(400,'消息无效');
+      if(!uuid.test(b.id)||typeof b.to!=='string'||typeof b.body!=='string')fail(400,'消息无效');
+      if(Buffer.byteLength(b.body)>4096)fail(400,'消息太长（最多 4096 字节，约 1300 个汉字），请分成几条发送');
       const target=member(b.to);
       if(!target||target.kind===me.kind)fail(404,'设备已移除');
+      // A repeated send whose first answer was lost: it is already stored, so it must not count against the limits again.
+      if(get('SELECT seq FROM messages WHERE sender=? AND id=?',me.id,b.id))return reply(200,{ok:true});
       let bytes=null,file=null;
       if(b.file !== undefined){
         file=b.file;
-        if(typeof file!=='string' || !file || file==='.' || file==='..' || /[\\/\p{Cc}\p{Cf}]/u.test(file))
+        if(typeof file!=='string' || !file || file==='.' || file==='..' || /[\\/\p{Cc}]|(?![\u200c\u200d])\p{Cf}/u.test(file))
           fail(400,'文件名包含无效字符');
         if(Buffer.byteLength(file)>220) fail(400,'文件名过长，请缩短后重试（最多 220 个 UTF-8 字节）');
         if(typeof b.data!=='string') fail(400,'附件无效');
@@ -198,10 +215,9 @@ export function dispatch(store, key, route, auth, address, b) {
       }
       else if(!b.body.trim())fail(400,'请输入消息');
       transaction(() => {
-        if (get('SELECT seq FROM messages WHERE sender=? AND id=?',me.id,b.id)) return;
-        run('INSERT INTO messages(id,sender,recipient,body,date,file) VALUES(?,?,?,?,?,?)', b.id,me.id,b.to,b.body,now,file);
+        const seq=++store.newest;
+        run('INSERT INTO messages(seq,id,sender,recipient,body,date,file) VALUES(?,?,?,?,?,?,?)', seq,b.id,me.id,b.to,b.body,now,file);
         if (!bytes) return;
-        const {seq} = get('SELECT seq FROM messages WHERE sender=? AND id=?',me.id,b.id);
         for (let offset=0; offset<bytes.length; offset+=262144)
           run('INSERT INTO parts(seq,part,data) VALUES(?,?,?)',seq,offset/262144,bytes.subarray(offset,offset+262144));
       });return reply(200,{ok:true});

@@ -1,5 +1,6 @@
 import { socket } from '@kit.NetworkKit';
-import { DeviceInfo, HttpError, ipv4, MULTICAST, Peer, PORT, text, utf8, validDevice } from '../model/Protocol';
+import { DeviceInfo, HttpError, ipv4, MULTICAST, Peer, PORT, text, utf8, readDevice } from '../model/Protocol';
+import { ClientCertificate } from './Certificate';
 import { HttpClient } from './Http';
 
 /** Devices remembered for direct probing; the oldest is forgotten first (stray or spoofed announcements). */
@@ -73,6 +74,10 @@ export class Discovery {
     await udp.send({ data: utf8(JSON.stringify(info)).buffer as ArrayBuffer, address: this.multicast });
   }
 
+  private isSelf(fingerprint: string): boolean {
+    return fingerprint === this.identity().fingerprint || ClientCertificate.isOwn(fingerprint);
+  }
+
   tick(): void {
     const now = Date.now();
     const devices: Peer[] = [];
@@ -89,7 +94,10 @@ export class Discovery {
   }
 
   remember(info: DeviceInfo, host: string): void {
-    if (!ipv4(host) || !validDevice(info) || info.fingerprint === this.identity().fingerprint) { return; }
+    if (!ipv4(host) || this.isSelf(info.fingerprint)) { return; }
+    // Someone else could announce an encrypted device as unencrypted to get its files. If its user really turned
+    // encryption off, it is taken once the encrypted one has been quiet for a minute.
+    if (info.protocol !== 'https' && this.peers.get(info.fingerprint)?.info.protocol === 'https') { return; }
     this.peers.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
     this.known.delete(info.fingerprint);
     this.known.set(info.fingerprint, { info, host, lastSeen: Date.now(), online: true });
@@ -117,8 +125,9 @@ export class Discovery {
     if (this.investigating.has(peer.host)) { return; }
     this.investigating.add(peer.host);
     try {
-      const reply = JSON.parse(text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 2500))) as DeviceInfo;
-      if (validDevice(reply) && reply.fingerprint === peer.info.fingerprint) { this.remember(reply, peer.host); }
+      const answer = text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 2500));
+      const reply = readDevice(JSON.parse(answer) as DeviceInfo, peer);
+      if (reply.fingerprint === peer.info.fingerprint) { this.remember(reply, peer.host); }
     } catch (_) {
     } finally {
       this.investigating.delete(peer.host);
@@ -128,9 +137,9 @@ export class Discovery {
   private async receive(message: socket.SocketMessageInfo): Promise<void> {
     const udp = this.udp;
     if (!udp || message.message.byteLength > 4096) { return; }
-    const info = JSON.parse(text(new Uint8Array(message.message))) as DeviceInfo;
+    const info = readDevice(JSON.parse(text(new Uint8Array(message.message))) as DeviceInfo);
     const host = message.remoteInfo.address;
-    if (!validDevice(info) || info.fingerprint === this.identity().fingerprint || !ipv4(host)) { return; }
+    if (this.isSelf(info.fingerprint) || !ipv4(host)) { return; }
     this.remember(info, host);
     if (info.announce) {
       try {
@@ -143,21 +152,25 @@ export class Discovery {
 
   async connectHost(host: string): Promise<void> {
     if (!ipv4(host)) { throw new HttpError(400); }
-    const identity = this.identity();
-    const payload = JSON.stringify(identity);
     // 53317 first; Arcus moves to 53319… when another app (often LocalSend) holds it.
-    const ports: number[] = [PORT, 53319, 53320, 53321];
-    for (const port of ports) {
+    // LocalSend itself is on 53317 with TLS, unless its user turned encryption off.
+    const ports: number[] = [PORT, PORT, 53319, 53320, 53321];
+    for (let i = 0; i < ports.length; i++) {
       const endpointInfo = this.identity();
-      endpointInfo.port = port;
+      endpointInfo.port = ports[i];
+      if (i === 1) {
+        endpointInfo.protocol = 'https';
+        endpointInfo.fingerprint = '';
+      }
       const endpoint: Peer = { info: endpointInfo, host: host, lastSeen: Date.now(), online: true };
       try {
-        const remote = JSON.parse(text(await HttpClient.post(endpoint, 'register', payload, 3000))) as DeviceInfo;
-        if (!validDevice(remote) || remote.fingerprint === identity.fingerprint) { throw new HttpError(400); }
+        const answer = text(await HttpClient.post(endpoint, 'register', JSON.stringify(this.identity()), 3000));
+        const remote = readDevice(JSON.parse(answer) as DeviceInfo, endpoint);
+        if (this.isSelf(remote.fingerprint)) { throw new HttpError(400); }
         this.remember(remote, host);
         return;
       } catch (e) {
-        if (port === ports[ports.length - 1]) { throw e as Error; }
+        if (i === ports.length - 1) { throw e as Error; }
       }
     }
   }
@@ -166,8 +179,9 @@ export class Discovery {
     if (this.investigating.has(peer.host)) { return; }
     this.investigating.add(peer.host);
     try {
-      const reply = JSON.parse(text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 3000))) as DeviceInfo;
-      if (!validDevice(reply) || reply.fingerprint === this.identity().fingerprint ||
+      const answer = text(await HttpClient.post(peer, 'register', JSON.stringify(this.identity()), 3000));
+      const reply = readDevice(JSON.parse(answer) as DeviceInfo, peer);
+      if (this.isSelf(reply.fingerprint) ||
         (peer.info.fingerprint !== reply.fingerprint)) {
         throw new HttpError(400);
       }

@@ -193,6 +193,8 @@ class Arcus extends EventTarget {
     channel.binaryType = 'arraybuffer';
     channel.bufferedAmountLowThreshold = 1 << 20;
     channel.onopen = () => p.resolve(channel);
+    // The other side left: start over with a new connection next time.
+    channel.onclose = () => { if (this.peers.get(p.id) === p && p.channel === channel) this.drop(p.id); };
     channel.onmessage = e => this.receive(p, e.data).catch(err => console.warn('arcus frame', err));
     if (channel.readyState === 'open') p.resolve(channel);
   }
@@ -218,6 +220,8 @@ class Arcus extends EventTarget {
     if (!p) return;
     this.peers.delete(id);
     try { p.pc.close(); } catch {}
+    // Files that were arriving will not finish: take their progress away.
+    for (const { meta } of p.incoming.values()) this.emit('progress', { peer: id, key: meta.key, name: meta.name, value: 1 });
   }
   closeAll() { for (const id of [...this.peers.keys()]) this.drop(id); try { this.ws?.close(); } catch {} this.ws = null; }
 
@@ -237,9 +241,11 @@ class Arcus extends EventTarget {
   }
 
   async sendFrame(channel, to, type, body) {
-    while (channel.bufferedAmount > 8 << 20) {
-      await new Promise(resolve => { channel.onbufferedamountlow = resolve; });
+    // Looks again every second too: a channel that closes meanwhile never reports room, and the send would hang.
+    while (channel.readyState === 'open' && channel.bufferedAmount > 8 << 20) {
+      await new Promise(resolve => { channel.onbufferedamountlow = resolve; setTimeout(resolve, 1000); });
     }
+    if (channel.readyState !== 'open') throw new Error('direct');
     channel.send(await this.seal(to, type, body));
   }
 

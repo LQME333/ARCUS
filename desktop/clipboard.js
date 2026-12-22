@@ -42,7 +42,7 @@ class ClipboardSync {
       if (!peer || peer.host !== socket.remoteAddress?.replace(/^::ffff:/, '')) socket.destroy();
     }
     for (const [id, peer] of this.lan.peers) {
-      if (!(this.lan.fingerprint < id) || this.links.has(id) || this.pending.has(id)) continue;
+      if (peer.info.arcusChat !== true || !(this.lan.fingerprint < id) || this.links.has(id) || this.pending.has(id)) continue;
       this.pending.add(id);
       const socket = net.connect({ host: peer.host, port: this.port, timeout: 3000 });
       socket.once('connect', () => { socket.setTimeout(0); this.pending.delete(id); this.run(socket, id); });

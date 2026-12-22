@@ -30,6 +30,8 @@ final class Updater {
     private(set) var phase: Phase = .idle
     /// Set when a check finds a release; AppState shows a notification when the panel is closed.
     var found: ((Release) -> Void)?
+    /// Whether Arcus may quit by itself once the installer is open (nothing is being sent or received).
+    var mayQuit: (() -> Bool)?
 
     var enabled: Bool {
         get { defaults.object(forKey: "arcus.updates") as? Bool ?? true }
@@ -71,6 +73,8 @@ final class Updater {
     @discardableResult
     func check(manual: Bool) async -> String? {
         guard !checking else { return nil }
+        // An update is being downloaded or its installer is open: its card is showing already.
+        switch phase { case .downloading, .ready: return nil; default: break }
         checking = true
         defer { checking = false }
         defaults.set(Date.now, forKey: "arcus.updateChecked")
@@ -80,7 +84,7 @@ final class Updater {
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let release = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "update_failed" }
+                  let release = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return failed() }
             let version = ((release["tag_name"] as? String) ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
             let assets = (release["assets"] as? [[String: Any]]) ?? []
             func link(_ name: String) -> URL? {
@@ -88,14 +92,22 @@ final class Updater {
                       let url = URL(string: raw), trusted(url) else { return nil }
                 return url
             }
-            guard let dmg = link(Self.asset), let sums = link("SHA256SUMS"), Self.newer(version, than: Self.current),
+            guard Self.newer(version, than: Self.current),
                   manual || version != defaults.string(forKey: "arcus.skipVersion") else { return "update_none" }
+            // A release whose files are still being uploaded is not "up to date".
+            guard let dmg = link(Self.asset), let sums = link("SHA256SUMS") else { return failed() }
             let offer = Release(version: version, page: (release["html_url"] as? String).flatMap(URL.init(string:)), dmg: dmg, sums: sums)
             available = offer
             phase = .idle
             found?(offer)
             return nil
-        } catch { return "update_failed" }
+        } catch { return failed() }
+    }
+
+    /// Offline, or GitHub did not give a usable answer: the automatic check tries again in an hour, not tomorrow.
+    private func failed() -> String {
+        defaults.set(Date.now.addingTimeInterval(-86400 + 3600), forKey: "arcus.updateChecked")
+        return "update_failed"
     }
 
     func later() { available = nil; phase = .idle }
@@ -116,6 +128,14 @@ final class Updater {
                 }
                 phase = .ready(target)
                 NSWorkspace.shared.open(target)
+                // The installer window is open: quit, so dragging Arcus to Applications can replace this copy
+                // ("Arcus is in use" otherwise), after a moment to read the card. A running transfer finishes first;
+                // "Later" on the card cancels this.
+                for attempt in 0..<400 {
+                    try? await Task.sleep(for: .seconds(attempt == 0 ? 6 : 1.5))
+                    guard phase == .ready(target) else { break }
+                    if mayQuit?() == true { NSApp.terminate(nil); break }
+                }
             }
             catch let failure as UpdateFailure { phase = .failed(failure.key) }
             catch { phase = .failed("update_failed") }

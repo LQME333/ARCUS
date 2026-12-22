@@ -105,6 +105,8 @@ actor ConversationStore {
             let scope = attachment.startAccessingSecurityScopedResource()
             defer { if scope { attachment.stopAccessingSecurityScopedResource() } }
             let directory = localCopy.deletingLastPathComponent()
+            // Left over when Arcus was closed before the message was saved; it would block this message forever.
+            if !records.contains(where: { $0.id == message.id }) { try? files.removeItem(at: directory) }
             try files.createDirectory(at: directory, withIntermediateDirectories: false)
             do {
                 if moveAttachment { try files.moveItem(at: attachment, to: localCopy) }

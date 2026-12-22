@@ -5,11 +5,15 @@
 #   --release    release APK (not debuggable) signed with the release key in $ARCUS_KEYSTORE
 #                (default ~/.android/arcus-release.jks, alias "arcus"). apksigner asks for the
 #                password in the terminal; it is never stored in this repository or passed on the command line.
+#   --transition release APK for a device that has a test (debug-signed) Arcus: it is signed so that Android lets it
+#                replace that copy and keep its data, and from then on the published releases install normally.
+#                Only for your own devices: do not publish it. Asks for the release password twice.
 set -euo pipefail
 ROOT=${0:A:h:h}
 MODE=${1:-}
 KEYSTORE=${ARCUS_KEYSTORE:-$HOME/.android/arcus-release.jks}
-if [[ "$MODE" == "--release" && ! -f "$KEYSTORE" ]]; then echo "Release keystore not found: $KEYSTORE" >&2; exit 1; fi
+[[ "$MODE" == (|--install|--release|--transition) ]] || { echo "Unknown option: $MODE" >&2; exit 1; }
+if [[ "$MODE" == (--release|--transition) && ! -f "$KEYSTORE" ]]; then echo "Release keystore not found: $KEYSTORE" >&2; exit 1; fi
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z "$SDK" || ! -d "$SDK/build-tools" ]]; then
   for candidate in "$HOME/Library/Android/sdk" /Applications/Unity/Hub/Editor/*/PlaybackEngines/AndroidPlayer/SDK(N); do
@@ -33,7 +37,7 @@ sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<ma
 "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -I "$JAR" --manifest "$OUT/AndroidManifest.xml" --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --compile-sdk-version-code 36 \
-  --compile-sdk-version-name 16 $([[ "$MODE" == "--release" ]] || echo --debug-mode) --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
+  --compile-sdk-version-name 16 $([[ "$MODE" == (--release|--transition) ]] || echo --debug-mode) --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
 javac -nowarn -Xlint:none -source 17 -target 17 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" \
   $(find "$SRC/java" "$OUT/gen" -name '*.java') 2>&1 | grep -v -e '^Note:' -e 'warning: \[options\]' || true
 [[ -f "$OUT/classes/app/arcus/transfer/Home.class" ]] || { echo "Java compilation failed" >&2; exit 1; }
@@ -46,9 +50,18 @@ if [[ "$MODE" == "--release" ]]; then
   echo "$OUT/Arcus-Android.apk"
   exit 0
 fi
+DEBUG=(--ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android)
+if [[ "$MODE" == "--transition" ]]; then
+  # The lineage is the test key's signed statement that the release key takes over (Android 9 and later).
+  "$BT/apksigner" rotate --out "$OUT/lineage" --old-signer $DEBUG --new-signer --ks "$KEYSTORE" --ks-key-alias arcus
+  "$BT/apksigner" sign --rotation-min-sdk-version 28 --lineage "$OUT/lineage" $DEBUG \
+    --next-signer --ks "$KEYSTORE" --ks-key-alias arcus --out "$OUT/Arcus-Android-transition.apk" "$OUT/aligned.apk"
+  "$BT/apksigner" verify --print-certs --min-sdk-version 28 "$OUT/Arcus-Android-transition.apk" | grep -E 'DN|SHA-256'
+  echo "$OUT/Arcus-Android-transition.apk"
+  exit 0
+fi
 # The standard Android debug keystore uses the well-known password "android".
-"$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
-  --key-pass pass:android --out "$OUT/Arcus-Android-debug.apk" "$OUT/aligned.apk"
+"$BT/apksigner" sign $DEBUG --out "$OUT/Arcus-Android-debug.apk" "$OUT/aligned.apk"
 echo "$OUT/Arcus-Android-debug.apk"
 if [[ "$MODE" == "--install" ]]; then
   "$SDK/platform-tools/adb" install -r "$OUT/Arcus-Android-debug.apk"
