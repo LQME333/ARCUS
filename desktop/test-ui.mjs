@@ -80,7 +80,12 @@ try {
   rec('T-03/T-07', /Arcus 测试节点/.test(title) && /3/.test(title) && hashOk, title + ' files=' + files.join(','));
   // Decline
   const p2 = node.send(id, [DATA + '/batch-01.txt']).then(() => 'ok', e => e.message);
-  await win.locator('#offer[open]').waitFor({ timeout: 8000 }); await win.click('#decline');
+  await win.locator('#offer[open]').waitFor({ timeout: 8000 });
+  // An update notice that arrives meanwhile waits: it must not cover the question, which expires after a minute.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('update', { version: '9.9.9' })); await sleep(300);
+  const covered = await win.locator('#update[open]').count(); await win.click('#decline'); await win.locator('#update[open]').waitFor({ timeout: 3000 });
+  rec('UP-01 notice waits for the offer', covered === 0 && /9\.9\.9/.test(await win.textContent('#updateTitle')));
+  await win.evaluate(() => document.querySelector('#update').close());
   rec('T-04', /403/.test(await p2), await p2);
   // 31 files refused by sender-side limit and 30 accepted with auto save
   const over = readdirSync(DATA + '/over31').map(f => DATA + '/over31/' + f);

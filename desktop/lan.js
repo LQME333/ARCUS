@@ -125,7 +125,7 @@ class Lan extends EventEmitter {
     const addresses = ipv4Addresses();
     // A card that went away (sleep, Wi-Fi off, cable) loses its membership: join again when it returns.
     for (const address of this.joined) if (address !== 'default' && !addresses.includes(address)) this.joined.delete(address);
-    for (const [address, socket] of this.senders ?? []) if (!addresses.includes(address)) { try { socket.close(); } catch {} this.senders.delete(address); }
+    for (const [address, socket] of this.senders ?? []) if (!addresses.includes(address)) { try { socket.close(); } catch {} this.senders?.delete(address); }
     for (const address of addresses) {
       if (this.joined.has(address)) continue;
       try { this.udp.addMembership(GROUP, address); this.joined.add(address); } catch {}
@@ -138,7 +138,7 @@ class Lan extends EventEmitter {
     let socket = this.senders.get(address);
     if (socket) return socket;
     socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    socket.on('error', () => { try { socket.close(); } catch {} this.senders.delete(address); });
+    socket.on('error', () => { try { socket.close(); } catch {} this.senders?.delete(address); });
     socket.bind(0, address, () => { try { socket.setMulticastInterface(address); socket.setMulticastTTL(1); } catch {} });
     this.senders.set(address, socket);
     return socket;
@@ -148,6 +148,7 @@ class Lan extends EventEmitter {
     clearInterval(this.timer);
     if (this.offer) this.finish(false);
     for (const socket of this.senders?.values() ?? []) { try { socket.close(); } catch {} }
+    this.senders = null; // a device found just now may still ask to announce: the sockets are closed
     try { this.udp?.close(); } catch {}
     this.server?.close();
   }

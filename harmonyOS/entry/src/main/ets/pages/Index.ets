@@ -47,6 +47,7 @@ struct Index {
   private service?: Runtime;
   private foldablePhone: boolean = false;
   private updateTimer: number = -1;
+  private heldRelease?: Release;
   private appVersion: string = '';
 
   aboutToAppear(): void {
@@ -68,6 +69,11 @@ struct Index {
       const openedNow = opened !== undefined && opened !== this.view.chatPeer?.info.fingerprint;
       this.view = snapshot;
       if (offered || sharedNow || openedNow) { this.leavePairingPage(); }
+      if (this.heldRelease && !snapshot.offer) {
+        const release = this.heldRelease;
+        this.heldRelease = undefined;
+        this.offerUpdate(release);
+      }
       // The notice row is at the end of a list, often off screen, and an open conversation does not have it.
       if (noticed) { this.toast(snapshot.notice); }
       if (sharedNow) {
@@ -99,7 +105,10 @@ struct Index {
     if (manual) { this.checkingUpdates = true; }
     try {
       const result = await this.service.checkUpdates(manual);
-      if (result.release) {
+      if (result.release && !manual && this.view.offer) {
+        // The system dialog would cover the question about incoming files, which expires after a minute.
+        this.heldRelease = result.release;
+      } else if (result.release) {
         this.offerUpdate(result.release);
       } else if (result.message) {
         this.toast(result.message);

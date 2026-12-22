@@ -144,7 +144,7 @@ final class Updater {
                 boolean offer = available && (manual || !info.version.equals(prefs.getString("skipVersion", "")));
                 main.post(() -> {
                     if (manual) checking = false;
-                    if (offer) offer(info); else if (manual) home.toast(home.t("Arcus is up to date", "Arcus está actualizado", "已是最新版本"));
+                    if (offer && !manual) offerWhenFree(info); else if (offer) offer(info); else if (manual) home.toast(home.t("Arcus is up to date", "Arcus está actualizado", "已是最新版本"));
                 });
             } catch (Exception e) {
                 // Offline or GitHub unreachable: try again in an hour (when Arcus is opened), not tomorrow.
@@ -165,6 +165,13 @@ final class Updater {
                 "这台设备上的 Arcus 是测试版，签名和正式版不同，安卓不允许两者互相覆盖。\n\n请不要为了更新而卸载 Arcus，那样会删除聊天记录和设置。请向提供测试版的人索取新的安装包，直接安装即可保留数据。"))
             .setPositiveButton(android.R.string.ok, null)
             .show();
+    }
+
+    /** The automatic notice must not cover the question about incoming files, which expires after a minute. */
+    private void offerWhenFree(Info info) {
+        if (home.isFinishing() || home.isDestroyed()) return;
+        if (home.offerDialog != null && home.offerDialog.isShowing()) main.postDelayed(() -> offerWhenFree(info), 1000);
+        else offer(info);
     }
 
     private void offer(Info info) {

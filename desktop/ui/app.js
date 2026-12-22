@@ -623,6 +623,8 @@ $('#checkUpdate').onclick = async () => {
 // While it downloads, "later" is "cancel": on a slow network it could take an hour with the window blocked.
 function showUpdate(info) {
   if (!info) return;
+  // Not over the question about incoming files, which expires after a minute.
+  if ($('#offer').open) { $('#offer').addEventListener('close', () => showUpdate(info), { once: true }); return; }
   $('#updateTitle').textContent = t('update_title', info.version);
   $('#updateText').textContent = t('update_text', state.version || '');
   $('#updateProgress').hidden = true; $('#updateLater').textContent = t('update_later');
