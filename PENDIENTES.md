@@ -15,4 +15,5 @@
 - [x] **Actualización en Windows con rutas chinas.** Electron 43 y sustitución nueva; probado en el PC x64.
 - [x] **Paquete de transición para la OPPO.** Instalado el 22-12 sin perder datos; la versión oficial 1.0.5 de GitHub se instala encima sin conflicto de firma.
 - [ ] **Portapapeles entre dos Android:** el texto más antiguo puede sustituir al más nuevo (hace falta cambiar el protocolo).
-- [ ] **Publicar 1.0.6:** primero el servicio web y el sitio, después las aplicaciones.
+- [x] **Publicar 1.0.6:** servicio web, sitio y aplicaciones publicados el 22-12.
+- [ ] **AppGallery 1.0.6:** enviada a revisión el 24-12 (预审中); falta el resultado.
