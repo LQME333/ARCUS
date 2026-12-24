@@ -17,3 +17,7 @@
 - [ ] **Portapapeles entre dos Android:** el texto más antiguo puede sustituir al más nuevo (hace falta cambiar el protocolo).
 - [x] **Publicar 1.0.6:** servicio web, sitio y aplicaciones publicados el 22-12.
 - [ ] **AppGallery 1.0.6:** enviada a revisión el 24-12 (预审中); falta el resultado.
+
+## 1.0.7
+
+- [ ] **HarmonyOS como punto de acceso:** con el móvil compartiendo su conexión, los demás dispositivos no encuentran Arcus porque su anuncio no sale por el punto de acceso (visto el 25-12 en el Mate 80; la transferencia sí funciona). Corrección escrita en `Discovery.ets` con pruebas simuladas (`harmonyOS/test/hotspot.cjs`). **Falta probarla en el teléfono:** USB conectado, punto de acceso activo y el Mac en él; al reiniciar Arcus deben encontrarse solos. Si el sistema no envía el anuncio por esa red, recorrer `192.168.43.2-254` como hace Android.

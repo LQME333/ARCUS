@@ -4,9 +4,13 @@ import { HttpClient } from './Http';
 
 /** Devices remembered for direct probing; the oldest is forgotten first (stray or spoofed announcements). */
 const KNOWN_LIMIT: number = 32;
+/** This phone's own address while it shares its connection (personal hotspot). */
+const HOTSPOT: string = '192.168.43.1';
 
 export class Discovery {
   private udp?: socket.MulticastSocket;
+  /** Bound to the hotspot address, so its multicast leaves through the hotspot; absent when there is no hotspot. */
+  private shared?: socket.UDPSocket;
   private interval: number = -1;
   private peers: Map<string, Peer> = new Map();
   /** Every device seen since Arcus started, kept when it goes quiet: it is asked directly when multicast is lost. */
@@ -59,6 +63,7 @@ export class Discovery {
     this.interval = -1;
     // The list stays: back within a few seconds (say, after viewing a photo) nobody looks offline for a moment.
     // tick() marks quiet devices offline after 15 s and drops them after 60 s.
+    this.closeShared();
     if (udp) {
       try { udp.off('message'); } catch (_) {}
       await udp.close().catch((): void => {});
@@ -70,7 +75,45 @@ export class Discovery {
     if (!udp) { return; }
     const info = this.identity();
     info.announce = request;
-    await udp.send({ data: utf8(JSON.stringify(info)).buffer as ArrayBuffer, address: this.multicast });
+    const data = utf8(JSON.stringify(info)).buffer as ArrayBuffer;
+    const shared = await this.announceShared(udp, data);
+    if (this.udp !== udp) { return; }
+    try {
+      await udp.send({ data, address: this.multicast });
+    } catch (e) {
+      // A hotspot without mobile data has no other network to announce on.
+      if (!shared) { throw e as Error; }
+    }
+  }
+
+  /**
+   * While the phone is a hotspot, the system sends multicast over mobile data and the devices connected to it never
+   * hear Arcus. They answer this copy over HTTP, which already works in both directions.
+   */
+  private async announceShared(udp: socket.MulticastSocket, data: ArrayBuffer): Promise<boolean> {
+    let shared = this.shared;
+    try {
+      if (!shared) {
+        shared = socket.constructUDPSocketInstance();
+        // Fails when the address is not ours, that is, when the hotspot is off.
+        await shared.bind({ address: HOTSPOT, port: 0, family: 1 });
+        // Stopped meanwhile, or another announcement opened it first.
+        if (this.udp !== udp || this.shared) { throw new HttpError(500); }
+        this.shared = shared;
+      }
+      await shared.send({ data, address: this.multicast });
+      return true;
+    } catch (_) {
+      if (this.shared === shared) { this.shared = undefined; }
+      shared?.close().catch((): void => {});
+      return false;
+    }
+  }
+
+  private closeShared(): void {
+    const shared = this.shared;
+    this.shared = undefined;
+    shared?.close().catch((): void => {});
   }
 
   private isSelf(fingerprint: string): boolean {
