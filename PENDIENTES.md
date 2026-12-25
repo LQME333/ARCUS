@@ -16,7 +16,7 @@
 - [x] **Paquete de transición para la OPPO.** Instalado el 22-12 sin perder datos; la versión oficial 1.0.5 de GitHub se instala encima sin conflicto de firma.
 - [ ] **Portapapeles entre dos Android:** el texto más antiguo puede sustituir al más nuevo (hace falta cambiar el protocolo).
 - [x] **Publicar 1.0.6:** servicio web, sitio y aplicaciones publicados el 22-12.
-- [ ] **AppGallery 1.0.6:** enviada a revisión el 24-12 (预审中); falta el resultado.
+- [x] **AppGallery 1.0.6:** rechazada el 25-12; los 4 motivos son por el chat (ver `docs/鸿蒙上架.md`). Propuesta: edición de la tienda sin chat, pendiente de decisión.
 
 ## 1.0.7
 
