@@ -1,4 +1,4 @@
-import { LAN_ONLY } from './Edition';
+import { CHAT, LAN_ONLY } from './Edition';
 import { WEB_FILE_LOST, WebConnection, WebMessage } from './WebConnection';
 import { read as readWebFile, write as writeWebFile } from '../workers/FileIO';
 import { bundleManager, common, ConfigurationConstant, Want, wantAgent, wantConstant } from '@kit.AbilityKit';
@@ -263,7 +263,9 @@ export class Runtime {
     this.http = new HttpServer((request, stream): Promise<void> => {
       // HDC forwards connections from the host Mac to the emulator over loopback.
       if (this.emulator && request.host === '127.0.0.1') { request.host = '10.0.2.2'; }
-      return request.route === ROOT + CHAT_ROUTE ? this.receiveChat(request, stream) : this.files.handle(request, stream);
+      if (request.route !== ROOT + CHAT_ROUTE) { return this.files.handle(request, stream); }
+      if (!CHAT) { throw new HttpError(404); }
+      return this.receiveChat(request, stream);
     });
   }
 
@@ -293,9 +295,9 @@ export class Runtime {
       desktopReceiving: !this.desiredForeground && this.receiveInBackground(),
       desktopPaused: !this.desiredForeground && !this.receiveInBackground(),
       windowPinAvailable: s.windowPinAvailable, windowPinned: s.windowPinned,
-      chatPeer: s.chatPeer, chatRecords: s.chatRecords, unreadChats: Array.from(this.unreadChats),
+      chatPeer: s.chatPeer, chatRecords: s.chatRecords, unreadChats: CHAT ? Array.from(this.unreadChats) : [],
       chatContacts: this.chatContacts.filter((contact: ChatContact): boolean =>
-        !contact.id.startsWith('web-') && !s.peers.some((peer: Peer): boolean => peer.info.fingerprint === contact.id))
+        CHAT && !contact.id.startsWith('web-') && !s.peers.some((peer: Peer): boolean => peer.info.fingerprint === contact.id))
         .map((contact: ChatContact): Peer => ({
           info: { alias: contact.alias, fingerprint: contact.id, version: '2.0', port: PORT,
             protocol: 'http', deviceType: contact.deviceType ?? '', arcusFormFactor: contact.formFactor,
@@ -889,6 +891,7 @@ export class Runtime {
         if (result === ClipboardResult.Truncated) { this.notice('clipboard_truncated'); }
         return;
       }
+      if (!CHAT) { this.notice('clipboard_share_text'); return; }
       if (device.info.arcusChat !== true) { this.notice('chat_text_unavailable'); return; }
       if (utf8(content.trim()).length > CHAT_TEXT_LIMIT) { this.notice('chat_too_long'); return; }
       if (this.sharedAttempt?.item !== item || this.sharedAttempt.peer !== id) {
@@ -1048,6 +1051,7 @@ export class Runtime {
 
   /** A message notification was tapped: show that conversation. */
   openChatFromNotification(id: string): void {
+    if (!CHAT) { return; }
     const peer = [...this.state.peers, ...this.web.peers].find((candidate: Peer): boolean => candidate.info.fingerprint === id);
     if (peer) { this.openChat(peer); return; }
     const contact = this.chatContacts.find((item: ChatContact): boolean => item.id === id);
@@ -1061,6 +1065,7 @@ export class Runtime {
   }
 
   openChat(peer: Peer): void {
+    if (!CHAT) { return; }
     const id = peer.info.fingerprint;
     this.state.chatPeer = peer;
     this.state.chatRecords = [];
@@ -1127,6 +1132,7 @@ export class Runtime {
    * was lost, and then it does not appear twice.
    */
   async sendChat(peerID: string, value: string, id: string): Promise<boolean> {
+    if (!CHAT) { return false; }
     const message: ChatEnvelope = { id: id, sender: this.fingerprint, text: value.trim() };
     if(peerID.startsWith('web-') && validChat(message)){
       try{this.web.active();await this.web.request('send',{id:message.id,to:peerID,body:message.text});await this.syncWeb();return true;}catch(_){return false;}

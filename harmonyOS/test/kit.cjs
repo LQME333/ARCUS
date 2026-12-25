@@ -51,7 +51,7 @@ const openPorts = async (...names) => {
   await Promise.all(servers.map(v => new Promise(r => v.close(r))));
 };
 // ---------- loading .ets ----------
-const stubs = {}, loaded = { 'common/Edition': { LAN_ONLY: false } };
+const stubs = {}, loaded = { 'common/Edition': { LAN_ONLY: false, CHAT: true } };
 const anyStub = () => new Proxy(function () { }, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : anyStub(), apply: () => anyStub(), construct: () => anyStub() });
 /** A module of the app. With patch it is loaded afresh from the changed source and not kept. */
 function load(rel, patch) {

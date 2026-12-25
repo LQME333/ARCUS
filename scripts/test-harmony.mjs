@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const folder = fileURLToPath(new URL('../harmonyOS/test/', import.meta.url));
-const suites = ['units', 'transfer', 'receive', 'arcusonly', 'hotspot', 'web', 'runtime'];
+const suites = ['units', 'transfer', 'receive', 'arcusonly', 'hotspot', 'nochat', 'web', 'runtime'];
 const LIMIT = 60000;
 
 const [major, minor] = process.versions.node.split('.').map(Number);

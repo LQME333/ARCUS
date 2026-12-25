@@ -541,6 +541,9 @@
     {"name": "update_none", "value": "Arcus está actualizado."},
     {"name": "update_failed", "value": "No se pudo buscar actualizaciones. Inténtalo más tarde."},
     {"name": "update_open_failed", "value": "No se pudo abrir el navegador. Página de descarga: github.com/LQME333/ARCUS/releases"},
-    {"name": "settings_checking", "value": "Buscando…"}
+    {"name": "settings_checking", "value": "Buscando…"},
+    {"name": "timed_receive_help_files", "value": "Activa primero el guardado automático. Durante el periodo de recepción, Arcus sigue recibiendo en segundo plano o con la pantalla bloqueada y te avisa de los archivos nuevos."},
+    {"name": "clipboard_share_text", "value": "Para enviar texto, activa antes Sincronizar portapapeles en los dos dispositivos."},
+    {"name": "privacy_summary_files", "value": "Te damos la bienvenida a Arcus. Arcus envía archivos y sincroniza el portapapeles directamente entre dispositivos de tu red local. No necesita cuenta y nunca sube tus archivos ni tu portapapeles a ningún servidor.\n\nPara funcionar, Arcus:\n• usa la red para encontrar dispositivos en la misma Wi-Fi e intercambia con ellos el nombre, el tipo, un identificador aleatorio y la dirección local;\n• lee el texto del portapapeles solo si activas Sincronizar portapapeles y tocas el botón Pegar;\n• solo lee o guarda los archivos e imágenes que elijas;\n• muestra notificaciones de los archivos recibidos.\n\nLee la política de privacidad completa. Toca Aceptar para aceptarla y empezar a usar Arcus."}
 ]
 }

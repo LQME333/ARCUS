@@ -4,6 +4,7 @@ import {
   CHUNK, DeviceInfo, FileInfo, HttpError, MAX_FILES, Offer, Peer, Phase, Prepare, Prepared,
   ReceivedFile, ROOT, Transfer, UPLOAD_CHUNK, UploadReceipt, WRITE_BATCH, readDevice, safeName, text, utf8, validName
 } from '../model/Protocol';
+import { CHAT } from '../common/Edition';
 import { read, write } from '../workers/FileIO';
 import { HttpClient, HttpStream, Request } from './Http';
 import { Tcp } from './Tcp';
@@ -186,7 +187,7 @@ export class FileTransfer {
       id: util.generateRandomUUID(), info: payload.info, count: ids.length,
       firstName: payload.files[ids[0]].fileName, total
     };
-    const conversation = payload.arcusChat === true && payload.info.arcusChat === true;
+    const conversation = CHAT && payload.arcusChat === true && payload.info.arcusChat === true;
     const session: Incoming = {
       offer, host: request.host, files, tokens, saved: new Map<string, number>(), lastUpdate: 0,
       autoSaveDirectory: conversation ? '' : this.events.autoSaveDirectory(), conversation,

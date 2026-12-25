@@ -1,0 +1,37 @@
+Política de privacidad de Arcus
+
+Fecha de entrada en vigor: 25 de diciembre de 2026
+
+Arcus envía archivos y texto del portapapeles directamente entre dispositivos de la misma red Wi-Fi. No necesita cuenta y no incluye anuncios, analítica ni otros componentes de recogida de datos de terceros. Esta política explica qué trata la edición de AppGallery de Arcus, para qué y dónde se guarda.
+
+La edición de AppGallery solo usa tu red local. Nunca se conecta a un servidor de Arcus ni envía nada al desarrollador. El desarrollador no puede ver la información de tu dispositivo, tus archivos ni tu portapapeles.
+
+1. Información que se intercambia en la red local
+Para que los dispositivos se encuentren, Arcus envía y recibe, solo dentro de tu red local: el nombre del dispositivo (puedes cambiarlo en Ajustes), el tipo y modelo, un identificador aleatorio creado por Arcus y la dirección IP local y el puerto. Solo llega a dispositivos de la misma red que usan Arcus.
+Los archivos van directamente de un dispositivo a otro, nunca a través de un servidor. Los archivos entrantes necesitan tu aprobación salvo que actives Guardar automáticamente.
+
+2. Portapapeles
+Arcus solo lee el portapapeles si activas Sincronizar portapapeles (desactivado por defecto) y tocas el botón Pegar del sistema: lee el texto y lo envía a los dispositivos cercanos que también sincronizan. El texto que ellos envían se escribe en el portapapeles de este dispositivo. Puedes desactivarlo cuando quieras.
+
+3. Información guardada en este dispositivo
+Solo en los datos de Arcus en este dispositivo, sin subirse nunca: el nombre y el identificador aleatorio, los archivos recibidos y tus ajustes. Los archivos guardados automáticamente van a la carpeta Arcus de Descargas (o la subcarpeta que elijas), gestionada por el sistema.
+Desliza un archivo recibido hacia la derecha para borrarlo; desinstalar Arcus elimina todos sus datos.
+
+4. Permisos
+• Internet (ohos.permission.INTERNET): encontrar dispositivos y transferir archivos y texto del portapapeles en la red local; no se usa para conectar con servidores de internet. Solo cuando tocas Buscar ahora, el sistema pregunta a AppGallery si hay una versión más reciente de Arcus.
+• Información de red (ohos.permission.GET_NETWORK_INFO): comprobar la conexión Wi-Fi y obtener la dirección local.
+• Ejecución en segundo plano (ohos.permission.KEEP_BACKGROUND_RUNNING): solo mientras hay una transferencia de archivos en curso, durante el periodo de recepción que actives o, en ordenadores, si activas Seguir recibiendo al cerrar la ventana.
+• Ventana siempre visible (ohos.permission.WINDOW_TOPMOST): solo en ordenadores y pantallas grandes, cuando tocas Fijar.
+• Notificaciones: avisan de los archivos recibidos; puedes desactivarlas en los ajustes del sistema.
+Para enviar imágenes o archivos Arcus usa los selectores del sistema y solo ve lo que eliges; una imagen o un vídeo recibido solo se guarda en la Galería cuando tocas el botón Guardar del sistema.
+
+5. Tus derechos
+Todos los datos están en tus dispositivos. Puedes verlos en Arcus, borrarlos (desliza un archivo recibido hacia la derecha, o desinstala), corregir el nombre del dispositivo en Ajustes y retirar tu consentimiento desactivando permisos, la sincronización del portapapeles o el guardado automático, o desinstalando Arcus.
+
+6. Menores
+Arcus no recoge a sabiendas información personal de nadie, tampoco de menores. Los menores deben usarla con el consentimiento de sus padres o tutores.
+
+7. Cambios y contacto
+Si esta política cambia, se actualiza en la app y en la web con una nueva fecha; los cambios importantes vuelven a pedir tu consentimiento.
+Desarrollador: Zhaohui Hu
+Contacto: https://github.com/LQME333/ARCUS/issues

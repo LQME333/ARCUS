@@ -1,0 +1,37 @@
+Arcus Privacy Policy
+
+Effective date: December 25, 2026
+
+Arcus sends files and clipboard text directly between devices on the same Wi-Fi network. It needs no account and contains no ads, analytics or other third-party data collection. This policy explains what the AppGallery edition of Arcus handles, why, and where it is kept.
+
+The AppGallery edition only uses your local network. It never contacts an Arcus server and sends nothing to the developer. The developer cannot see your device information, files or clipboard.
+
+1. Information exchanged on your local network
+So that devices can find each other, Arcus sends and receives, only inside your local network: the device name (you can change it in Settings), the device type and model, a random device ID created by Arcus, and the device's local IP address and port. It only goes to devices on the same network that run Arcus.
+Files go directly from one device to the other, never through a server. Incoming files need your approval unless you turn on Auto-save.
+
+2. Clipboard
+Arcus only reads the clipboard when you turn on Sync clipboard (off by default) and tap the system Paste button: it reads the text and sends it to nearby devices that also sync. Text they send is written to this device's clipboard. You can turn it off at any time.
+
+3. Information kept on this device
+Kept only in Arcus's app data on this device, never uploaded: the device name and random ID, the received files and your settings. Auto-saved files go to the Arcus folder in Downloads (or a subfolder you chose), managed by the system.
+Swipe a received file to the right to delete it; uninstalling Arcus deletes all app data.
+
+4. Permissions
+• Internet (ohos.permission.INTERNET): find devices and transfer files and clipboard text on the local network; not used to reach internet servers. Only when you tap Check now does the system ask AppGallery whether a newer version of Arcus exists.
+• Network information (ohos.permission.GET_NETWORK_INFO): check the Wi-Fi connection and get the local address.
+• Keep running in the background (ohos.permission.KEEP_BACKGROUND_RUNNING): only while a file transfer is in progress, while a receive window you turned on lasts, or, on computers, when you turned on Keep receiving after closing the window.
+• Keep window on top (ohos.permission.WINDOW_TOPMOST): only on computers and large screens, when you tap Pin.
+• Notifications: tell you about received files; you can turn them off in system settings.
+To send pictures or files Arcus uses the system pickers and only sees what you choose; a received picture or video is saved to Gallery only when you tap the system Save button.
+
+5. Your rights
+All data stays on your devices. You can see it in Arcus, delete it (swipe a received file to the right, or uninstall), correct your device name in Settings, and withdraw consent by turning off permissions, clipboard sync or auto-save, or by uninstalling Arcus.
+
+6. Children
+Arcus does not knowingly collect personal information from anyone, including children. Children should use it with a parent's or guardian's consent.
+
+7. Changes and contact
+If this policy changes, it is updated in the app and on the web with a new effective date; important changes ask for your consent again.
+Developer: Zhaohui Hu
+Questions: https://github.com/LQME333/ARCUS/issues

@@ -541,6 +541,9 @@
     {"name": "update_none", "value": "已是最新版本。"},
     {"name": "update_failed", "value": "暂时无法检查更新，请稍后再试。"},
     {"name": "update_open_failed", "value": "无法打开浏览器。下载页面：github.com/LQME333/ARCUS/releases"},
-    {"name": "settings_checking", "value": "正在检查…"}
+    {"name": "settings_checking", "value": "正在检查…"},
+    {"name": "timed_receive_help_files", "value": "需要开启自动保存。在接收时段内，Arcus 切到后台或锁屏后也会继续接收，并在收到文件时通知你。"},
+    {"name": "clipboard_share_text", "value": "要发送文字，请先在两台设备上都开启“同步剪贴板”。"},
+    {"name": "privacy_summary_files", "value": "欢迎使用 Arcus。Arcus 在你的局域网内直接传送文件、同步剪贴板，不需要账号，不会把你的文件或剪贴板内容上传到任何服务器。\n\n为了提供服务，Arcus 会：\n• 使用网络发现同一 Wi-Fi 下的设备，并与它们交换设备名称、设备类型、随机设备标识和局域网地址；\n• 仅在你开启“同步剪贴板”并点击“粘贴”按钮时读取剪贴板中的文字；\n• 只读取或保存你选择的文件和图片；\n• 发送通知，提醒你收到了文件。\n\n请阅读完整的《隐私政策》。点击“同意”即表示你已阅读并同意，然后开始使用 Arcus。"}
 ]
 }

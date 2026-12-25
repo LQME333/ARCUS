@@ -1,4 +1,4 @@
-import { LAN_ONLY } from '../common/Edition';
+import { CHAT, LAN_ONLY } from '../common/Edition';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { display, KeyboardAvoidMode, router, window } from '@kit.ArkUI';
 import { deviceIcon } from '../common/DeviceIcon';
@@ -370,7 +370,7 @@ struct Index {
 
   private showPolicy(): void {
     try {
-      const file = this.service?.string('privacy_file') ?? 'privacy/en.txt';
+      const file = (this.service?.string('privacy_file') ?? 'privacy/en.txt').replace('.txt', CHAT ? '.txt' : '-files.txt');
       const bytes = this.getUIContext().getHostContext()?.resourceManager.getRawFileContentSync(file);
       this.policyText = bytes ? util.TextDecoder.create('utf-8').decodeToString(bytes) : '';
     } catch (_) { this.policyText = ''; }
@@ -383,7 +383,7 @@ struct Index {
       Column({ space: 14 }) {
         Text($r('app.string.privacy_title')).fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
         Scroll() {
-          Text($r('app.string.privacy_summary')).fontSize(15).lineHeight(23).fontColor($r('app.color.ink'))
+          Text(CHAT ? $r('app.string.privacy_summary') : $r('app.string.privacy_summary_files')).fontSize(15).lineHeight(23).fontColor($r('app.color.ink'))
         }
         .constraintSize({ maxHeight: 360 }).scrollBar(BarState.Auto).align(Alignment.Top)
         Button($r('app.string.privacy_read')).buttonStyle(ButtonStyleMode.TEXTUAL)
@@ -646,15 +646,17 @@ struct Index {
           .enabled(peer.online)
           .onClick((): void => this.selectPeer(peer))
 
-        ChatButton({
-          diameter: this.narrowSplit ? 36 : 44, iconSize: this.narrowSplit ? 17 : 20,
-          buttonFill: $r('app.color.card_background'),
-          unread: this.view.unreadChats.includes(peer.info.fingerprint),
-          open: (): void => {
-            this.activePeer = undefined;
-            if (this.view.chatPeer?.info.fingerprint !== peer.info.fingerprint) { this.service?.openChat(peer); }
-          }
-        })
+        if (CHAT) {
+          ChatButton({
+            diameter: this.narrowSplit ? 36 : 44, iconSize: this.narrowSplit ? 17 : 20,
+            buttonFill: $r('app.color.card_background'),
+            unread: this.view.unreadChats.includes(peer.info.fingerprint),
+            open: (): void => {
+              this.activePeer = undefined;
+              if (this.view.chatPeer?.info.fingerprint !== peer.info.fingerprint) { this.service?.openChat(peer); }
+            }
+          })
+        }
       }
       .width('100%')
     }
@@ -665,9 +667,9 @@ struct Index {
       $r('app.color.warm_ink') : $r('app.color.surface_edge') })
   }
 
-  /** Tapping the device itself opens its conversation; sharing from another app still picks a target. */
+  /** Tapping the device itself opens its conversation (without chat, its actions); sharing still picks a target. */
   private openPeer(peer: Peer): void {
-    if (this.view.shared) { this.selectPeer(peer); return; }
+    if (this.view.shared || !CHAT) { this.selectPeer(peer); return; }
     this.activePeer = undefined;
     if (this.view.chatPeer?.info.fingerprint !== peer.info.fingerprint) { this.service?.openChat(peer); }
   }
@@ -905,7 +907,7 @@ struct Index {
         Button($r('app.string.stop_timed_receive')).buttonStyle(ButtonStyleMode.TEXTUAL)
           .onClick((): void => this.service?.endTimedReceive())
       }
-      Text($r('app.string.timed_receive_help')).fontSize(13).fontColor($r('app.color.muted'))
+      Text(CHAT ? $r('app.string.timed_receive_help') : $r('app.string.timed_receive_help_files')).fontSize(13).fontColor($r('app.color.muted'))
         .padding({ left: 12, right: 12 })
       if (!LAN_ONLY && !this.view.desktopTray && canIUse('SystemCapability.Push.PushService')) {
         Button($r('app.string.push_pairing'))

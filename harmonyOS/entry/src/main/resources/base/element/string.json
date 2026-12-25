@@ -541,6 +541,9 @@
     {"name": "update_none", "value": "Arcus is up to date."},
     {"name": "update_failed", "value": "Couldn't check for updates. Try again later."},
     {"name": "update_open_failed", "value": "Couldn't open the browser. Download page: github.com/LQME333/ARCUS/releases"},
-    {"name": "settings_checking", "value": "Checking…"}
+    {"name": "settings_checking", "value": "Checking…"},
+    {"name": "timed_receive_help_files", "value": "Turn on auto-save first. During the receiving period, Arcus keeps receiving in the background or when the screen is locked, and notifies you about new files."},
+    {"name": "clipboard_share_text", "value": "To send text, turn on Sync clipboard on both devices first."},
+    {"name": "privacy_summary_files", "value": "Welcome to Arcus. Arcus sends files and syncs the clipboard directly between devices on your local network. It needs no account and never uploads your files or clipboard to any server.\n\nTo work, Arcus:\n• uses the network to find devices on the same Wi-Fi and exchanges the device name, type, a random ID and the local address with them;\n• reads the text on the clipboard only when you turn on Sync clipboard and tap the Paste button;\n• reads or saves only the files and pictures you choose;\n• shows notifications for received files.\n\nPlease read the full Privacy Policy. Tap Agree to accept it and start using Arcus."}
 ]
 }
