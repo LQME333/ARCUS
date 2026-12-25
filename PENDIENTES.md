@@ -20,4 +20,4 @@
 
 ## 1.0.7
 
-- [ ] **HarmonyOS como punto de acceso:** con el móvil compartiendo su conexión, los demás dispositivos no encuentran Arcus porque su anuncio no sale por el punto de acceso (visto el 25-12 en el Mate 80; la transferencia sí funciona). Corrección escrita en `Discovery.ets` con pruebas simuladas (`harmonyOS/test/hotspot.cjs`). **Falta probarla en el teléfono:** USB conectado, punto de acceso activo y el Mac en él; al reiniciar Arcus deben encontrarse solos. Si el sistema no envía el anuncio por esa red, recorrer `192.168.43.2-254` como hace Android.
+- [x] **HarmonyOS como punto de acceso:** el móvil que comparte su conexión no se anunciaba por ella. Corregido en `Discovery.ets` y probado el 25-12 en el Mate 80: el Mac recibe sus anuncios y se encuentran solos en unos 3 s. Se publica con la 1.0.7.
