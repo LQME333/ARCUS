@@ -45,13 +45,27 @@ const { TMP, REPO, check, sleep, until, port, openPorts, stubs, loaded, load, in
   rt.share({ text: 'hola' });
   rt.chooseShared(rt.state.peers[0]);
   check(await until(() => view.notice === 'clipboard_share_text') && view.shared, 'shared text explains that it needs clipboard sync');
+  // The clipboard also reaches phones and tablets: without chat there is no other way to send text.
+  const reached = async chat => {
+    const { ClipboardChannel } = load('network/ClipboardChannel', t => t.replace(/import \{ CHAT \}.*/, `const CHAT = ${chat};`));
+    const c = new ClipboardChannel(() => info('me', 1), async () => { }), got = [];
+    c.active = c.enabled = true;
+    for (const [id, type] of [['pc', 'desktop'], ['tablet', 'mobile']]) {
+      c.peers.set(id, { info: { ...info(id, 1), deviceType: type }, host: '127.0.0.1', online: true });
+      c.connected.set(id, { send: async () => got.push(id) });
+    }
+    await c.send('hola');
+    return got.join();
+  };
+  check(await reached(false) === 'pc,tablet', 'clipboard: every connected device');
+  check(await reached(true) === 'pc', 'clipboard: only computers in the edition with chat, as before');
   for (const l of ['zh', 'en', 'es']) {
     const text = fs.readFileSync(REPO + `/harmonyOS/entry/src/main/resources/rawfile/privacy/${l}-files.txt`, 'utf8');
     check(text.length > 1000 && !/聊天|消息|对话|LocalSend|messag|mensaj|conversa|chat/i.test(text), 'policy without chat: ' + l);
   }
   for (const d of ['base', 'zh_CN', 'es_ES']) {
     const names = JSON.parse(fs.readFileSync(REPO + `/harmonyOS/entry/src/main/resources/${d}/element/string.json`, 'utf8')).string.map(s => s.name);
-    check(['privacy_summary_files', 'timed_receive_help_files', 'clipboard_share_text'].every(n => names.includes(n)), 'texts: ' + d);
+    check(['privacy_summary_files', 'timed_receive_help_files', 'clipboard_share_text', 'clipboard_no_device'].every(n => names.includes(n)), 'texts: ' + d);
   }
   await rt.http.stop();
   await sleep(50);

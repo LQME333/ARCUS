@@ -1,3 +1,4 @@
+import { CHAT } from '../common/Edition';
 import { socket } from '@kit.NetworkKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { CLIPBOARD_PORT, DeviceInfo, HttpError, Peer, text, utf8 } from '../model/Protocol';
@@ -251,7 +252,8 @@ export class ClipboardChannel {
       const id = entry[0];
       const wire = entry[1];
       if (!this.enabled || !this.active) { break; }
-      if (target ? target !== id : this.peers.get(id)?.info.deviceType !== 'desktop') { continue; }
+      // Without a chat this is the only way to send text, so phones and tablets that sync get it too.
+      if (target ? target !== id : CHAT && this.peers.get(id)?.info.deviceType !== 'desktop') { continue; }
       try {
         await sendFrame(wire, frame.body);
         delivered = true;

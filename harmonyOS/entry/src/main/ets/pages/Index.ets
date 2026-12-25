@@ -697,7 +697,7 @@ struct Index {
       .width('100%')
       if (this.view.clipboard) {
         Row({ space: 12 }) {
-          Text($r('app.string.clipboard_send_button')).fontSize(14)
+          Text(CHAT ? $r('app.string.clipboard_send_button') : $r('app.string.clipboard_send_target')).fontSize(14)
             .fontColor($r('app.color.muted')).layoutWeight(1)
           PasteButton()
             .onClick((_event: ClickEvent, result: PasteButtonOnClickResult): void => {
@@ -1156,7 +1156,7 @@ struct Index {
       Text(peer.info.alias).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
       Button($r('app.string.transfer_send'))
         .onClick((): void => { this.activePeer = undefined; this.service?.chooseFile(peer); })
-      if (this.view.clipboard && peer.info.deviceType === 'desktop') {
+      if (this.view.clipboard && (!CHAT || peer.info.deviceType === 'desktop')) {
         Row({ space: 8 }) {
           Text($r('app.string.clipboard_send_target')).fontSize(14).fontColor($r('app.color.muted'))
           PasteButton().onClick((_event: ClickEvent, result: PasteButtonOnClickResult): void => {

@@ -855,7 +855,7 @@ export class Runtime {
       try {
         const result = await this.clipboard.send(content, target);
         if (result === ClipboardResult.Unavailable) {
-          this.notice('clipboard_no_mac');
+          this.notice(CHAT ? 'clipboard_no_mac' : 'clipboard_no_device');
           return;
         }
         if (result === ClipboardResult.Truncated) { this.notice('clipboard_truncated'); }
