@@ -21,3 +21,9 @@
 ## 1.0.7
 
 - [x] **HarmonyOS como punto de acceso:** el móvil que comparte su conexión no se anunciaba por ella. Corregido en `Discovery.ets` y probado el 25-12 en el Mate 80: el Mac recibe sus anuncios y se encuentran solos en unos 3 s. Se publica con la 1.0.7.
+- [ ] **Vincular Arcus Web escaneando un QR de la página** (pedido el 27-12): hoy el QR lo muestra la app y lo lee el móvil que hará de navegador; en el navegador de un ordenador hay que escribir las 8 cifras. Propuesta, sin permiso de cámara ni lector propio:
+  1. La página pide al servicio un enlace de un solo uso (unos 2 minutos, con límite por dirección) y lo muestra como QR junto al campo del código, que se queda para las versiones anteriores.
+  2. La cámara del móvil lo lee y Android abre Arcus directamente (App Links: `intent-filter` con `autoVerify` y `/.well-known/assetlinks.json` con la huella de la firma de publicación). Si Arcus no está instalado o es anterior, se abre una página que lo explica y ofrece la descarga.
+  3. Arcus pregunta «¿Conectar este navegador?» con su nombre, por ejemplo «Chrome · Windows», y **no conecta nada sin esa confirmación**: un QR ajeno daría a otra persona acceso a los mensajes web del grupo.
+  4. La página pregunta al servicio y entra sola al confirmarse. El enlace deja de servir al usarlo, al caducar o al rechazarlo.
+  - Por comprobar: qué hacen las cámaras de ColorOS y HyperOS con los App Links y el lector de WeChat, que abre su propio navegador. Primero el servicio y la página, después Android. La edición de AppGallery no tiene la función web.
