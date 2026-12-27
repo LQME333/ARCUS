@@ -137,3 +137,7 @@ Arcus emplea UDP y HTTP en el puerto 53317 y TCP en el 53318 para el portapapele
 Si se pierde la respuesta, las dos aplicaciones consultan al receptor antes de dar el archivo por fallido. La comprobación requiere actualizar ambos extremos a 0.3.0 o posterior y recuperar el contacto con el receptor dentro de los reintentos automáticos.
 
 Al arrancar, Arcus limpia los archivos incompletos que reconoce en sus directorios de temporales. Los `.part` sueltos de versiones anteriores se conservan porque su nombre no acredita que los creara Arcus.
+
+## Créditos
+
+La transferencia por red local usa el formato del [protocolo abierto de LocalSend](https://github.com/localsend/protocol) (rutas v2, puerto y descubrimiento). Gracias a sus autores por publicarlo. El código de Arcus es propio; el chat, el portapapeles y el cliente web no forman parte de ese protocolo. Arcus es un proyecto independiente, sin relación con LocalSend, y no se conecta con sus aplicaciones.
