@@ -21,7 +21,7 @@ import android.provider.OpenableColumns;
 
 /** Web device credentials stay in app preferences; chat rows are private to the application. */
 final class WebDevices {
-    private static final String SERVICE = "https://arcus-transfer.arcus-lqme.workers.dev";
+    static final String SERVICE = "https://arcus-transfer.arcus-lqme.workers.dev";
     private final Link link;
     private final Context context;
     /** The visible activity, if any; polling and notifications also run without one during background reception. */
@@ -274,7 +274,7 @@ final class WebDevices {
         active();
         String code=api("code",new JSONObject()).optString("code");
         if(!code.matches("\\d{8}"))throw new IOException(statusText(0,"code"));
-        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("On a computer you can also scan the QR code that Arcus Web shows with this phone's camera.","En un ordenador también puedes escanear con la cámara de este móvil el código QR que muestra Arcus Web.","在电脑上，也可以直接用这台手机的相机扫网页上的二维码。")+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("To connect a computer's browser you can also press the scan button in Arcus and point the camera at the QR code of that page.","Para conectar el navegador de un ordenador también puedes pulsar el botón de escanear de Arcus y apuntar al código QR de esa página.","要连接电脑上的浏览器，也可以点 Arcus 主界面的「扫一扫」，对准网页上的二维码。")+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     /** The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself. Always black on white. */
     private static android.view.View qrView(Context context,String text){

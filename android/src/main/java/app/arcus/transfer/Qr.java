@@ -5,7 +5,8 @@ import java.util.Arrays;
 
 /**
  * A small QR code encoder (byte mode, error correction level M, versions 1–40), so the web pairing link can be
- * shown as a QR code without a library. modules()[y][x] is true for a dark module. Follows ISO/IEC 18004.
+ * shown as a QR code without a library, and the way back for what QrReader finds in a picture. modules()[y][x] is
+ * true for a dark module. Follows ISO/IEC 18004.
  */
 final class Qr {
     private static final int[] ECC_PER_BLOCK = {-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28};
@@ -28,6 +29,14 @@ final class Qr {
             applyMask(mask); // undo
         }
         applyMask(best); drawFormat(best);
+    }
+
+    /** Only the fixed patterns of a version, to know which modules hold data. */
+    private Qr(int version) {
+        size = version * 4 + 17;
+        modules = new boolean[size][size];
+        function = new boolean[size][size];
+        drawFunctionPatterns(version);
     }
 
     /** The modules of the QR code for text, or null if it is too long. */
@@ -238,5 +247,127 @@ final class Qr {
             for (int i = count - 1; i >= 0; i--, length++)
                 if (((value >>> i) & 1) != 0) bytes[length >>> 3] |= (byte) (0x80 >>> (length & 7));
         }
+    }
+
+    // ---- Reading -------------------------------------------------------------------------------------------
+    /**
+     * The text of a QR code from its modules, with up to 15 % of them wrong. Null if it cannot be read, and an empty
+     * text for a code of a kind Arcus never makes (another error correction level or encoding).
+     */
+    static String decode(boolean[][] read) {
+        int size = read.length, version = (size - 17) / 4;
+        if (version < 1 || version > 40 || size != version * 4 + 17) return null;
+        // Both copies of the format must be the same: together they tell the mask with several modules wrong.
+        int first = 0, second = 0;
+        for (int i = 0; i <= 5; i++) first |= at(read, 8, i) << i;
+        first |= at(read, 8, 7) << 6 | at(read, 8, 8) << 7 | at(read, 7, 8) << 8;
+        for (int i = 9; i < 15; i++) first |= at(read, 14 - i, 8) << i;
+        for (int i = 0; i < 8; i++) second |= at(read, size - 1 - i, 8) << i;
+        for (int i = 8; i < 15; i++) second |= at(read, 8, size - 15 + i) << i;
+        int format = -1, lowest = 7;
+        for (int data = 0; data < 32; data++) {
+            int rem = data;
+            for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+            int bits = (data << 10 | rem) ^ 0x5412, wrong = Integer.bitCount(bits ^ first) + Integer.bitCount(bits ^ second);
+            if (wrong < lowest) { lowest = wrong; format = data; }
+        }
+        if (format < 0) return null;
+        if (format >>> 3 != 0) return lowest <= 1 ? "" : null;
+        Qr code = new Qr(version);
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) if (!code.function[y][x]) code.modules[y][x] = read[y][x];
+        code.applyMask(format & 7);
+        byte[] data = correct(version, code.codewords(rawModules(version) / 8));
+        if (data == null) return null;
+        int length = version <= 9 ? data[0] << 4 & 0xF0 | data[1] >>> 4 & 15 : (data[0] << 4 & 0xF0 | data[1] >>> 4 & 15) << 8 | data[1] << 4 & 0xF0 | data[2] >>> 4 & 15;
+        int start = version <= 9 ? 1 : 2;
+        if ((data[0] >>> 4 & 15) != 4 || start + length >= data.length) return "";
+        byte[] text = new byte[length];
+        for (int i = 0; i < length; i++) text[i] = (byte) (data[start + i] << 4 | data[start + i + 1] >>> 4 & 15);
+        return new String(text, StandardCharsets.UTF_8);
+    }
+    private static int at(boolean[][] modules, int x, int y) { return modules[y][x] ? 1 : 0; }
+
+    /** The bytes in the order drawCodewords puts them. */
+    private byte[] codewords(int count) {
+        byte[] data = new byte[count];
+        int i = 0;
+        for (int right = size - 1; right >= 1; right -= 2) {
+            if (right == 6) right = 5;
+            for (int vertical = 0; vertical < size; vertical++)
+                for (int j = 0; j < 2; j++) {
+                    int x = right - j, y = ((right + 1) & 2) == 0 ? size - 1 - vertical : vertical;
+                    if (!function[y][x] && i < count * 8) {
+                        if (modules[y][x]) data[i >>> 3] |= (byte) (0x80 >>> (i & 7));
+                        i++;
+                    }
+                }
+        }
+        return data;
+    }
+    /** Undoes interleave: the data bytes with their errors corrected, or null if there are too many. */
+    private static byte[] correct(int version, byte[] raw) {
+        int blocks = BLOCKS[version], eccLen = ECC_PER_BLOCK[version];
+        int shortBlocks = blocks - raw.length % blocks, shortLen = raw.length / blocks;
+        byte[] result = new byte[dataCodewords(version)];
+        for (int j = 0, k = 0; j < blocks; j++) {
+            int data = shortLen - eccLen + (j < shortBlocks ? 0 : 1);
+            byte[] block = new byte[data + eccLen];
+            for (int i = 0; i < data; i++) block[i] = raw[i * blocks + j - (i == shortLen - eccLen ? shortBlocks : 0)];
+            int ecc = raw.length - eccLen * blocks;
+            for (int i = 0; i < eccLen; i++) block[data + i] = raw[ecc + i * blocks + j];
+            if (!repair(block, eccLen)) return null;
+            System.arraycopy(block, 0, result, k, data);
+            k += data;
+        }
+        return result;
+    }
+    /** Reed–Solomon: Berlekamp–Massey finds the locator of the errors, and Forney's formula their values. */
+    private static boolean repair(byte[] block, int eccLen) {
+        int[] syndromes = new int[eccLen];
+        if (!syndromes(block, syndromes)) return true;
+        int[] locator = new int[eccLen + 1], previous = new int[eccLen + 1];
+        locator[0] = previous[0] = 1;
+        int errors = 0, shift = 1, last = 1;
+        for (int n = 0; n < eccLen; n++) {
+            int difference = syndromes[n];
+            for (int i = 1; i <= errors; i++) difference ^= multiply(locator[i], syndromes[n - i]);
+            if (difference == 0) { shift++; continue; }
+            int[] before = locator.clone();
+            int factor = multiply(difference, inverse(last));
+            for (int i = shift; i <= eccLen; i++) locator[i] ^= multiply(factor, previous[i - shift]);
+            if (2 * errors <= n) { errors = n + 1 - errors; previous = before; last = difference; shift = 1; }
+            else shift++;
+        }
+        if (2 * errors > eccLen) return false;
+        int[] evaluator = new int[eccLen];
+        for (int i = 0; i < eccLen; i++) for (int j = 0; j <= Math.min(i, errors); j++) evaluator[i] ^= multiply(locator[j], syndromes[i - j]);
+        int found = 0;
+        for (int position = 0, power = 1; position < block.length; position++, power = multiply(power, 2)) {
+            int x = inverse(power), sum = 0, top = 0, slope = 0;
+            for (int i = errors; i >= 0; i--) sum = multiply(sum, x) ^ locator[i];
+            if (sum != 0) continue;
+            for (int i = eccLen - 1; i >= 0; i--) top = multiply(top, x) ^ evaluator[i];
+            for (int i = 1, xx = 1; i <= errors; i += 2, xx = multiply(xx, multiply(x, x))) slope ^= multiply(locator[i], xx);
+            if (slope == 0) return false;
+            block[block.length - 1 - position] ^= (byte) multiply(power, multiply(top, inverse(slope)));
+            found++;
+        }
+        return found == errors && !syndromes(block, syndromes);
+    }
+    /** Whether the block has errors. */
+    private static boolean syndromes(byte[] block, int[] result) {
+        boolean wrong = false;
+        for (int i = 0, root = 1; i < result.length; i++, root = multiply(root, 2)) {
+            int sum = 0;
+            for (byte b : block) sum = multiply(sum, root) ^ (b & 0xFF);
+            result[i] = sum;
+            wrong |= sum != 0;
+        }
+        return wrong;
+    }
+    private static int inverse(int value) {
+        int result = 1;
+        for (int i = 0; i < 254; i++) result = multiply(result, value); // the group has 255 elements
+        return result;
     }
 }

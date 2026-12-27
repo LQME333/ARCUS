@@ -129,7 +129,9 @@ public final class Home extends Activity {
     }
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
-    /** The QR code of a browser, scanned with the camera (see LinkOpen). */
+    /** The camera inside Arcus: reads the QR code that Arcus Web shows. */
+    void scan(){startActivityForResult(new Intent(this,Scan.class),4);}
+    /** The QR code of a browser, scanned with the phone's own camera (see LinkOpen). */
     void openFromLink(Intent i){String address=i==null?null:i.getStringExtra("connectLink");if(address==null)return;i.removeExtra("connectLink");web.scanned(address);}
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);if(shared!=null)b.putParcelableArrayList("shared",shared);b.putString("sharedText",sharedText);b.putBoolean("pick",pickConversation);
         // A message holds 4,096 bytes at most; much longer texts would not fit in what Android keeps for a closed screen.
@@ -230,7 +232,9 @@ public final class Home extends Activity {
     }
     void homePage(){
         LinearLayout actions=row();iconAt(actions,icon(R.drawable.arcus_action_settings,t("Settings","Ajustes","设置"),()->{settings=true;draw();}));
-        grow(actions,new View(this));actions.addView(webButton(),new LinearLayout.LayoutParams(-2,dp(44)));gap(actions);
+        grow(actions,new View(this));
+        if(getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)){iconAt(actions,icon(R.drawable.arcus_action_scan,t("Scan QR code","Escanear código QR","扫一扫"),this::scan));gap(actions);}
+        actions.addView(webButton(),new LinearLayout.LayoutParams(-2,dp(44)));gap(actions);
         iconAt(actions,icon(dark?R.drawable.arcus_action_light:R.drawable.arcus_action_dark,t("Change theme","Cambiar tema","切换主题"),()->{link.prefs.edit().putBoolean("dark",!dark).apply();draw();}));add(actions,16);
         sharedCard();
         heading(t("Nearby devices","Dispositivos cercanos","附近的设备"));
@@ -342,6 +346,7 @@ public final class Home extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         File f=exporting;if(req==3){exporting=null;main.post(web::offerSaved);} // also when cancelled: the next one is not this one
         if(result!=RESULT_OK||data==null)return;
+        if(req==4){web.scanned(data.getStringExtra("link"));return;}
         if(req==1){ArrayList<Uri> list=new ArrayList<>();ClipData clip=data.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++)list.add(clip.getItemAt(i).getUri());else if(data.getData()!=null)list.add(data.getData());
             // From a conversation, chosen files wait in the tray above the message field until Send.
             list.removeIf(Objects::isNull);if(list.isEmpty())return;

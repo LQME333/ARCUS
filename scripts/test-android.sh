@@ -79,6 +79,6 @@ run() { # <suite> <class path> [java options…]
   fi
 }
 APP=$TMP/app-tests:$TMP/app-fakes:$JSON:$TMP/app:$TMP/stub.jar
-for suite in LogicTest ShownTest RealTest; do run $suite "$APP" -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote; done
+for suite in LogicTest ShownTest RealTest ScanTest; do run $suite "$APP" -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote; done
 for suite in LinkTest ArcusOnlyTest; do run $suite "$TMP/network:$JSON"; done
 exit $STATUS

@@ -24,6 +24,7 @@
 - [ ] **Vincular Arcus Web escaneando un QR de la página** (pedido el 27-12; programado y probado en el ordenador ese día, falta un móvil real y publicarlo):
   - La página muestra un QR de un solo uso (2 minutos; al escanearlo, otros 2 para responder) junto al código de 8 cifras, que sigue igual. En un móvil, o si el servicio no da el enlace, queda como antes. Los enlaces solo están en la memoria del servicio: abrir la página no gasta escrituras.
   - La cámara del móvil abre Arcus (`LinkOpen`, App Links), que pregunta «¿Conectar este navegador?» con su nombre. **Sin «Conectar» no entra nadie.** Un móvil que no ha usado la función web se registra al aceptar.
+  - Arcus para Android tiene además su propio botón de escanear (`Scan`, `QrReader`), a la izquierda de «Web»: pide la cámara solo al pulsarlo, no guarda ni envía imágenes y no usa ninguna biblioteca. Es el camino más seguro: no depende de la cámara de cada marca.
   - Si el móvil no abre Arcus solo, `/link` ofrece «Abrir Arcus», la descarga, o explica qué hacer en WeChat y en un iPhone.
   - **Orden al publicar:** primero el servicio web (con `/.well-known/assetlinks.json`), después las aplicaciones: Android comprueba ese archivo al instalar o actualizar. Solo vale con la firma de publicación.
   - Por comprobar en la Xiaomi y la OPPO: su cámara, el lector de WeChat, y Arcus abierto, cerrado y sin registrar.
