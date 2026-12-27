@@ -12,7 +12,7 @@ Send files and chat between Android, Windows, Mac and Linux on the same Wi-Fi. F
 - **Sends files directly.** Up to 30 at a time. On the same Wi-Fi they go from one device to the other without passing through a server.
 - **Chats.** Every device has its own conversation, with messages and files together. The history stays on your devices, and it works without Internet.
 - **Shares the clipboard.** Copy on one device and paste on another. It is off until you turn it on.
-- **Reaches devices without Arcus.** Show a QR code or an 8-digit code, and any other phone or computer can join from its browser. The page is in English, Spanish and Chinese.
+- **Reaches devices without Arcus.** Show a QR code or an 8-digit code, and any other phone or computer can join from its browser. On a computer, the page shows its own QR code for Arcus on Android to scan. The page is in English, Spanish and Chinese.
 
 ![A conversation in Arcus with messages and files](docs/images/chat-en.png)
 
