@@ -20,11 +20,26 @@ try{
  ctx=await launch();let page=await ctx.newPage();await page.goto(base);
  assert.equal(await page.locator('header h1').innerText(),'Arcus');
  assert.ok(await page.evaluate(()=>[...document.querySelectorAll('[href],[src]')].every(el=>new URL(el.getAttribute('href')||el.getAttribute('src'),location.href).origin===location.origin)));
- await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'刷新',exact:true}).click()]);
+ await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'Refresh',exact:true}).click()]);
+ // English by default; the choice in the header changes every text at once and is remembered.
+ assert.equal(await page.locator('#language').inputValue(),'en');assert.equal(await page.locator('html').getAttribute('lang'),'en');
+ const texts=()=>page.evaluate(()=>[...document.querySelectorAll('[data-t]')].map(e=>e.textContent).join('|')+[...document.querySelectorAll('[data-label]')].map(e=>e.getAttribute('aria-label')).join('|'));
+ assert.doesNotMatch((await texts()).replace('远程',''),/[一-龥]/);
+ for(const [value,title] of [['zh','配对网页版'],['es','Vincular este navegador']]){
+  await page.locator('#language').selectOption(value);await page.getByText(title,{exact:true}).waitFor();
+  await page.reload();await page.getByText(title,{exact:true}).waitFor();assert.equal(await page.locator('#language').inputValue(),value);
+ }
+ await page.locator('#code').fill('00000000');await page.locator('#pairForm button').click();
+ await page.getByText('El código no es correcto.',{exact:true}).waitFor();
+ await page.locator('#language').selectOption('en');assert.equal(await page.locator('#notice').innerText(),'');
+ // Every language has the same texts with the same number of values, and every answer has both translations.
+ assert.deepEqual(await page.evaluate(()=>{const n=s=>(s.match(/%s/g)||[]).length,bad=[];
+  for(const l of ['zh','es']){for(const k in TEXT.en)if(!TEXT[l][k]||n(TEXT[l][k])!==n(TEXT.en[k]))bad.push(l+':'+k);for(const k in TEXT[l])if(!(k in TEXT.en))bad.push(l+'+'+k)}
+  for(const k in ANSWERS)if(ANSWERS[k].length!==2||ANSWERS[k].some(x=>!x))bad.push(k);return bad}),[]);
  await page.locator('#code').fill(code);await page.locator('#pairForm button').click();
  await page.locator('#draft').fill('browser ping');
- await page.getByRole('button',{name:'刷新',exact:true}).click();
- await page.getByText('已刷新',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByText('Up to date',{exact:true}).waitFor();
  assert.equal(await page.locator('#draft').inputValue(),'browser ping');await page.locator('#compose button').click();
  await page.getByText('browser ping',{exact:true}).waitFor();
  let state=await api('state',{},device.secret);
@@ -36,6 +51,10 @@ try{
  await ctx.close();ctx=await launch();page=await ctx.newPage();await page.setViewportSize({width:390,height:844});await page.goto(base);
  await page.getByRole('button',{name:device.name}).click();await page.getByText('browser ping',{exact:true}).waitFor();await page.getByText('native pong',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ // Nothing in the header leaves the screen, also with a long name and on the narrowest phones.
+ for(const width of [390,360,320]){await page.setViewportSize({width,height:700});await page.evaluate(()=>{document.querySelector('#me').textContent='Huawei Browser · HarmonyOS'});
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('header *')].filter(e=>e.offsetParent&&e.getBoundingClientRect().right>innerWidth).map(e=>e.id||e.tagName)),[]);if(width>370)assert.ok(await page.evaluate(()=>document.querySelector('#me').offsetWidth>40))}
+ await page.reload();await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:device.name}).click();
  assert.equal(await page.locator('#me').innerText(),'Web QA');
  await api('remove',{peer:state.peers[0].id},device.secret);await page.locator('#pair:visible').waitFor();
  assert.equal(await page.evaluate(()=>new Promise(r=>{const q=indexedDB.open('arcus-chat');q.onsuccess=()=>{const g=q.result.transaction('records').objectStore('records').count();g.onsuccess=()=>r(g.result)}})),0);
@@ -49,26 +68,26 @@ try{
  await page.locator('#workspace:visible').waitFor();assert.equal(await page.evaluate(()=>location.hash),'');
  assert.equal((await api('state',{},device.secret)).peers.length,1);
  await page.goto(base+'/#pair='+(await api('code',{},device.secret)).code);
- await page.getByText('这个浏览器已经配对过了。',{exact:true}).waitFor();assert.equal((await api('state',{},device.secret)).peers.length,1);
+ await page.getByText('This browser is already paired.',{exact:true}).waitFor();assert.equal((await api('state',{},device.secret)).peers.length,1);
  // The service cannot be reached: devices and history stay, a plain message shows, and it goes once the service answers.
  await page.setViewportSize({width:1180,height:800});const me=await page.evaluate(()=>JSON.parse(localStorage.getItem('arcus.session')).id);
  await api('send',{id:randomUUID(),to:me,body:'before outage'},device.secret);
  await page.getByText('before outage',{exact:true}).waitFor();
- for(const [fail,message] of [[r=>r.abort('connectionrefused'),'无法连接 Arcus 服务，请检查网络后重试。'],
-   [r=>r.fulfill({status:502,contentType:'text/html',body:'<html>Bad gateway</html>'}),'Arcus 服务暂时不可用（502），请稍后重试。']]){
+ for(const [fail,message] of [[r=>r.abort('connectionrefused'),'Could not reach the Arcus service. Check your connection and try again.'],
+   [r=>r.fulfill({status:502,contentType:'text/html',body:'<html>Bad gateway</html>'}),'The Arcus service is not available right now (502). Try again later.']]){
   await page.route('**/api/**',fail);await page.reload();
   await page.getByText(message,{exact:true}).waitFor();
   await page.getByText('before outage',{exact:true}).waitFor();
   assert.equal(await page.locator('nav button').count(),1);assert.equal(await page.locator('#noDevices').isVisible(),false);
   await page.unroute('**/api/**');
   const body='after outage '+message.length;await api('send',{id:randomUUID(),to:me,body},device.secret);
-  await page.getByRole('button',{name:'刷新',exact:true}).click();
-  await page.getByText(body,{exact:true}).waitFor();assert.equal(await page.locator('#notice').innerText(),'已刷新');
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.getByText(body,{exact:true}).waitFor();assert.equal(await page.locator('#notice').innerText(),'Up to date');
  }
  // The answer to a sent message is lost on the way back: sending again does not make a second copy.
  await page.route('**/api/send',async r=>{await r.fetch();await r.abort('connectionreset')});
  await page.locator('#draft').fill('only once');await page.locator('#compose button').click();
- await page.getByText('无法连接 Arcus 服务，请检查网络后重试。',{exact:true}).waitFor();
+ await page.getByText('Could not reach the Arcus service. Check your connection and try again.',{exact:true}).waitFor();
  await page.unroute('**/api/send');await page.locator('#compose button').click();
  await page.locator('.bubble',{hasText:'only once'}).waitFor();
  assert.equal((await api('state',{},device.secret)).messages.filter(m=>m.body==='only once').length,1);
@@ -76,7 +95,7 @@ try{
  // The same, but the message shows up by itself before sending again: it does not stay in the field.
  await page.route('**/api/send',async r=>{await r.fetch();await r.abort('connectionreset')});
  await page.locator('#draft').fill('arrived anyway');await page.locator('#compose button').click();
- await page.getByText('无法连接 Arcus 服务，请检查网络后重试。',{exact:true}).waitFor();await page.unroute('**/api/send');
+ await page.getByText('Could not reach the Arcus service. Check your connection and try again.',{exact:true}).waitFor();await page.unroute('**/api/send');
  await page.locator('#refresh').click();await page.locator('.bubble',{hasText:'arrived anyway'}).waitFor();
  assert.equal(await page.locator('#draft').inputValue(),'');
  // Holds the next request to a route until let go, to act while it is on its way.
@@ -93,7 +112,7 @@ try{
  let held=await hold('send');
  await page.locator('#file').setInputFiles(files.slice(0,2));await held.started;
  await page.locator('nav button',{hasText:phone.name}).click();await page.locator('#file').setInputFiles(files[2]);
- await held.release();await page.getByText('已发送 3 个文件',{exact:true}).waitFor();await held.end();
+ await held.release();await page.getByText('3 files sent',{exact:true}).waitFor();await held.end();
  const got=async d=>(await api('state',{},d.secret)).messages.filter(m=>m.file&&m.sender===me).map(m=>m.file);
  assert.deepEqual(await got(device),['一 1.bin','二 2.bin']);assert.deepEqual(await got(phone),['三 3.bin']);
  // Files chosen after the last upload, while the list is still being refreshed, are sent as well.
@@ -113,12 +132,12 @@ try{
  const card=page.locator('.file',{hasText:'报告 (1).bin'});await card.waitFor();
  let downloads=0;page.on('download',()=>downloads++);held=await hold('file');
  const waiting=page.waitForEvent('download');await card.click();await card.click();await held.started;
- assert.match(await page.locator('#notice').innerText(),/正在下载 报告/);await held.release();
+ assert.match(await page.locator('#notice').innerText(),/Downloading 报告/);await held.release();
  const saved=await waiting;assert.equal(saved.suggestedFilename(),'报告 (1).bin');assert.ok((await readFile(await saved.path())).equals(content));
  await page.waitForTimeout(300);await held.end();assert.equal(downloads,1);assert.equal(await page.locator('#notice').innerText(),'');
  // A name being changed is not undone by a poll; an old browser without crypto.randomUUID still sends.
  await page.locator('#settings').click();await page.locator('#alias').fill('New name');await page.locator('#alias').blur();
- await page.locator('#refresh').click();await page.getByText('已刷新',{exact:true}).waitFor();
+ await page.locator('#refresh').click();await page.getByText('Up to date',{exact:true}).waitFor();
  assert.equal(await page.locator('#alias').inputValue(),'New name');await page.locator('#settings').click();
  await page.evaluate(()=>{crypto.randomUUID=undefined});await page.locator('#draft').fill('old browser');await page.locator('#compose button').click();
  await page.locator('.bubble',{hasText:'old browser'}).waitFor();

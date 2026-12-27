@@ -22,8 +22,9 @@ header{display:flex;align-items:center;gap:12px}
 header img{border-radius:10px}
 h1{margin:0;font-size:1.5rem;letter-spacing:-.01em}
 h2{margin:0;font-size:1.15rem}
-.header-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
-#me{font-weight:600;color:var(--accent);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 12px;border-radius:999px;background:var(--well)}
+.header-actions{margin-left:auto;min-width:0;display:flex;align-items:center;gap:8px}
+.header-actions>:not(#me){flex:none}
+#me{min-width:0;font-weight:600;color:var(--accent);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 12px;border-radius:999px;background:var(--well)}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 .card{border-radius:22px;padding:22px;background:var(--card);border:1px solid var(--line);box-shadow:0 18px 40px -28px #3a1d5c66;backdrop-filter:blur(18px)}
@@ -141,3 +142,22 @@ li.out .group .row:hover{background:#ffffff24}
   #messages li{max-width:88%}
   #me{max-width:9em}
 }
+
+/* Language */
+.language{position:relative;display:flex;align-items:center;color:var(--accent)}
+.language svg{position:absolute;pointer-events:none}
+.language .arrow{right:11px;width:14px;height:14px;stroke-width:2.4}
+.language .globe{display:none;left:10px}
+#language{appearance:none;-webkit-appearance:none;font:inherit;font-size:.9rem;border:0;border-radius:999px;height:40px;padding:0 30px 0 14px;background:var(--well);color:inherit;cursor:pointer}
+#language:hover{background:var(--well-strong)}
+#language option{color:#281f31;background:#fff}
+/* On phones, next to the name of the device, there is only room for the icon. */
+@media(max-width:700px){
+  .connected{gap:8px}
+  .connected .header-actions{gap:6px}
+  .connected #language{width:40px;padding:0;color:transparent;text-indent:-99px}
+  .connected .language .arrow{display:none}
+  .connected .language .globe{display:block}
+}
+/* The narrowest phones have no room for the name, which the settings show too. */
+@media(max-width:370px){#me{display:none}}

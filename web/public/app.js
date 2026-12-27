@@ -2,15 +2,13 @@
 // Arcus Web: pair this browser with one of your devices, then exchange messages and files with every device in
 // your group. History is kept in this browser (IndexedDB); the service keeps messages and attachments for 7 days.
 const $=s=>document.querySelector(s);
-const REMOVED='这个浏览器已被你的另一台设备移除，需要重新配对。';
 // Network trouble gets a plain message instead of a browser error such as "Failed to fetch", and never an endless wait.
-const OFFLINE='无法连接 Arcus 服务，请检查网络后重试。', SLOW='连接 Arcus 服务超时，请检查网络后重试。', CONNECTING='正在连接 Arcus 服务…';
-const unavailable=status=>`Arcus 服务暂时不可用${status?`（${status}）`:''}，请稍后重试。`;
+const unavailable=status=>t('unavailable',status?(language==='zh'?`（${status}）`:` (${status})`):'');
 /** A readable name for this browser, such as "Chrome · macOS", so it can be told apart in the device lists. */
 function browserName(){
   const ua=navigator.userAgent;
-  const browser=/HuaweiBrowser/.test(ua)?'华为浏览器':/MicroMessenger/.test(ua)?'微信':/QQBrowser/.test(ua)?'QQ 浏览器':/UCBrowser/.test(ua)?'UC 浏览器':
-    /Edg\//.test(ua)?'Edge':/OPR\//.test(ua)?'Opera':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'浏览器';
+  const browser=/HuaweiBrowser/.test(ua)?(language==='zh'?'华为浏览器':'Huawei Browser'):/MicroMessenger/.test(ua)?(language==='zh'?'微信':'WeChat'):/QQBrowser/.test(ua)?(language==='zh'?'QQ 浏览器':'QQ Browser'):/UCBrowser/.test(ua)?(language==='zh'?'UC 浏览器':'UC Browser'):
+    /Edg\//.test(ua)?'Edge':/OPR\//.test(ua)?'Opera':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':t('browser');
   const system=/HarmonyOS|OpenHarmony/.test(ua)?'HarmonyOS':/Android/.test(ua)?'Android':/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)?'iPad':
     /Windows/.test(ua)?'Windows':/Mac OS X|Macintosh/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'';
   return system?browser+' · '+system:browser;
@@ -30,7 +28,7 @@ async function records(batch){
     tx.oncomplete=()=>resolve(result);tx.onerror=tx.onabort=()=>reject(tx.error);
   });
 }
-function display(){const connected=!!session;$('#pair').hidden=connected;$('#settings').hidden=!connected;$('#me').hidden=!connected;$('#workspace').hidden=!connected||!$('#prefs').hidden}
+function display(){const connected=!!session;$('header').classList.toggle('connected',connected);$('#pair').hidden=connected;$('#settings').hidden=!connected;$('#me').hidden=!connected;$('#workspace').hidden=!connected||!$('#prefs').hidden}
 function error(e){$('#notice').textContent=e.message}
 // form.requestSubmit() needs Safari 16 / iOS 16; older phones get the same submit event dispatched by hand.
 const submit=form=>form.requestSubmit?form.requestSubmit():form.dispatchEvent(new Event('submit',{cancelable:true}));
@@ -42,8 +40,8 @@ async function api(path,body={},progress){
   const control=new AbortController();let timer=setTimeout(()=>control.abort(),20000);
   try{
     const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body),signal:control.signal});
-    if(response.status===401){await reset();throw Error(REMOVED)}
-    if(!response.ok){let message;try{message=(await response.json()).error}catch{}throw Object.assign(Error(message||unavailable(response.status)),{network:!message||response.status>=500,status:response.status})}
+    if(response.status===401){await reset();throw Error(t('unpaired'))}
+    if(!response.ok){let message;try{message=(await response.json()).error}catch{}throw Object.assign(Error(message?answer(message):unavailable(response.status)),{network:!message||response.status>=500,status:response.status})}
     if(path==='file'){
       const reader=response.body.getReader(),parts=[];let received=0;
       for(;;){
@@ -55,8 +53,8 @@ async function api(path,body={},progress){
     }
     return await response.json();
   }catch(e){
-    if(control.signal.aborted)throw Object.assign(Error(SLOW),{network:true});
-    if(e instanceof TypeError)throw Object.assign(Error(OFFLINE),{network:true});
+    if(control.signal.aborted)throw Object.assign(Error(t('slow')),{network:true});
+    if(e instanceof TypeError)throw Object.assign(Error(t('offline')),{network:true});
     if(e instanceof SyntaxError)throw Object.assign(Error(unavailable()),{network:true});
     throw e;
   }finally{clearTimeout(timer)}
@@ -102,25 +100,26 @@ function icon(name){
 function element(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e}
 function ago(ms){
   const minutes=Math.round((Date.now()-ms)/60000);
-  if(minutes<1)return '刚刚在线';if(minutes<60)return minutes+' 分钟前在线';
-  const hours=Math.round(minutes/60);if(hours<24)return hours+' 小时前在线';
-  const days=Math.round(hours/24);return days<30?days+' 天前在线':'很久没有上线';
+  if(minutes<1)return t('just_now');if(minutes<60)return t('minutes',minutes);
+  const hours=Math.round(minutes/60);if(hours<24)return t('hours',hours);
+  const days=Math.round(hours/24);return days<30?t('days',days):t('long_ago');
 }
-const status=p=>p.online?'在线':p.seen?ago(p.seen):'';
-const timeText=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+const status=p=>p.online?t('online'):p.seen?ago(p.seen):'';
+const locale=()=>language==='zh'?'zh-CN':language;
+const timeText=date=>new Intl.DateTimeFormat(locale(),{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
 function dayText(date){
   const today=new Date();today.setHours(0,0,0,0);
   const day=new Date(date);day.setHours(0,0,0,0);
   const diff=Math.round((today-day)/86400000);
-  if(diff===0)return '今天';if(diff===1)return '昨天';
-  return day.getFullYear()===today.getFullYear()?`${day.getMonth()+1}月${day.getDate()}日`:`${day.getFullYear()}年${day.getMonth()+1}月${day.getDate()}日`;
+  if(diff===0)return t('today');if(diff===1)return t('yesterday');
+  return new Intl.DateTimeFormat(locale(),{month:'long',day:'numeric',...(day.getFullYear()===today.getFullYear()?{}:{year:'numeric'})}).format(day);
 }
 function size(bytes){
   if(!bytes)return '';if(bytes<1024)return bytes+' B';
   if(bytes<1048576)return (bytes/1024).toFixed(bytes<10240?1:0)+' KB';
   return (bytes/1048576).toFixed(bytes<10485760?1:0)+' MB';
 }
-const sorted=()=>[...peers].sort((a,b)=>(b.online-a.online)||a.name.localeCompare(b.name,'zh')||a.id.localeCompare(b.id));
+const sorted=()=>[...peers].sort((a,b)=>(b.online-a.online)||a.name.localeCompare(b.name,locale())||a.id.localeCompare(b.id));
 
 // Unread: the newest incoming message each conversation has shown, remembered per browser identity.
 let read=JSON.parse(localStorage.getItem('arcus.read')||'{}');
@@ -141,7 +140,7 @@ function devices(){
     const badge=element('span','device-icon'+(p.online?' on':''));badge.append(icon(p.type));
     const text=element('span','device-text');text.append(element('span','device-name',p.name),element('span','device-status',status(p)));
     b.append(badge,text);
-    if((p.id!==peer||!chatShown())&&unread(p.id)){const dot=element('span','unread');dot.title='有新消息';b.append(dot)}
+    if((p.id!==peer||!chatShown())&&unread(p.id)){const dot=element('span','unread');dot.title=t('new_messages');b.append(dot)}
     b.setAttribute('aria-current',String(p.id===peer));
     b.onclick=()=>{if(peer!==p.id)$('#messages').replaceChildren();peer=p.id;$('#workspace').classList.add('opened');devices();draw(true).catch(error)};
     nav.append(b);
@@ -149,7 +148,7 @@ function devices(){
 }
 function head(){
   const target=peers.find(x=>x.id===peer);
-  $('#title').textContent=target?.name||'选择设备';
+  $('#title').textContent=target?.name||t('choose');
   $('#status').textContent=target?status(target):'';
   const badge=$('#chatIcon');badge.replaceChildren();badge.className='device-icon'+(target?.online?' on':'');
   if(target)badge.append(icon(target.type));
@@ -176,29 +175,29 @@ const saving=new Set();
 async function download(m){
   if(saving.has(m.seq))return;
   saving.add(m.seq);let note='';
-  const progress=n=>{if($('#notice').textContent===note||!note)$('#notice').textContent=note=`正在下载 ${m.file}…${n&&m.size?` ${Math.min(100,Math.round(n/m.size*100))}%`:''}`};
+  const progress=n=>{if($('#notice').textContent===note||!note)$('#notice').textContent=note=t('downloading',m.file)+(n&&m.size?` ${Math.min(100,Math.round(n/m.size*100))}%`:'')};
   try{
     let url=thumbs.get(m.seq)?.url;
     if(!url){progress(0);url=URL.createObjectURL(await api('file',{seq:m.seq},progress))}
     const a=document.createElement('a');a.href=url;a.download=m.file;a.click();
     // Some mobile browsers read the file a while after the click.
     if(!thumbs.has(m.seq))setTimeout(()=>URL.revokeObjectURL(url),60000);
-    if(IN_APP)$('#notice').textContent='如果没有开始下载：当前应用的内置浏览器不支持保存附件，请在系统浏览器中打开 Arcus 网页版并重新配对。';
+    if(IN_APP)$('#notice').textContent=t('in_app');
     else if($('#notice').textContent===note)$('#notice').textContent='';
   }catch(e){error(e)}finally{saving.delete(m.seq)}
 }
 function fileCard(m,note){
   const b=element('button','file');b.type='button';
-  const text=element('span');text.append(element('b',null,m.file),element('small',null,note||[size(m.size),'点击下载'].filter(Boolean).join(' · ')));
+  const text=element('span');text.append(element('b',null,m.file),element('small',null,note||[size(m.size),t('download')].filter(Boolean).join(' · ')));
   b.append(icon('file'),text);b.onclick=()=>download(m);return b;
 }
 function attachment(m){
   if(!IMAGE.test(m.file)||(m.size||0)>8388608)return fileCard(m);
-  const b=element('button','thumb');b.type='button';b.title=m.file;b.setAttribute('aria-label','下载 '+m.file);
+  const b=element('button','thumb');b.type='button';b.title=m.file;b.setAttribute('aria-label',t('download_file',m.file));
   const img=document.createElement('img');img.alt=m.file;b.append(img);b.onclick=()=>download(m);
   // A thumbnail that finishes loading near the bottom keeps the conversation scrolled to the end.
   img.onload=()=>{const list=$('#messages');if(list.scrollHeight-list.scrollTop-list.clientHeight<img.clientHeight+120)list.scrollTop=list.scrollHeight};
-  picture(img,m,()=>{if(b.isConnected)b.replaceWith(fileCard(m,'附件已过期（服务器只保留 7 天）'))});
+  picture(img,m,()=>{if(b.isConnected)b.replaceWith(fileCard(m,t('expired_file')))});
   return b;
 }
 function picture(img,m,expired){
@@ -224,7 +223,7 @@ function groupCard(files){
   const key=files[0].seq, card=element('div','group'+(opened.has(key)?' open':''));
   const head=element('button','group-head');head.type='button';
   const tiles=element('span','tiles');files.slice(0,4).forEach((m,i)=>tiles.append(tile(m,i===3?files.length-4:0)));
-  const line=element('span','line');line.append(element('b',null,files.length+' 个文件 · '+size(files.reduce((n,m)=>n+(m.size||0),0))),element('i','chevron'));
+  const line=element('span','line');line.append(element('b',null,t('files',files.length)+' · '+size(files.reduce((n,m)=>n+(m.size||0),0))),element('i','chevron'));
   head.append(tiles,line);
   const rows=element('div','rows'),list=element('div','list');rows.append(list);
   const fill=()=>{if(list.childElementCount)return;for(const m of files){
@@ -252,11 +251,11 @@ async function draw(jump){
     const date=new Date(m.date||Date.now()), key=date.toDateString();
     if(key!==day){day=key;nodes.push(element('li','day',dayText(date)))}
     const li=element('li',m.sender===session.id?'out':'in');
-    if(batch){i=end;li.append(groupCard(batch),element('span','time',timeText.format(new Date(batch[batch.length-1].date||Date.now()))));nodes.push(li);continue}
-    li.append(m.file?attachment(m):element('div','bubble',m.body),element('span','time',timeText.format(date)));
+    if(batch){i=end;li.append(groupCard(batch),element('span','time',timeText(new Date(batch[batch.length-1].date||Date.now()))));nodes.push(li);continue}
+    li.append(m.file?attachment(m):element('div','bubble',m.body),element('span','time',timeText(date)));
     nodes.push(li);
   }
-  if(!conversation.length&&peers.some(x=>x.id===peer))nodes.push(element('li','empty-chat','还没有消息。发一条试试，或者把文件拖到这里。'));
+  if(!conversation.length&&peers.some(x=>x.id===peer))nodes.push(element('li','empty-chat',t('empty_chat')));
   const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;
   list.replaceChildren(...nodes);
   if(jump||atBottom)list.scrollTop=list.scrollHeight;
@@ -297,12 +296,12 @@ let trouble='';
 function sync(){
   if(!session)return Promise.resolve(false);
   if(!pendingSync){
-    const slow=setTimeout(()=>{if(!$('#notice').textContent)$('#notice').textContent=CONNECTING},2000);
+    const slow=setTimeout(()=>{if(!$('#notice').textContent)$('#notice').textContent=t('connecting')},2000);
     pendingSync=updateState().then(()=>{
-      if([trouble,CONNECTING].includes($('#notice').textContent))$('#notice').textContent='';
+      if([trouble,t('connecting')].includes($('#notice').textContent))$('#notice').textContent='';
       trouble='';return true;
     }).catch(e=>{
-      if($('#notice').textContent===CONNECTING)$('#notice').textContent='';
+      if($('#notice').textContent===t('connecting'))$('#notice').textContent='';
       error(e);if(e.network)trouble=e.message;return false;
     }).finally(()=>{clearTimeout(slow);pendingSync=null});
   }
@@ -318,37 +317,37 @@ function upload(body,name){
     x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('Authorization','Bearer '+session.secret);
     // Give up when nothing moves for a minute, however long the whole upload takes on a slow connection.
     let stall=0;const wait=()=>{clearTimeout(stall);stall=setTimeout(()=>x.abort(),60000)};
-    x.upload.onprogress=e=>{wait();if(e.lengthComputable)$('#notice').textContent=`正在发送 ${name}… ${Math.round(e.loaded/e.total*100)}%`};
+    x.upload.onprogress=e=>{wait();if(e.lengthComputable)$('#notice').textContent=`${t('sending',name)} ${Math.round(e.loaded/e.total*100)}%`};
     x.onload=()=>{let data={};try{data=JSON.parse(x.responseText)}catch{}
-      if(x.status>=200&&x.status<300)resolve(data);else if(x.status===401){reset();reject(Error(REMOVED))}else reject(Error(data.error||unavailable(x.status)))};
-    x.onerror=()=>reject(Error(OFFLINE));
-    x.onabort=()=>reject(Error(SLOW));
+      if(x.status>=200&&x.status<300)resolve(data);else if(x.status===401){reset();reject(Error(t('unpaired')))}else reject(Error(data.error?answer(data.error):unavailable(x.status)))};
+    x.onerror=()=>reject(Error(t('offline')));
+    x.onabort=()=>reject(Error(t('slow')));
     x.onloadend=()=>clearTimeout(stall);
     wait();x.send(JSON.stringify(body));
   });
 }
-const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(Error('无法读取文件（文件夹不能发送）'));r.readAsDataURL(file)});
+const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(Error(t('unreadable')));r.readAsDataURL(file)});
 // Every file keeps the device it was chosen for, whatever conversation is open when its turn comes. Files chosen while
 // others are being sent wait in line.
 const outbox=[];
 let sending=false;
 async function sendFiles(files){
   const list=[...files];$('#file').value='';if(!list.length||!peer)return;
-  const big=list.find(f=>f.size>LIMIT);if(big){error(Error(`「${big.name}」超过 32 MB，网页版无法发送`));return}
+  const big=list.find(f=>f.size>LIMIT);if(big){error(Error(t('too_big',big.name)));return}
   for(const file of list)outbox.push({file,to:peer});
   if(sending)return;
   sending=true;let sent=0,name='',failed=false;
   try{
     while(outbox.length){
       const {file,to}=outbox.shift();name=file.name;active();
-      const data=await base64(file);if(!session)throw Error(REMOVED);
+      const data=await base64(file);if(!session)throw Error(t('unpaired'));
       await upload({to,id:uuid(),body:'',file:name,data},name);sent++;
     }
-    $('#notice').textContent=sent>1?`已发送 ${sent} 个文件`:'';
+    $('#notice').textContent=sent>1?t('sent',sent):'';
   }catch(e){
     failed=true;
     const left=outbox.length;outbox.length=0;
-    error(Error(session?`「${name}」没有发送：${e.message}${left?`（后面的 ${left} 个文件也没有发送）`:''}`:REMOVED));
+    error(Error(session?t('not_sent',name,e.message)+(left?t('not_sent_rest',left):''):t('unpaired')));
   }finally{sending=false}
   // Only now: files chosen during this request start their own upload instead of waiting in a line nobody serves.
   if(!failed)try{await sync()}catch(e){error(e)}
@@ -384,7 +383,7 @@ $('#chat').addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault()
 $('#refresh').onclick=async () => {
   if(!session){location.reload();return}
   const refresh=$('#refresh');refresh.disabled=true;refresh.setAttribute('aria-busy','true');
-  try{if(await sync())$('#notice').textContent='已刷新'}
+  try{if(await sync())$('#notice').textContent=t('refreshed')}
   finally{refresh.disabled=false;refresh.removeAttribute('aria-busy')}
 };
 $('#pairForm').onsubmit=async e=>{
@@ -400,27 +399,36 @@ function pairFromLink(){
   const linked=/^#pair=(\d{8})$/.exec(location.hash)?.[1];
   if(!linked)return;
   history.replaceState(null,'',location.pathname+location.search);
-  if(session)$('#notice').textContent='这个浏览器已经配对过了。';
+  if(session)$('#notice').textContent=t('already');
   else{$('#code').value=linked;submit($('#pairForm'))}
 }
 pairFromLink();addEventListener('hashchange',pairFromLink);
 function closeSettings(){$('#prefs').hidden=true;display();draw(true).catch(error)}
 $('#settings').onclick=()=>{if($('#prefs').hidden){$('#prefs').hidden=false;display()}else closeSettings()};
-$('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();closeSettings();$('#notice').textContent='设备名称已保存'}catch(e){error(e)}};
+$('#names').onsubmit=async e=>{e.preventDefault();try{await api('rename',{name:$('#alias').value});$('#me').textContent=$('#alias').value.trim();closeSettings();$('#notice').textContent=t('name_saved')}catch(e){error(e)}};
 $('#leave').onclick=async()=>{
-  if(!confirm('删除此浏览器？\n\n它会从你所有设备的列表中消失，服务器上它的消息和附件也会一并删除。'))return;
-  if(!confirm('再次确认：删除后无法恢复。之后这个浏览器需要新的配对码才能再次使用。'))return;
+  if(!confirm(t('leave_1')))return;
+  if(!confirm(t('leave_2')))return;
   const leave=$('#leave');leave.disabled=true;
-  try{await api('leave');await reset();$('#notice').textContent='此浏览器已删除'}catch(e){error(e)}finally{leave.disabled=false}
+  try{await api('leave');await reset();$('#notice').textContent=t('left')}catch(e){error(e)}finally{leave.disabled=false}
 };
 // Devices that have not been online for a week (an old identity after a reinstall, a retired computer) can be removed.
 $('#remove').onclick=async()=>{
   const target=peers.find(x=>x.id===peer);if(!target)return;
-  const since=target.seen?ago(target.seen):'没有在线记录';
-  if(!confirm(`移除「${target.name}」？\n\n状态：${since}。移除后它会从你所有设备的列表中消失，和它之间的消息也会删除。\n如果它其实还在用，在它的 Arcus 里点「远程」就能重新加入。`))return;
-  try{await api('remove',{peer:target.id});peer='';$('#notice').textContent=`已移除「${target.name}」`;await sync();devices();await draw(true)}catch(e){error(e)}
+  const since=target.seen?ago(target.seen):t('never_seen');
+  if(!confirm(t('remove_ask',target.name,since)))return;
+  try{await api('remove',{peer:target.id});peer='';$('#notice').textContent=t('removed',target.name);await sync();devices();await draw(true)}catch(e){error(e)}
 };
 $('#back').onclick=()=>{$('#workspace').classList.remove('opened');devices()};
+
+// The language can be changed at any time, also while a conversation is open or a message is being written.
+$('#language').value=language;translate();head();
+$('#language').onchange=()=>{
+  language=$('#language').value;try{localStorage.setItem('arcus.language',language)}catch{}
+  // A message of the previous language would stay on screen: the next request shows it again if it still applies.
+  $('#notice').textContent='';trouble='';translate();head();
+  if(session){devices();draw().catch(error)}
+};
 
 // Start with what this browser already has (devices and history), then ask the service.
 display();

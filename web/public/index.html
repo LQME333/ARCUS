@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Arcus</title>
 <link rel="icon" href="/arcus.png">
 <link rel="stylesheet" href="/style.css">
+<script defer src="/lang.js"></script>
 <script defer src="/app.js"></script>
 
 <header>
@@ -13,60 +14,69 @@
   <h1>Arcus</h1>
   <div class="header-actions">
     <span id="me" hidden></span>
-    <button type="button" id="settings" class="icon" hidden aria-label="设置" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.8 7.8 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.8 7.8 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.8 7.8 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.8 7.8 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
-    <button type="button" id="refresh" class="icon" aria-label="刷新" title="刷新"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+    <span class="language">
+      <select id="language" data-label="language" aria-label="Language" title="Language">
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+        <option value="es">Español</option>
+      </select>
+      <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      <svg class="globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+    </span>
+    <button type="button" id="settings" class="icon" hidden data-label="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.8 7.8 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.8 7.8 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.8 7.8 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.8 7.8 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
+    <button type="button" id="refresh" class="icon" data-label="refresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
   </div>
 </header>
 
 <main>
   <section id="pair" class="card">
     <div class="pair-art" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div>
-    <h2>配对网页版</h2>
+    <h2 data-t="pair_title">Pair this browser</h2>
     <ol class="steps">
-      <li>在电脑或手机的 Arcus 里点「远程」。</li>
-      <li>用手机扫那台设备上的二维码，或在这里输入 8 位配对码。</li>
-      <li>之后这个浏览器就能和你的设备互发消息和文件。</li>
+      <li data-t="pair_1">In Arcus on your computer or phone, press “Web” (“远程” in Chinese).</li>
+      <li data-t="pair_2">Scan the QR code it shows with your phone, or type the 8-digit code here.</li>
+      <li data-t="pair_3">This browser can then exchange messages and files with your devices.</li>
     </ol>
     <form id="pairForm">
-      <label for="code">配对码</label>
+      <label for="code" data-t="code">Pairing code</label>
       <input id="code" inputmode="numeric" pattern="[0-9]{4}\s?[0-9]{4}" maxlength="9" autocomplete="one-time-code" placeholder="12345678" required>
-      <button class="primary">配对</button>
+      <button class="primary" data-t="pair">Pair</button>
     </form>
-    <p class="hint">没有 Arcus？在 arcus-site.arcus-lqme.workers.dev 免费下载 Mac、Windows、Linux 和安卓版。附件在服务器上保留 7 天。</p>
+    <p class="hint" data-t="hint">Don’t have Arcus? Get it free for Mac, Windows, Linux and Android at arcus-site.arcus-lqme.workers.dev. Files stay on the server for 7 days.</p>
   </section>
 
   <section id="prefs" class="card" hidden>
-    <h2>本浏览器</h2>
+    <h2 data-t="this_browser">This browser</h2>
     <form id="names">
-      <label for="alias">设备名称</label>
+      <label for="alias" data-t="device_name">Device name</label>
       <input id="alias" maxlength="64" required>
-      <button class="primary">保存</button>
+      <button class="primary" data-t="save">Save</button>
     </form>
     <div class="danger">
-      <p>删除后，这个浏览器会从你所有设备的列表中消失，服务器上它的消息和附件也会一并删除。</p>
-      <button type="button" id="leave">删除此浏览器</button>
+      <p data-t="leave_text">Deleting it removes this browser from the list on all your devices, together with its messages and files on the server.</p>
+      <button type="button" id="leave" data-t="leave">Delete this browser</button>
     </div>
   </section>
 
   <div id="workspace" hidden>
     <section id="devices" class="card">
-      <h2>我的设备</h2>
+      <h2 data-t="my_devices">My devices</h2>
       <nav></nav>
-      <p class="empty" id="noDevices" hidden>还没有设备。在 Arcus 里点「远程」并用配对码加入。</p>
+      <p class="empty" id="noDevices" hidden data-t="no_devices">No devices yet. In Arcus, press “Web” and join with the pairing code.</p>
     </section>
     <section id="chat" class="card">
       <div class="chat-head">
-        <button type="button" id="back" class="icon" aria-label="返回设备列表"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button type="button" id="back" class="icon" data-label="back" aria-label="Back to devices"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
         <span class="device-icon" id="chatIcon" aria-hidden="true"></span>
-        <div class="chat-title"><h2 id="title">选择设备</h2><span id="status"></span></div>
-        <button type="button" id="remove" class="icon" hidden aria-label="移除此设备" title="移除此设备"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
+        <div class="chat-title"><h2 id="title">Choose a device</h2><span id="status"></span></div>
+        <button type="button" id="remove" class="icon" hidden data-label="remove" aria-label="Remove this device" title="Remove this device"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
       </div>
       <ol id="messages" aria-live="polite"></ol>
-      <div id="drop" hidden><div>松开即可发送</div></div>
+      <div id="drop" hidden><div data-t="drop">Drop to send</div></div>
       <form id="compose" hidden>
-        <label class="attach" title="发送文件" aria-label="发送文件"><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg><input id="file" type="file" multiple aria-label="发送文件"></label>
-        <textarea id="draft" rows="1" placeholder="输入消息，回车发送" aria-label="输入消息"></textarea>
-        <button>发送</button>
+        <label class="attach" data-label="send_file" aria-label="Send files" title="Send files"><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg><input id="file" type="file" multiple data-label="send_file" aria-label="Send files"></label>
+        <textarea id="draft" rows="1" data-hint="type_message" data-label="message" placeholder="Message" aria-label="Message"></textarea>
+        <button data-t="send">Send</button>
       </form>
     </section>
   </div>
