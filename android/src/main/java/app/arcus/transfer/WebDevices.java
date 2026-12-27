@@ -229,9 +229,13 @@ final class WebDevices {
     void scanned(String address){
         String code=linkIn(address);
         if(code==null){error(new IOException(statusText(400,"scan")));return;}
-        connecting();
+        // Only when the answer takes a while, and gone when the question comes: it would cover its text.
+        Toast wait=Toast.makeText(context,connectingText(),Toast.LENGTH_LONG);Runnable slow=wait::show;
+        main.postDelayed(slow,1200);
         submit(()->{
-            String name=browser(request("scan",new JSONObject().put("link",code),"").optString("name"));
+            String name;
+            try{name=browser(request("scan",new JSONObject().put("link",code),"").optString("name"));}
+            finally{main.removeCallbacks(slow);main.post(wait::cancel);}
             main.post(()->{
                 Home h=home;if(h==null||h.isDestroyed())return;
                 if(asking!=null)asking.dismiss();
@@ -263,8 +267,9 @@ final class WebDevices {
     private void issue(){connecting();submit(this::showCode);}
     /** Where the service is slow or blocked the answer can take up to half a minute: say that something is happening. */
     private void connecting(){
-        Home h=home;if(h!=null&&!h.isDestroyed())h.toast(link.tr("Connecting to the Arcus service…","Conectando con el servicio Arcus…","正在连接 Arcus 服务…"));
+        Home h=home;if(h!=null&&!h.isDestroyed())h.toast(connectingText());
     }
+    private String connectingText(){return link.tr("Connecting to the Arcus service…","Conectando con el servicio Arcus…","正在连接 Arcus 服务…");}
     private void showCode()throws Exception{
         active();
         String code=api("code",new JSONObject()).optString("code");
