@@ -197,7 +197,7 @@ footer { display: flex; align-items: center; justify-content: center; gap: 10px;
   .set.wides { grid-template-columns: 1fr; }
   .set.wides figure:first-child { grid-row: auto; }
   .set.web { grid-template-columns: 1fr; }
-  .switch button { padding: 8px 14px; }
+  .switch button { padding: 8px min(14px, 2.4vw); }
   .features { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {

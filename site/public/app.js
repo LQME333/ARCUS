@@ -1,13 +1,35 @@
 'use strict';
 // Download page: language switch, suggested platform and reveal-on-scroll.
 const strings = {
+  zh: {
+    nav_download: '下载', nav_screens: '截图', nav_features: '功能', nav_faq: '常见问题',
+    hero_title: '在你的设备之间，<br>直接传文件。', hero_text: '同一个 Wi-Fi 下自动发现彼此，不用账号、不用数据线，也不经过云端。', cta_download: '免费下载', cta_web: '打开网页版',
+    hero_meta: '版本 1.0.6，支持 macOS、Windows、Linux、Android、HarmonyOS 和网页版。', alt_pc: '电脑上的 Arcus：附近的设备和已接收的文件', alt_tablet: '平板上的 Arcus', alt_phone: '手机上的 Arcus：Mac、Windows、Linux 和安卓设备都在线',
+    shots_title: '每台设备上都是同一个 Arcus', shots_lead: '手机、平板和电脑用同一套界面，换设备不用重新学。', tab_phone: '手机', tab_tablet: '平板',
+    tab_pc: '电脑', cap_phone_devices: '同一个 Wi‑Fi 里的 Mac、Windows、Linux 和安卓设备自动出现。', cap_phone_chat: '给自己的电脑发消息，照片和文件一起发。', cap_tablet_home: '左边是附近的设备，右边是收到的文件。',
+    cap_tablet_chat: '大屏上聊天，图片直接预览。', cap_dark: '跟随系统切换深色模式。', cap_pc_desktop: '在电脑上以小窗运行，可以固定在最前面。', cap_pc_chat: '收发消息和附件，记录保存在本机。',
+    tab_web: '网页版', step_web_code: '在电脑或手机的 Arcus 里点「远程」，拿到 8 位配对码。', step_web_pair: '在 Chrome、Safari 等浏览器打开网页版，输入配对码。', step_web_chat: '配对后，浏览器和你的设备就能互发消息、照片和文件。',
+    alt_phone_devices: '手机上的 Arcus 设备列表：Linux 笔记本、MacBook Air、Windows 台式机和安卓手机都在线', alt_phone_chat: '手机上的 Arcus 聊天：收到一张海边日落的照片和一个文件', alt_tablet_home: '平板上的 Arcus：左边是附近的设备，右边是已接收的文件', alt_tablet_chat: '平板上的 Arcus 聊天，图片直接显示预览',
+    alt_tablet_dark: '平板上深色模式的 Arcus', alt_pc_desktop: '电脑桌面上的 Arcus 小窗：附近的设备和已接收的文件', alt_pc_chat: '电脑上的 Arcus 聊天，包含照片和文件', alt_pc_dark: '电脑上深色模式的 Arcus',
+    alt_web_code: 'Arcus 的「远程」窗口，显示网页版网址和 8 位配对码 4791 3062', alt_web_pair: '浏览器里的 Arcus 网页版配对页，已输入配对码', alt_web_chat: '浏览器里的 Arcus 网页版，正在和手机聊天并收到一张照片', dl_title: '下载 Arcus',
+    privacy: '隐私政策', dl_github: '也可以在 <a href="https://github.com/LQME333/ARCUS/releases/latest">GitHub</a> 下载所有安装包，或查看源代码。', dl_lead: '1.0.6 正式版，免费使用。所有平台之间都能互传文件和聊天。', req_mac: 'Apple 芯片 · macOS 26 或更高',
+    note_mac: '首次打开如被拦截：系统设置 → 隐私与安全性 → 仍要打开。', req_android: 'Android 10 或更高', note_android: '安装时允许「来自此来源的应用」。装过 0.6.0 测试版的需先卸载。', req_harmony: 'HarmonyOS 6.0 或更高',
+    soon_appgallery: '即将上架华为应用市场', note_harmony: '应用市场版使用局域网功能。HarmonyOS 4 及更早的华为手机请用安卓版。', req_windows: 'Windows 10 或更高 · x64 / ARM64', note_windows: '解压后运行 Arcus.exe。如出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。',
+    req_linux: 'Ubuntu、Debian、Fedora 等 · x64 / ARM64', note_linux: '解压后在文件夹里运行 sudo ./install.sh，之后从应用菜单打开 Arcus。', web: '网页版', req_web: 'Chrome、Edge、Safari 及国内主流浏览器',
+    open: '打开', note_web: '用电脑或手机上的 Arcus 配对后使用。', ft_title: '简单、快速、留在本地', f1_t: '自动发现',
+    f1_d: '打开 Arcus，同一网络里的设备会自动出现。', f2_t: '大文件、多文件', f2_d: '一次最多 30 个文件，单个文件至少支持 1 GiB。', f3_t: '剪贴板同步',
+    f3_d: '在一台设备上复制，在另一台上粘贴。可随时关闭。', f4_t: '设备聊天', f4_d: '给自己的设备发文字和附件，历史记录保存在本机。', f5_t: '离线也能排队',
+    f5_d: '对方不在线时先排队，重新连上后自动发送。', f6_t: '数据不出局域网', f6_d: '设备之间直接传输，不需要注册账号。', faq_title: '常见问题',
+    q1: 'Arcus 免费吗？', a1: '免费，所有功能都可以使用，也不需要注册账号。', q2: '需要连接互联网吗？', a2: '不需要。设备在同一个 Wi-Fi 下就能互相发现和传输。只有网页版需要联网。',
+    q3: 'Mac 提示「无法打开」怎么办？', a3: 'Arcus 还没有经过 Apple 公证。打开「系统设置 → 隐私与安全性」，在下方点「仍要打开」即可。', q4: '网页版的数据安全吗？', a4: '网页版的消息会经过 Arcus 服务转发，只有你配对过的设备能收到。局域网内的传输始终不经过服务器。'
+  },
   es: {
     nav_download: 'Descargar', nav_screens: 'Capturas', nav_features: 'Funciones', nav_faq: 'Preguntas',
     hero_title: 'Pasa archivos entre<br>tus dispositivos, directo.',
     hero_text: 'Se encuentran solos en la misma Wi‑Fi. Sin cuentas, sin cables y sin pasar por la nube.',
     cta_download: 'Descargar gratis', cta_web: 'Abrir la versión web',
     hero_meta: 'Versión 1.0.6 para macOS, Windows, Linux, Android, HarmonyOS y la web.',
-    alt_pc: 'Arcus en un ordenador: dispositivos cercanos y archivos recibidos', alt_tablet: 'Arcus en una tableta',
+    alt_pc: 'Arcus en un ordenador, con un móvil, un portátil y una tableta cerca', alt_tablet: 'Arcus en una tableta',
     alt_phone: 'Arcus en un teléfono: dispositivos Mac, Windows, Linux y Android conectados',
     shots_title: 'El mismo Arcus en cada dispositivo', shots_lead: 'Teléfono, tableta y ordenador comparten la misma interfaz: no hay nada nuevo que aprender.',
     tab_phone: 'Teléfono', tab_tablet: 'Tableta', tab_pc: 'Ordenador',
@@ -26,8 +48,8 @@ const strings = {
     alt_tablet_home: 'Arcus en una tableta: dispositivos cercanos a la izquierda y archivos recibidos a la derecha',
     alt_tablet_chat: 'Chat de Arcus en una tableta con la vista previa de una imagen',
     alt_tablet_dark: 'Arcus en modo oscuro en una tableta',
-    alt_pc_desktop: 'Ventana pequeña de Arcus en el escritorio de un ordenador: dispositivos cercanos y archivos recibidos',
-    alt_pc_chat: 'Chat de Arcus en un ordenador con una foto y un archivo',
+    alt_pc_desktop: 'Ventana pequeña de Arcus en el escritorio de un ordenador, con los dispositivos cercanos',
+    alt_pc_chat: 'Chat de Arcus en un ordenador con mensajes y archivos',
     alt_pc_dark: 'Arcus en modo oscuro en un ordenador',
     alt_web_code: 'Ventana «Web» de Arcus con la dirección de la versión web y el código de vinculación 4791 3062',
     alt_web_pair: 'Página de vinculación de la versión web de Arcus en el navegador, con el código escrito',
@@ -58,7 +80,7 @@ const strings = {
     hero_text: 'Devices on the same Wi‑Fi find each other. No accounts, no cables, no cloud in between.',
     cta_download: 'Download free', cta_web: 'Open web version',
     hero_meta: 'Version 1.0.6 for macOS, Windows, Linux, Android, HarmonyOS and the web.',
-    alt_pc: 'Arcus on a computer: nearby devices and received files', alt_tablet: 'Arcus on a tablet',
+    alt_pc: 'Arcus on a computer, with a phone, a laptop and a tablet nearby', alt_tablet: 'Arcus on a tablet',
     alt_phone: 'Arcus on a phone: Mac, Windows, Linux and Android devices online',
     shots_title: 'The same Arcus on every device', shots_lead: 'Phone, tablet and computer share one interface, so there is nothing new to learn.',
     tab_phone: 'Phone', tab_tablet: 'Tablet', tab_pc: 'Computer',
@@ -77,8 +99,8 @@ const strings = {
     alt_tablet_home: 'Arcus on a tablet: nearby devices on the left and received files on the right',
     alt_tablet_chat: 'Arcus chat on a tablet with an image preview',
     alt_tablet_dark: 'Arcus in dark mode on a tablet',
-    alt_pc_desktop: 'Small Arcus window on a computer desktop: nearby devices and received files',
-    alt_pc_chat: 'Arcus chat on a computer with a photo and a file',
+    alt_pc_desktop: 'Small Arcus window on a computer desktop, with the nearby devices',
+    alt_pc_chat: 'Arcus chat on a computer with messages and files',
     alt_pc_dark: 'Arcus in dark mode on a computer',
     alt_web_code: 'The Arcus “Web” window showing the web version address and the pairing code 4791 3062',
     alt_web_pair: 'The Arcus web pairing page in a browser with the code entered',
@@ -104,30 +126,38 @@ const strings = {
     q4: 'Is the web version secure?', a4: 'Web messages go through the Arcus service and only devices you paired receive them. Transfers on your local network never touch a server.'
   }
 };
-const original = {};
-document.querySelectorAll('[data-i18n]').forEach(el => { original[el.dataset.i18n] = el.innerHTML; });
-document.querySelectorAll('[data-i18n-alt]').forEach(el => { original[el.dataset.i18nAlt] = el.alt; });
+// Pictures made for every language (scripts/site-shots.mjs). The Chinese ones are directly in /img/shots/, and the
+// phone and tablet have only those for now.
+const LOCAL = /\/img\/shots\/(?:en\/|es\/)?((?:pc|web)-[\w-]+\.jpg)/g;
 
 function apply(lang) {
-  const table = strings[lang] || {};
+  const table = strings[lang], folder = '/img/shots/' + (lang === 'zh' ? '' : lang + '/');
   document.querySelectorAll('[data-i18n]').forEach(el => {
-    el.innerHTML = table[el.dataset.i18n] ?? original[el.dataset.i18n];
+    el.innerHTML = table[el.dataset.i18n];
   });
   document.querySelectorAll('[data-i18n-alt]').forEach(el => {
-    el.alt = table[el.dataset.i18nAlt] ?? original[el.dataset.i18nAlt];
+    el.alt = table[el.dataset.i18nAlt];
+    for (const name of ['srcset', 'src']) {
+      const now = el.getAttribute(name);
+      if (!now) continue;
+      const next = now.replace(LOCAL, (_, file) => folder + file);
+      if (next !== now) el.setAttribute(name, next);
+    }
   });
+  // The privacy policy starts in Chinese; its English part has its own address.
+  document.querySelectorAll('a[href^="/privacy"]').forEach(a => { a.href = lang === 'zh' ? '/privacy' : '/privacy#en'; });
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.querySelector('.switch').setAttribute('aria-label', lang === 'es' ? 'Tipo de dispositivo' : lang === 'en' ? 'Device type' : '设备类型');
   document.title = lang === 'es' ? 'Arcus · Archivos entre tus dispositivos' :
-    lang === 'en' ? 'Arcus · Files between your devices' : 'Arcus · 在设备之间直接传文件';
+    lang === 'en' ? 'Arcus · Send files and chat between Android, Windows, Mac and Linux' : 'Arcus · 在设备之间直接传文件';
 }
 
 const select = document.getElementById('lang');
 // Some in-app browsers block site storage: the page then still works, it just does not remember the language.
 const store = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch {} } };
 const saved = store.get('arcus.site.lang');
-const guess = (navigator.language || 'zh').slice(0, 2);
-const lang = saved || (['zh', 'es', 'en'].includes(guess) ? guess : 'en');
+const known = [saved, ...(navigator.languages || [navigator.language])].map(l => String(l).slice(0, 2).toLowerCase());
+const lang = known.find(l => strings[l]) || 'en';
 select.value = lang;
 apply(lang);
 select.addEventListener('change', () => { store.set('arcus.site.lang', select.value); apply(select.value); });
