@@ -72,7 +72,7 @@ python3 scripts/test-macos-receiver.py
 python3 scripts/test-macos-receiver.py --large --check-timeout
 ```
 
-La compilación local actualiza la copia de uso diario en `/Applications/Arcus.app`. El 29 de noviembre de 2026 se comprobó que, tras reemplazarla, seguían disponibles la identidad del dispositivo, el historial y el ajuste de guardado automático. Consulta las [reglas de conservación de datos](README.md#actualizaciones-y-datos-locales). Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
+La compilación local actualiza la copia de uso diario en `/Applications/Arcus.app`. El 29 de noviembre de 2026 se comprobó que, tras reemplazarla, seguían disponibles la identidad del dispositivo, el historial y el ajuste de guardado automático. Consulta las [reglas de conservación de datos](README.es.md#actualizaciones-y-datos-locales). Para probar 1 GiB, reserva espacio para el original, la copia y los temporales. Si macOS muestra un aviso de red local, autoriza ARCUS para que pueda descubrir dispositivos.
 
 ### Huawei
 
