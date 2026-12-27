@@ -12,7 +12,7 @@ const base='http://127.0.0.1:'+String((await once(child.stdout,'data'))[0]).matc
 const admin=(await readFile(dir+'/native-key','utf8')).trim();
 async function api(route,body={},token=''){const r=await fetch(base+'/api/'+route,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});assert.equal(r.status,200);return await r.json()}
 const device={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Mac fixture'};
-const launch=()=>chromium.launchPersistentContext(dir+'/chrome',{executablePath:process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,viewport:{width:1180,height:800},args:['--disable-gpu']});
+const launch=()=>chromium.launchPersistentContext(dir+'/chrome',{executablePath:process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,locale:'en-US',viewport:{width:1180,height:800},args:['--disable-gpu']});
 let ctx;
 try{
  await api('enroll',device,admin);
@@ -21,7 +21,12 @@ try{
  assert.equal(await page.locator('header h1').innerText(),'Arcus');
  assert.ok(await page.evaluate(()=>[...document.querySelectorAll('[href],[src]')].every(el=>new URL(el.getAttribute('href')||el.getAttribute('src'),location.href).origin===location.origin)));
  await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'Refresh',exact:true}).click()]);
- // English by default; the choice in the header changes every text at once and is remembered.
+ // The language of the browser when it is one of the three, English otherwise.
+ for(const [locale,expected] of [['zh-CN','zh'],['zh-TW','zh'],['es-MX','es'],['en-GB','en'],['fr-FR','en'],['ja-JP','en']]){
+  const tab=await ctx.newPage();await tab.addInitScript(l=>Object.defineProperty(navigator,'languages',{get:()=>[l]}),locale);
+  await tab.goto(base);assert.equal(await tab.locator('#language').inputValue(),expected,locale);await tab.close();
+ }
+ // The choice in the header changes every text at once and is remembered.
  assert.equal(await page.locator('#language').inputValue(),'en');assert.equal(await page.locator('html').getAttribute('lang'),'en');
  const texts=()=>page.evaluate(()=>[...document.querySelectorAll('[data-t]')].map(e=>e.textContent).join('|')+[...document.querySelectorAll('[data-label]')].map(e=>e.getAttribute('aria-label')).join('|'));
  assert.doesNotMatch((await texts()).replace('远程',''),/[一-龥]/);

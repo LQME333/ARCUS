@@ -1,5 +1,6 @@
 'use strict';
-// The languages of Arcus Web. English unless this browser chose another one in the header; the choice is remembered.
+// The languages of Arcus Web. The first language of the browser that is one of these, or English; the choice made in
+// the header goes first and is remembered.
 const TEXT={
  en:{
   language:'Language',settings:'Settings',refresh:'Refresh',refreshed:'Up to date',
@@ -96,7 +97,7 @@ const ANSWERS={
  '内容过大':['That is too large to send.','Es demasiado grande para enviarlo.'],
  '服务暂时不可用':['The Arcus service is not available right now. Try again later.','El servicio de Arcus no está disponible ahora. Inténtalo más tarde.']
 };
-let language='en';
+let language=(navigator.languages||[navigator.language]).map(l=>String(l).slice(0,2).toLowerCase()).find(l=>TEXT[l])||'en';
 try{const saved=localStorage.getItem('arcus.language');if(Object.hasOwn?.(TEXT,saved)??TEXT[saved])language=saved}catch{}
 /** The text for `key` in the current language, with each %s replaced by the next value. */
 const t=(key,...values)=>(TEXT[language][key]??TEXT.en[key]).replace(/%s/g,()=>values.shift()??'');
