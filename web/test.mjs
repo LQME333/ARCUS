@@ -365,3 +365,59 @@ test('message numbers never repeat, so nothing sent after a removal or the 7-day
   assert.equal((await call('send',{id:randomUUID(),to:mac.id,body:'长'.repeat(1365)},second.secret)).status,200);
   db.close();
 });
+
+test('QR code of the page: a browser shows a link, a device scans it and lets it in, once and only after agreeing', async () => {
+  const {api,tables,migrate,LINK,LINKS,LINKS_PER_ADDRESS}=await import('./api.mjs');
+  const db=new DatabaseSync(':memory:');for(const s of tables)db.exec(s);
+  const open=()=>{const store={get:(q,...a)=>db.prepare(q).get(...a),all:(q,...a)=>db.prepare(q).all(...a),run:(q,...a)=>db.prepare(q).run(...a),
+    transaction(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}};migrate(store.run);return store};
+  let store=open();
+  const call=async(route,body={},token='',ip='198.51.100.7')=>{const r=await api(new Request('http://arcus/api/'+route,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)}),store,'',ip);return {status:r.status,...await r.json()}};
+  const device=async name=>{const d={id:randomUUID(),secret:randomBytes(32).toString('hex'),name};assert.equal((await call('enroll',d)).status,200);return d};
+  const phone=await device('Phone'), stranger=await device('Stranger');
+  const state=async l=>(await call('link-state',{},l.secret)).state;
+  const webs=()=>db.prepare("SELECT count(*) AS n FROM devices WHERE kind='web'").get().n;
+
+  const l=await call('link',{name:' Chrome\n\nPress Connect\u202e · Windows '});
+  assert.equal(l.status,200);assert.match(l.link,/^[\w-]{22}$/);assert.match(l.secret,/^[a-f0-9]{64}$/);assert.equal(l.lasts,LINK);
+  assert.equal(await state(l),'waiting');assert.equal((await call('state',{},l.secret)).status,401);
+  // The link does not reveal the secret, nor the secret the link; neither one lets anybody in by itself.
+  assert.equal(await state({secret:l.link}),'expired');assert.equal((await call('scan',{link:l.secret})).status,400);
+  // Scanning needs no registration, gives the name on one line, and shows on the page.
+  assert.deepEqual(await call('scan',{link:l.link}),{status:200,name:'Chrome Press Connect · Windows'});
+  assert.equal(await state(l),'scanned');assert.equal(webs(),0);
+  // Only a registered device answers, and only an explicit yes counts.
+  assert.equal((await call('connect',{link:l.link,accept:true})).status,401);assert.equal(await state(l),'scanned');
+  assert.equal((await call('connect',{link:l.link,accept:true},phone.secret)).status,200);
+  assert.equal((await call('connect',{link:l.link,accept:true},phone.secret)).status,200); // its first answer was lost
+  assert.equal((await call('connect',{link:l.link,accept:true},stranger.secret)).status,400);
+  assert.equal((await call('scan',{link:l.link})).status,400);assert.equal(webs(),1);
+  const done=await call('link-state',{},l.secret);assert.equal(done.state,'connected');
+  const mine=await call('state',{},l.secret);assert.equal(mine.id,done.id);assert.deepEqual(mine.peers.map(p=>p.id),[phone.id]);
+  assert.deepEqual((await call('state',{},phone.secret)).peers.map(p=>p.name),['Chrome Press Connect · Windows']);
+  assert.deepEqual((await call('state',{},stranger.secret)).peers,[]);
+  // The page finds out even if the service restarted in between. A browser cannot let another one in.
+  store=open();assert.equal((await call('link-state',{},l.secret)).id,done.id);
+  const second=await call('link');assert.equal((await call('connect',{link:second.link,accept:true},l.secret)).status,404);
+  // Declined, also when the answer is not a clear yes: it cannot be accepted afterwards.
+  assert.equal((await call('connect',{link:second.link,accept:'yes'},phone.secret)).status,200);
+  assert.equal(await state(second),'refused');assert.equal((await call('connect',{link:second.link,accept:true},phone.secret)).status,400);
+  // It expires; scanning gives the user the full time to answer, but only once.
+  const real=Date.now;let shift=0;Date.now=()=>real()+shift;
+  try{
+    const old=await call('link');shift+=LINK+1000;assert.equal(await state(old),'expired');
+    assert.equal((await call('scan',{link:old.link})).status,400);assert.equal((await call('connect',{link:old.link,accept:true},phone.secret)).status,400);
+    const slow=await call('link');shift+=LINK-5000;assert.equal((await call('scan',{link:slow.link})).name,'Web');
+    shift+=LINK-5000;assert.equal((await call('scan',{link:slow.link})).status,200);assert.equal(await state(slow),'scanned');
+    shift+=10000;assert.equal(await state(slow),'expired');assert.equal(webs(),1);
+    // Removed on another device: the old link does not bring the browser back.
+    assert.equal((await call('remove',{peer:done.id},phone.secret)).status,200);assert.equal(await state(l),'expired');
+    // One address holds a few links at a time and the service a limited number, without writing any of them down.
+    const many=[];for(let i=0;i<LINKS_PER_ADDRESS+1;i++)many.push(await call('link'));
+    assert.equal(await state(many[0]),'expired');assert.equal(await state(many[1]),'waiting');assert.equal(await state(many.at(-1)),'waiting');
+    for(let i=store.links.size;i<LINKS;i++)store.links.set('x'+i,{ip:'other',expires:Date.now()+LINK});
+    assert.equal((await call('link',{},'','203.0.113.9')).status,503);assert.equal((await call('link')).status,200);
+    shift+=LINK+1000;assert.equal((await call('link',{},'','203.0.113.9')).status,200);assert.equal(store.links.size,1);
+  }finally{Date.now=real}
+  db.close();
+});

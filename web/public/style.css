@@ -52,6 +52,17 @@ form label:not(.attach){width:100%;font-size:.9rem;color:var(--muted)}
 #code{font-size:1.5rem;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums;padding:12px}
 #pairForm button{padding:13px 22px}
 .hint{font-size:.85rem;color:var(--muted);margin:16px 0 0}
+.hint a{color:var(--accent)}
+#scan,#pair.scan .pair-art,#pair.scan #scan~ol{display:none}
+#pair.scan #scan{display:block}
+#scan p{margin:12px auto;max-width:40ch}
+/* Always black on white with its margin: some scanners do not read an inverted code. */
+#qr{width:216px;height:216px;margin:14px auto 0;border-radius:18px;background:#fff;overflow:hidden}
+#qr svg{display:block;width:100%;height:100%;fill:#000;stroke:none}
+#qr.used svg{opacity:.12}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.85rem}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+a.primary{display:inline-block;padding:13px 22px;border-radius:12px;color:#fff;font-weight:600;text-decoration:none;background:var(--gradient)}
 .danger{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
 .danger p{margin:0 0 8px;font-size:.9rem;color:var(--muted)}
 #leave{color:var(--danger)}

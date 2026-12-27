@@ -22,7 +22,7 @@ const store = {
   transaction(fn) { db.exec('BEGIN IMMEDIATE'); try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e} }
 };
 migrate(store.run);
-const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/lang.js',['lang.js','text/javascript']],['/style.css',['style.css','text/css']],['/arcus.png',['arcus.png','image/png']]]);
+const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/lang.js',['lang.js','text/javascript']],['/style.css',['style.css','text/css']],['/arcus.png',['arcus.png','image/png']],['/link',['link.html','text/html']],['/link.js',['link.js','text/javascript']],['/qrcode.js',['qrcode.js','text/javascript']],['/.well-known/assetlinks.json',['.well-known/assetlinks.json','application/json']]]);
 const server=http.createServer(async(req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data))};
   try{

@@ -14,6 +14,9 @@ async function api(route,body={},token=''){const r=await fetch(base+'/api/'+rout
 const device={id:randomUUID(),secret:randomBytes(32).toString('hex'),name:'Mac fixture'};
 const launch=()=>chromium.launchPersistentContext(dir+'/chrome',{executablePath:process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,locale:'en-US',viewport:{width:1180,height:800},args:['--disable-gpu']});
 let ctx;
+// A browser of its own, with nothing stored.
+let other;const launchPage=async(viewport,userAgent)=>{other??=await chromium.launch({executablePath:process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu']});
+ const context=await other.newContext({locale:'en-US',viewport,...(userAgent?{userAgent}:{})});return {page:await context.newPage(),close:()=>context.close()}};
 try{
  await api('enroll',device,admin);
  const {code}=await api('code',{},device.secret);
@@ -29,7 +32,7 @@ try{
  // The choice in the header changes every text at once and is remembered.
  assert.equal(await page.locator('#language').inputValue(),'en');assert.equal(await page.locator('html').getAttribute('lang'),'en');
  const texts=()=>page.evaluate(()=>[...document.querySelectorAll('[data-t]')].map(e=>e.textContent).join('|')+[...document.querySelectorAll('[data-label]')].map(e=>e.getAttribute('aria-label')).join('|'));
- assert.doesNotMatch((await texts()).replace('远程',''),/[一-龥]/);
+ assert.doesNotMatch((await texts()).replaceAll('远程',''),/[一-龥]/);
  for(const [value,title] of [['zh','配对网页版'],['es','Vincular este navegador']]){
   await page.locator('#language').selectOption(value);await page.getByText(title,{exact:true}).waitFor();
   await page.reload();await page.getByText(title,{exact:true}).waitFor();assert.equal(await page.locator('#language').inputValue(),value);
@@ -74,6 +77,49 @@ try{
  assert.equal((await api('state',{},device.secret)).peers.length,1);
  await page.goto(base+'/#pair='+(await api('code',{},device.secret)).code);
  await page.getByText('This browser is already paired.',{exact:true}).waitFor();assert.equal((await api('state',{},device.secret)).peers.length,1);
+ // Without a code, a computer shows a QR code that a device scans; the browser is in as soon as its user agrees.
+ {
+  const guest=await launchPage({width:1180,height:800}), view=guest.page;let asked=0;view.on('request',r=>{if(r.url().endsWith('/api/link'))asked++});
+  await view.goto(base);await view.locator('#qr svg').waitFor();
+  assert.equal(await view.locator('.pair-art').isVisible(),false);assert.equal(await view.locator('.steps').isVisible(),false);
+  const shownLink=()=>view.evaluate(()=>link.link), text=view.locator('#scanText'), fresh=view.locator('#scanNew');
+  // What the picture says is the address of the link: read back with the browser's own decoder where there is one.
+  const read=await view.evaluate(async()=>{if(!window.BarcodeDetector)return null;const svg=new XMLSerializer().serializeToString(document.querySelector('#qr svg')).replace('<svg','<svg width="400" height="400"');
+   const img=new Image();img.src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));await img.decode();const c=document.createElement('canvas');c.width=c.height=440;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,440,440);x.drawImage(img,20,20);
+   return (await new BarcodeDetector({formats:['qr_code']}).detect(c))[0]?.rawValue});
+  if(read!==null)assert.equal(read,base+'/link#'+await shownLink());else console.log('(no BarcodeDetector here: the QR picture was not read back)');
+  assert.equal((await api('scan',{link:await shownLink()})).name.startsWith('Chrome · '),true);
+  await view.getByText('Scanned. Now press “Connect” in Arcus on your phone.',{exact:true}).waitFor();
+  await view.locator('#language').selectOption('es');assert.match(await text.innerText(),/^Escaneado/);await view.locator('#language').selectOption('en');
+  await api('connect',{link:await shownLink(),accept:false},device.secret);await fresh.waitFor();
+  assert.equal(await text.innerText(),'Not connected: “Cancel” was pressed on the phone.');
+  await fresh.click();await fresh.waitFor({state:'hidden'});await view.locator('#qr svg').waitFor();assert.equal(asked,2);
+  await view.waitForFunction(()=>link);await api('scan',{link:await shownLink()});await api('connect',{link:await shownLink(),accept:true},device.secret);
+  await view.locator('#workspace:visible').waitFor();await view.locator('nav button',{hasText:device.name}).waitFor();
+  await view.reload();await view.locator('#workspace:visible').waitFor();assert.equal(asked,2);
+  // Removed elsewhere: back to a new QR code. An expired one stops asking and waits for a click.
+  const id=await view.evaluate(()=>JSON.parse(localStorage.getItem('arcus.session')).id);await api('remove',{peer:id},device.secret);
+  await view.locator('#qr svg').waitFor();assert.equal(asked,3);
+  await view.route('**/api/link-state',r=>r.fulfill({json:{state:'expired'}}));await fresh.waitFor();
+  let polls=0;view.on('request',r=>{if(r.url().endsWith('/api/link-state'))polls++});await view.waitForTimeout(3500);assert.equal(polls,0);assert.equal(asked,3);
+  await view.unroute('**/api/link-state');
+  // No link to be had: the page goes on with the 8 digits, and a phone starts there.
+  await view.route('**/api/link',r=>r.fulfill({status:503,json:{error:'服务暂时不可用'}}));await view.reload();await view.locator('.steps').waitFor();
+  assert.equal(await view.locator('#scan').isVisible(),false);assert.equal(await view.locator('#notice').innerText(),'');await view.unroute('**/api/link');
+  await view.setViewportSize({width:390,height:844});asked=0;await view.reload();await view.locator('.steps').waitFor();await view.waitForTimeout(300);assert.equal(asked,0);
+  await guest.close();
+  // The page behind the link, for a phone that does not open Arcus by itself.
+  const ID='A'.repeat(22), pages=[['Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile','#'+ID,/Open Arcus and press/,true],['Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0','#'+ID,/This app cannot open Arcus/,false],
+   ['Mozilla/5.0 (iPhone) Safari/604.1','#'+ID,/Only Arcus for Android/,false],['Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile','#bad"id',/not complete/,false]];
+  for(const [userAgent,hash,says,opens] of pages){
+   const p=await launchPage({width:390,height:844},userAgent);await p.page.goto(base+'/link'+hash);assert.match(await p.page.locator('#text').innerText(),says);
+   assert.equal(await p.page.locator('#open').isVisible(),opens);
+   if(opens)assert.match(await p.page.locator('#open').getAttribute('href'),new RegExp('^intent://[^/]+/link#'+ID+'#Intent;scheme=https;package=app\\.arcus\\.transfer;'));
+   assert.equal(await p.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await p.close();
+  }
+  const statement=await (await fetch(base+'/.well-known/assetlinks.json')).json();assert.equal(statement[0].target.package_name,'app.arcus.transfer');
+  assert.match(statement[0].target.sha256_cert_fingerprints[0],/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+ }
  // The service cannot be reached: devices and history stay, a plain message shows, and it goes once the service answers.
  await page.setViewportSize({width:1180,height:800});const me=await page.evaluate(()=>JSON.parse(localStorage.getItem('arcus.session')).id);
  await api('send',{id:randomUUID(),to:me,body:'before outage'},device.secret);
@@ -163,5 +209,5 @@ try{
  await other.unroute('**/api/**');await other.bringToFront();await other.locator('#refresh').click();await other.waitForTimeout(1000);
  assert.equal(await other.evaluate(()=>localStorage.getItem('arcus.session')),again);await other.locator('#workspace:visible').waitFor();
  await other.reload();await other.locator('#workspace:visible').waitFor();
- console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete, QR link pairing, offline start and recovery, resend after a lost answer, sending to the chosen device, queue, drafts, downloads, unread marks, two tabs');
-}finally{await ctx?.close();child.kill();await once(child,'exit');await rm(dir,{recursive:true})}
+ console.log('PASS Chrome desktop, phone viewport, two-way messages, rename, reload, browser restart, remote revoke, self delete, QR link pairing, QR code of the page, offline start and recovery, resend after a lost answer, sending to the chosen device, queue, drafts, downloads, unread marks, two tabs');
+}finally{await ctx?.close();await other?.close();child.kill();await once(child,'exit');await rm(dir,{recursive:true})}

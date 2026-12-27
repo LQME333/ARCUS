@@ -36,10 +36,10 @@ const submit=form=>form.requestSubmit?form.requestSubmit():form.dispatchEvent(ne
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
 // Every request gives up after 20 s without an answer. Attachments then have as long as they need to arrive, unless
 // nothing at all arrives for a minute.
-async function api(path,body={},progress){
+async function api(path,body={},progress,secret=session?.secret){
   const control=new AbortController();let timer=setTimeout(()=>control.abort(),20000);
   try{
-    const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.secret}:{})},body:JSON.stringify(body),signal:control.signal});
+    const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(secret?{Authorization:'Bearer '+secret}:{})},body:JSON.stringify(body),signal:control.signal});
     if(response.status===401){await reset();throw Error(t('unpaired'))}
     if(!response.ok){let message;try{message=(await response.json()).error}catch{}throw Object.assign(Error(message?answer(message):unavailable(response.status)),{network:!message||response.status>=500,status:response.status})}
     if(path==='file'){
@@ -68,7 +68,7 @@ async function reset(){
   session=null;read={};peer='';peers=[];cursor=0;cache=[];
   for(const {url} of thumbs.values())URL.revokeObjectURL(url);thumbs.clear();thumbBytes=0;
   $('#prefs').hidden=true;$('#messages').replaceChildren();$('nav').replaceChildren();$('#me').textContent='';
-  $('#workspace').classList.remove('opened');display();
+  $('#workspace').classList.remove('opened');display();newLink();
   if(!owner)return;
   try{
     const db=await database;
@@ -390,10 +390,61 @@ $('#pairForm').onsubmit=async e=>{
   e.preventDefault();const button=$('#pairForm button');if(button.disabled)return;
   button.disabled=true;$('#notice').textContent='';
   try{
-    session=await api('pair',{code:$('#code').value.replace(/\s/g,''),name:browserName()});localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
-    peers=[];cursor=0;cache=[];$('#code').value='';$('#notice').textContent='';display();await sync();
-  }catch(e){error(e)}finally{button.disabled=false}
+    await enter(await api('pair',{code:$('#code').value.replace(/\s/g,''),name:browserName()}));
+  }catch(e){error(e);if(!link)newLink()}finally{button.disabled=false}
 };
+async function enter(identity){
+  session=identity;localStorage.setItem('arcus.session',JSON.stringify(session));active();schedule();
+  peers=[];cursor=0;cache=[];$('#code').value='';$('#notice').textContent='';link=null;clearTimeout(linkTimer);display();await sync();
+}
+// On a computer or tablet the page shows a QR code: a phone with Arcus scans it and, once its user agrees, this browser
+// is in. A phone does not show it (it cannot scan its own screen). The 8-digit code works in any case, so when the
+// link cannot be had the page just goes without it. The code is asked about every 3 s until it expires after 2 minutes,
+// and not renewed by itself: a page left open must not use up the free service.
+const SCANNABLE=matchMedia('(min-width:701px) and (min-height:501px)');
+let link=null, linkTimer=0, linkTurn=0;
+async function newLink(){
+  const turn=++linkTurn;clearTimeout(linkTimer);link=null;$('#qr').replaceChildren();
+  const wanted=!session&&SCANNABLE.matches;$('#pair').classList.toggle('scan',wanted);
+  if(!wanted)return;
+  scanShows('waiting');
+  try{
+    await qrLibrary();const got=await api('link',{name:browserName()});
+    if(turn!==linkTurn||session)return;
+    link=got;drawQr($('#qr'),location.origin+'/link#'+link.link);watchLink();
+  }catch{if(turn===linkTurn)$('#pair').classList.remove('scan')}
+}
+function scanShows(state){
+  const over=state==='expired'||state==='refused', text=$('#scanText');
+  text.dataset.t={waiting:'scan',scanned:'scan_done',expired:'scan_expired',refused:'scan_refused'}[state];
+  if(text.textContent!==t(text.dataset.t))text.textContent=t(text.dataset.t);
+  $('#qr').classList.toggle('used',state!=='waiting');$('#scanNew').hidden=!over;
+}
+function watchLink(){
+  clearTimeout(linkTimer);const mine=link;if(!mine||mine.over||session||document.hidden)return;
+  linkTimer=setTimeout(async()=>{
+    try{
+      const {state,id}=await api('link-state',{},null,mine.secret);
+      if(link!==mine||session)return;
+      if(state==='connected'){await enter({id,secret:mine.secret});return}
+      mine.over=state==='expired'||state==='refused';scanShows(state);
+    }catch{}
+    if(link===mine)watchLink();
+  },3000);
+}
+const qrLibrary=()=>window.qrcode||new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src='/qrcode.js';s.onload=resolve;s.onerror=reject;document.head.append(s);
+});
+function drawQr(box,text){
+  const qr=qrcode(0,'M');qr.addData(text);qr.make();
+  const n=qr.getModuleCount(),m=4,ns='http://www.w3.org/2000/svg';let d='';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))d+=`M${x+m} ${y+m}h1v1h-1z`;
+  const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox',`0 0 ${n+2*m} ${n+2*m}`);svg.setAttribute('shape-rendering','crispEdges');path.setAttribute('d',d);
+  svg.append(path);box.replaceChildren(svg);
+}
+$('#scanNew').onclick=newLink;
+SCANNABLE.addEventListener?.('change',()=>{if(!session)newLink()});
 // The QR code in the Arcus apps opens this page as …/#pair=12345678: pair right away and drop the code from the address.
 function pairFromLink(){
   const linked=/^#pair=(\d{8})$/.exec(location.hash)?.[1];
@@ -402,6 +453,7 @@ function pairFromLink(){
   if(session)$('#notice').textContent=t('already');
   else{$('#code').value=linked;submit($('#pairForm'))}
 }
+if(!/^#pair=\d{8}$/.test(location.hash))newLink();
 pairFromLink();addEventListener('hashchange',pairFromLink);
 function closeSettings(){$('#prefs').hidden=true;display();draw(true).catch(error)}
 $('#settings').onclick=()=>{if($('#prefs').hidden){$('#prefs').hidden=false;display()}else closeSettings()};
@@ -446,7 +498,7 @@ function schedule(){
   timer=setTimeout(async()=>{await sync();schedule()},Date.now()-lastActivity<120000?3000:30000);
 }
 for(const type of ['pointerdown','keydown','focus'])addEventListener(type,active,{passive:true});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastActivity=Date.now();sync()}schedule()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastActivity=Date.now();sync();watchLink()}schedule()});
 schedule();
 // "5 minutes ago" texts age even when nothing else changes.
 setInterval(()=>{if(session&&!document.hidden){devices();head()}},60000);

@@ -70,10 +70,10 @@ public final class Home extends Activity {
             ArrayList<Uri> kept=b.getParcelableArrayList("staged");if(kept!=null){staged.addAll(kept);stagedPeer=b.getString("stagedPeer");}
             shared=b.getParcelableArrayList("shared");sharedText=b.getString("sharedText");pickConversation=b.getBoolean("pick");
             Bundle texts=b.getBundle("drafts");if(texts!=null)for(String peer:texts.keySet())drafts.put(peer,texts.getString(peer));}
-        else{receiveShare(getIntent());openFromNotification(getIntent());}
+        else{receiveShare(getIntent());openFromNotification(getIntent());openFromLink(getIntent());}
         // No draw() here: onStart, which always follows, builds the screen (once instead of twice at launch).
     }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receiveShare(i);openFromNotification(i);draw();}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receiveShare(i);openFromNotification(i);openFromLink(i);draw();}
     /** Files or text shared to Arcus from another app wait in a card on the device list until a device is chosen. */
     ArrayList<Uri> shared;String sharedText;
     void receiveShare(Intent i){
@@ -129,6 +129,8 @@ public final class Home extends Activity {
     }
     /** A message notification opens its conversation. */
     void openFromNotification(Intent i){String peer=i==null?null:i.getStringExtra("openChat");if(peer==null)return;i.removeExtra("openChat");chatPeer=peer;settings=false;link.markRead(peer);}
+    /** The QR code of a browser, scanned with the camera (see LinkOpen). */
+    void openFromLink(Intent i){String address=i==null?null:i.getStringExtra("connectLink");if(address==null)return;i.removeExtra("connectLink");web.scanned(address);}
     @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("settings",settings);b.putString("peer",target);b.putString("chat",chatPeer);b.putBoolean("keep",exportKeep);if(exporting!=null)b.putString("export",exporting.getAbsolutePath());b.putParcelableArrayList("staged",new ArrayList<>(staged));b.putString("stagedPeer",stagedPeer);if(shared!=null)b.putParcelableArrayList("shared",shared);b.putString("sharedText",sharedText);b.putBoolean("pick",pickConversation);
         // A message holds 4,096 bytes at most; much longer texts would not fit in what Android keeps for a closed screen.
         keepDraft();Bundle texts=new Bundle();for(Map.Entry<String,String> e:drafts.entrySet())if(e.getValue().length()<=8192)texts.putString(e.getKey(),e.getValue());b.putBundle("drafts",texts);}

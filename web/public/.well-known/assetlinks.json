@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.arcus.transfer",
+    "sha256_cert_fingerprints": ["1D:61:E3:B6:77:45:3A:54:54:31:E3:51:4E:1F:C7:92:5B:E3:0E:77:59:AA:D7:22:E7:63:BE:52:56:30:28:6C"]
+  }
+}]

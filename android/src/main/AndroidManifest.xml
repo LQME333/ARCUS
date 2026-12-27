@@ -15,6 +15,10 @@
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
         </activity>
+        <!-- The QR code shown by Arcus Web. Verified against /.well-known/assetlinks.json, so the camera opens Arcus directly. -->
+        <activity android:name=".LinkOpen" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true">
+            <intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="arcus-transfer.arcus-lqme.workers.dev" android:path="/link"/></intent-filter>
+        </activity>
         <service android:name=".Reception" android:foregroundServiceType="dataSync" android:exported="false"/>
         <service android:name=".Transfer" android:foregroundServiceType="dataSync" android:exported="false"/>
         <provider android:name=".Files" android:authorities="app.arcus.transfer.files" android:exported="false" android:grantUriPermissions="true"/>

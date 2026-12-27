@@ -137,7 +137,8 @@ final class WebDevices {
     private String statusText(int status,String operation){
         switch(status){
             case 401:return link.tr("This device is no longer registered. Register it again.","Este dispositivo ya no está registrado. Vuelve a registrarlo.","这台设备已解除注册，请重新注册。");
-            case 400:case 403:return operation.equals("enroll")?link.tr("The code is wrong or has expired; get a new one on the other device.","El código es incorrecto o ha caducado; pide otro en el otro dispositivo.","配对码不正确或已过期，请在另一台设备上换一个码。")
+            case 400:case 403:if(operation.equals("scan")||operation.equals("connect"))return link.tr("This QR code is no longer valid. Get a new one in the browser.","Este código QR ya no sirve. Pide otro en el navegador.","二维码已失效，请在网页上换一个。");
+                return operation.equals("enroll")?link.tr("The code is wrong or has expired; get a new one on the other device.","El código es incorrecto o ha caducado; pide otro en el otro dispositivo.","配对码不正确或已过期，请在另一台设备上换一个码。")
                 :link.tr("The Arcus service refused the request.","El servicio Arcus rechazó la solicitud.","Arcus 服务拒绝了请求。");
             case 404:if(operation.equals("file-json"))return link.tr("This attachment is no longer on the server; it keeps them for 7 days.","Este adjunto ya no está en el servidor; los guarda 7 días.","附件不存在或已过期（服务器只保留 7 天）。");
                 return link.tr("That web device has been removed.","Ese dispositivo web se ha eliminado.","该网页设备已被移除。");
@@ -192,21 +193,72 @@ final class WebDevices {
             .setPositiveButton(link.tr("Start","Empezar","开始"),(dialog,index)->{
                 String ticket=key.getText().toString().replaceAll("\\s","");
                 connecting();
-                submit(()->{
-                    String secret=link.prefs.getString("webRegistrationSecret","");
-                    if(secret.isEmpty()){
-                        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
-                        StringBuilder hex=new StringBuilder();
-                        for(byte b:bytes)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-                        secret=hex.toString();
-                        link.prefs.edit().putString("webRegistrationSecret",secret).commit();
-                    }
-                    request("enroll",new JSONObject().put("id",link.fingerprint).put("name",link.prefs.getString("alias",Build.MODEL)).put("type",type()).put("secret",secret),ticket);
-                    link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
-                    active();
-                    showCode();
-                });
+                submit(()->{enroll(ticket);showCode();});
             }).show();
+    }
+    private void enroll(String ticket)throws Exception{
+        String secret=link.prefs.getString("webRegistrationSecret","");
+        if(secret.isEmpty()){
+            byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+            StringBuilder hex=new StringBuilder();
+            for(byte b:bytes)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            secret=hex.toString();
+            link.prefs.edit().putString("webRegistrationSecret",secret).commit();
+        }
+        request("enroll",new JSONObject().put("id",link.fingerprint).put("name",link.prefs.getString("alias",Build.MODEL)).put("type",type()).put("secret",secret),ticket);
+        link.prefs.edit().putString("webSecret",secret).remove("webRegistrationSecret").commit();
+        active();
+    }
+    private static final java.util.regex.Pattern SCANNED=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(SERVICE)+"/link/?#([A-Za-z0-9_-]{22})");
+    /** The link in the address of the QR code that Arcus Web shows, or null if it is any other address. */
+    static String linkIn(String address){
+        java.util.regex.Matcher m=SCANNED.matcher(address==null?"":address);
+        return m.matches()?m.group(1):null;
+    }
+    /** The browser chose this name itself: one short line, so it cannot pass for a text of Arcus in the question. */
+    static String browser(String name){
+        String clean=name.replaceAll("[\\p{C}\\p{Z}]+"," ").trim();
+        if(clean.codePointCount(0,clean.length())>40)clean=clean.substring(0,clean.offsetByCodePoints(0,40)).trim()+"…";
+        return clean.isEmpty()?"Web":clean;
+    }
+    private AlertDialog asking;
+    /**
+     * The phone's camera opened the QR code of a browser that wants to connect. Anybody can show such a code, and the
+     * browser gets to write to this person's devices: nothing happens until they agree.
+     */
+    void scanned(String address){
+        String code=linkIn(address);
+        if(code==null){error(new IOException(statusText(400,"scan")));return;}
+        connecting();
+        submit(()->{
+            String name=browser(request("scan",new JSONObject().put("link",code),"").optString("name"));
+            main.post(()->{
+                Home h=home;if(h==null||h.isDestroyed())return;
+                if(asking!=null)asking.dismiss();
+                asking=new AlertDialog.Builder(h).setTitle(link.tr("Connect this browser?","¿Conectar este navegador?","要连接这个浏览器吗？"))
+                    .setMessage(name+"\n\n"+link.tr("It will be able to exchange messages and files with your devices (32 MB per file, kept on the server for 7 days). Only connect it if you opened that page yourself.",
+                        "Podrá intercambiar mensajes y archivos con tus dispositivos (32 MB por archivo; el servidor los guarda 7 días). Conéctalo solo si esa página la has abierto tú.",
+                        "连接后，它可以和你的设备互发消息和文件（单个文件 32 MB，服务器保留 7 天）。只有这个网页是你自己打开的，才点「连接」。"))
+                    .setNegativeButton(link.tr("Cancel","Cancelar","取消"),(d,i)->answer(code,false))
+                    .setPositiveButton(link.tr("Connect","Conectar","连接"),(d,i)->answer(code,true))
+                    .setOnCancelListener(d->answer(code,false)).create();
+                asking.setCanceledOnTouchOutside(false);asking.show();
+            });
+        });
+    }
+    private void answer(String code,boolean accept){
+        if(!accept){
+            // The page says so at once. A device that never used the web feature has no way to answer: the code just expires.
+            if(!token().isEmpty())io.execute(()->{try{api("connect",new JSONObject().put("link",code).put("accept",false));}catch(Exception ignored){}});
+            return;
+        }
+        connecting();
+        submit(()->{
+            if(token().isEmpty())enroll("");
+            api("connect",new JSONObject().put("link",code).put("accept",true));
+            active();sync();
+            main.post(()->{Home h=home;if(h!=null&&!h.isDestroyed()){h.refresh();h.toast(link.tr("Browser connected","Navegador conectado","浏览器已连接"));}});
+        });
     }
     private void issue(){connecting();submit(this::showCode);}
     /** Where the service is slow or blocked the answer can take up to half a minute: say that something is happening. */
@@ -217,7 +269,7 @@ final class WebDevices {
         active();
         String code=api("code",new JSONObject()).optString("code");
         if(!code.matches("\\d{8}"))throw new IOException(statusText(0,"code"));
-        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
+        main.post(()->{Home home=this.home;if(home!=null&&!home.isDestroyed())new AlertDialog.Builder(home).setTitle(link.tr("Web devices","Dispositivos web","网页设备")).setView(qrView(home,SERVICE+"/#pair="+code)).setMessage(link.tr("Scan the QR code with your phone to pair it at once, or open Arcus Web in a browser and enter this code (another of your devices can also join with it):","Escanea el código QR con el móvil para vincularlo al instante, o abre Arcus Web en un navegador e introduce este código (otro de tus dispositivos también puede unirse con él):","用手机扫二维码就能直接配对；也可以在浏览器打开 Arcus 网页版，输入配对码（你的另一台设备也可以用这个码加入）：")+"\n"+SERVICE+"\n\n"+code.substring(0,4)+" "+code.substring(4)+"\n\n"+link.tr("On a computer you can also scan the QR code that Arcus Web shows with this phone's camera.","En un ordenador también puedes escanear con la cámara de este móvil el código QR que muestra Arcus Web.","在电脑上，也可以直接用这台手机的相机扫网页上的二维码。")+"\n\n"+link.tr("Valid for 5 minutes, single use.","Válido 5 minutos, un solo uso.","5 分钟内有效，仅可使用一次。")).setNeutralButton(link.tr("New code","Otro código","换一个码"),(dialog,index)->issue()).setPositiveButton(android.R.string.ok,null).show();});
     }
     /** The QR code opens Arcus Web as …/#pair=<code>, which pairs the browser by itself. Always black on white. */
     private static android.view.View qrView(Context context,String text){

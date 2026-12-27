@@ -38,6 +38,14 @@ export const STALE = 7*86400000;
 /** Devices of the apps not seen for 30 days are removed automatically; they rejoin by pressing Start again. */
 export const EXPIRE = 30*86400000;
 const SEEN_WRITE = 1800000;
+/**
+ * A browser that shows a QR code instead of asking for the 8 digits: the code holds a random link, and a device that
+ * scans it lets the browser in after its user agrees. Links live in memory only, so opening the page writes nothing;
+ * after a restart of the service the page just asks for another one. LINK is how long one lasts, and how long the
+ * user has to answer once it was scanned.
+ */
+export const LINK = 120000;
+export const LINKS_PER_ADDRESS = 10, LINKS = 5000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -141,6 +149,31 @@ export function dispatch(store, key, route, auth, address, b) {
       transaction(()=>{run('UPDATE codes SET used=1 WHERE code=?',b.code);run('INSERT INTO devices(id,name,kind,secret,grp,seen) VALUES(?,?,?,?,?,?)',id,label,'web',hash(secret),group,now);run('DELETE FROM limits WHERE ip=?',ip);});
       return reply(200,{id,secret});
     }
+    const links=store.links??=new Map(), live=id=>{const l=links.get(id);return l?.expires>now?l:null};
+    if(route==='/api/link'){
+      for(const [id,l] of links)if(l.expires<=now)links.delete(id);
+      // Reloading the page over and over only drops the oldest links of the same address.
+      const same=[...links].filter(([,l])=>l.ip===ip);
+      if(same.length>=LINKS_PER_ADDRESS)links.delete(same[0][0]);
+      else if(links.size>=LINKS)fail(503,'服务暂时不可用');
+      const link=randomBytes(16).toString('base64url'), secret=randomBytes(32).toString('hex');
+      const label=typeof b.name==='string'?b.name.replace(/[\p{C}\p{Z}]+/gu,' ').trim().slice(0,64):'';
+      links.set(link,{ip,name:label||'Web',secret:hash(secret),expires:now+LINK,state:'waiting'});
+      return reply(200,{link,secret,lasts:LINK});
+    }
+    if(route==='/api/link-state'){
+      // The secret becomes the identity of the browser once a device lets it in, so an answer lost on the way is asked for again.
+      const secret=hash(auth), paired=get("SELECT id FROM devices WHERE secret=? AND kind='web' AND active=1",secret);
+      if(paired)return reply(200,{state:'connected',id:paired.id});
+      const l=[...links.values()].find(l=>l.secret===secret);
+      return reply(200,{state:l?.expires>now?l.state:'expired'});
+    }
+    if(route==='/api/scan'){
+      // Needs no registration: knowing the link only gives the name to ask the user about.
+      const l=live(String(b.link));if(!l||l.state==='refused'||l.state==='connected')fail(400,'二维码已失效');
+      if(l.state==='waiting'){l.state='scanned';l.expires=now+LINK}
+      return reply(200,{name:l.name});
+    }
     const me=get('SELECT * FROM devices WHERE secret=? AND active=1',hash(auth));
     if(!me)fail(401,'此设备已解除配对');
     (store.seen??=new Map()).set(me.id,now);
@@ -154,6 +187,17 @@ export function dispatch(store, key, route, auth, address, b) {
       run('UPDATE codes SET expires=? WHERE issuer=? AND used=0 AND expires>?',now,me.id,now);
       run('INSERT INTO codes(code,issuer,expires) VALUES(?,?,?)',code,me.id,now+300000);
       return reply(200,{code,expires:now+300000});
+    }
+    if(route==='/api/connect' && me.kind==='native'){
+      const l=live(String(b.link));
+      // Repeated by the device whose first answer was lost.
+      if(l?.state==='connected' && l.by===me.id)return reply(200,{ok:true});
+      if(!l||l.state==='refused'||l.state==='connected')fail(400,'二维码已失效');
+      if(b.accept===true){
+        run('INSERT INTO devices(id,name,kind,secret,grp,seen) VALUES(?,?,?,?,?,?)','web-'+randomUUID(),l.name,'web',l.secret,me.grp,now);
+        l.state='connected';l.by=me.id;
+      }else l.state='refused';
+      return reply(200,{ok:true});
     }
     if(route==='/api/state'){
       const after=Number(b.after||0);if(!Number.isSafeInteger(after)||after<0)fail(400,'无效游标');

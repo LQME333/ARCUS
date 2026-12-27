@@ -32,6 +32,13 @@
   <section id="pair" class="card">
     <div class="pair-art" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div>
     <h2 data-t="pair_title">Pair this browser</h2>
+    <div id="scan">
+      <div id="qr" role="img" data-label="scan_label" aria-label="QR code to connect this browser"></div>
+      <p id="scanText" role="status" data-t="scan">Scan it with the camera of your Android phone, then press “Connect” in Arcus.</p>
+      <button type="button" id="scanNew" class="primary" hidden data-t="scan_new">New QR code</button>
+      <p class="or"><span data-t="or">or</span></p>
+      <p data-t="scan_code">In Arcus on your computer or phone, press “Web” (“远程” in Chinese) and type the 8-digit code here.</p>
+    </div>
     <ol class="steps">
       <li data-t="pair_1">In Arcus on your computer or phone, press “Web” (“远程” in Chinese).</li>
       <li data-t="pair_2">Scan the QR code it shows with your phone, or type the 8-digit code here.</li>
